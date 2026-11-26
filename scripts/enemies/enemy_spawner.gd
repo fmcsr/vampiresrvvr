@@ -227,7 +227,7 @@ func _relocate_stragglers(center: Vector3) -> void:
 
 
 func _on_enemy_died(enemy: Enemy) -> void:
-	Game.pickups.spawn_xp(enemy.global_position, enemy.type.xp_value)
+	Game.pickups.drop_for(enemy)
 
 
 func _on_enemy_returned(enemy: Enemy) -> void:

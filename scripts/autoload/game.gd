@@ -15,6 +15,8 @@ var map: GameMap
 ## Root node that projectiles and effects are added to.
 var world: Node3D
 var pickups: PickupManager
+## Crates, barrels and urns that swings and powers smash.
+var breakables: BreakableManager
 var spawner: EnemySpawner
 var director: RunDirector
 var damage_numbers: DamageNumbers
@@ -32,6 +34,7 @@ func reset() -> void:
 	map = null
 	world = null
 	pickups = null
+	breakables = null
 	spawner = null
 	director = null
 	damage_numbers = null

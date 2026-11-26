@@ -11,15 +11,16 @@ extends Node
 signal changed
 
 const SAVE_PATH := "user://profile.json"
-## 2: skill tree and character level. 3: English item names.
-const SAVE_VERSION := 3
+## 2: skill tree and character level. 3: English item names. 4: helmet, chest and boots with
+## durability instead of one armor slot.
+const SAVE_VERSION := 4
 const STARTING_GOLD := 50
 const SHOP_STOCK_SIZE := 3
 const MAX_CHAR_LEVEL := 40
 ## Skill points at level 1; every level after that adds one.
 const STARTING_SKILL_POINTS := 4
 ## A new hero knows these powers (rank 1) and has them on keys 1–3; the fourth starting point is
-## free to spend (Shadow Dash, which becomes the dash on Space, is one choice).
+## free to spend (Shadow Dash, on its own key once learned, is one choice).
 const STARTER_SKILLS: Array[String] = ["fire_wave", "frost_nova", "whirlwind"]
 const STARTER_LOADOUT: Array[String] = ["fire_wave", "frost_nova", "whirlwind", ""]
 ## Gold cost of refunding a skill point: a base plus an increase per level.
@@ -125,6 +126,50 @@ func unequip(slot: String) -> void:
 	stash.append(equipped[slot])
 	equipped.erase(slot)
 	_commit()
+
+
+## During a run: puts item on (or empties the slot with null) without touching the stash; the
+## run's bag holds what comes off. Returns what was worn there.
+func wear(slot: String, item: Item) -> Item:
+	var old: Item = equipped.get(slot)
+	if item:
+		equipped[slot] = item
+	else:
+		equipped.erase(slot)
+	_commit()
+	return old
+
+
+## Gold to make every damaged piece of armor whole again (worn and in the stash).
+func repair_all_cost() -> int:
+	var total := 0
+	for item in stash + equipped.values():
+		total += item.repair_cost()
+	return total
+
+
+## Repairs one piece of armor for its repair cost; false if it's whole or there isn't enough gold.
+func repair(item: Item) -> bool:
+	var cost := item.repair_cost()
+	if cost <= 0 or gold < cost:
+		return false
+	gold -= cost
+	item.durability = item.max_durability
+	_commit()
+	return true
+
+
+## Repairs every damaged piece, if the gold covers all of it.
+func repair_all() -> bool:
+	var cost := repair_all_cost()
+	if cost <= 0 or gold < cost:
+		return false
+	gold -= cost
+	for item in stash + equipped.values():
+		if item.is_armor():
+			item.durability = item.max_durability
+	_commit()
+	return true
 
 
 ## Shop wares leave the stock; the item goes to the stash.
@@ -364,7 +409,8 @@ func set_loadout(slot: int, skill_id: String) -> String:
 		if skill_rank(skill_id) <= 0:
 			return "Learn this skill first."
 		if SkillLibrary.is_dash(skill_id):
-			return "%s needs no slot: once learned, it is your dash (Space)." % SkillLibrary.title(skill_id)
+			return "%s needs no slot: once learned, it is on %s." % [SkillLibrary.title(skill_id),
+					UiKit.key_name(Player.DASH_ACTION).capitalize()]
 		var previous := next.find(skill_id)
 		if previous != -1:
 			next[previous] = next[slot]
@@ -456,7 +502,9 @@ func from_dict(data: Dictionary) -> void:
 	equipped.clear()
 	var saved_equipped: Dictionary = data.get("equipped", {})
 	for slot in saved_equipped:
-		equipped[str(slot)] = Item.from_dict(saved_equipped[slot])
+		# By the item's own slot, so an old "armor" item lands in the chest slot.
+		var item := Item.from_dict(saved_equipped[slot])
+		equipped[item.slot] = item
 	unlocked.clear()
 	for node_id in data.get("unlocked", []):
 		if CoreTree.NODES.has(node_id):
@@ -492,7 +540,7 @@ func from_dict(data: Dictionary) -> void:
 	var saved_loadout: Array = data.get("loadout", [])
 	for i in mini(saved_loadout.size(), loadout.size()):
 		var skill_id := str(saved_loadout[i])
-		# Shadow Dash used to take a slot; now it is the dash on Space.
+		# Shadow Dash used to take a slot; now it has its own key (Shift).
 		if skill_rank(skill_id) > 0 and not SkillLibrary.is_dash(skill_id):
 			loadout[i] = skill_id
 

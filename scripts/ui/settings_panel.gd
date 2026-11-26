@@ -73,7 +73,7 @@ func _dev_mode_toggle() -> void:
 	var tag := UiKit.badge("Test tool", UiTheme.DANGER)
 	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(tag)
-	var note := UiKit.wrapped("The camp switches to a dev save: a copy of your save with unlimited gold, cores and skill points. Runs get every power at max rank and Enhanced on keys 1–9 and 0, and Shadow Dash on Space, and the hero can't die. Turn it off and your real save comes back untouched. Switched during a run, it applies once the run is over.", 15, DIM_COLOR)
+	var note := UiKit.wrapped("The camp switches to a dev save: a copy of your save with unlimited gold, cores and skill points. Runs get every power at max rank and Enhanced on keys 1–9 and 0, and Shadow Dash on Shift, and the hero can't die. Turn it off and your real save comes back untouched. Switched during a run, it applies once the run is over.", 15, DIM_COLOR)
 	add_child(note)
 
 

@@ -58,9 +58,8 @@ func try_activate() -> bool:
 	# The plain Dodge isn't a skill and has no cast.
 	var cast := SkillLibrary.cast_animation(skill_id) if skill_id != "" else []
 	if not cast.is_empty():
+		# Casts go where the mouse points, the way the hero faces.
 		player.animator.play_upper(cast[0], cast[1])
-		# Casts go where the mouse points; the hero turns that way while casting.
-		player.face_toward(player.aim_direction(), cast[1])
 	return true
 
 
@@ -90,11 +89,14 @@ func _tick(_delta: float) -> void:
 	pass
 
 
-## Damages enemies within the radius, pushing them outward from the center; returns the enemies hit.
+## Damages enemies within the radius, pushing them outward from the center, and smashes what's
+## breakable there (if it does damage); returns the enemies hit.
 func _blast(center: Vector3, radius: float, damage: float, knockback: float) -> Array[Enemy]:
 	var hit := Game.enemies_in_radius(center, radius)
 	for enemy in hit:
 		var push := enemy.global_position - center
 		push.y = 0.0
 		enemy.take_damage(damage, push.normalized() * knockback, true, color)
+	if damage > 0.0 and Game.breakables:
+		Game.breakables.hit_circle(center, radius)
 	return hit

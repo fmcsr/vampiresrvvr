@@ -11,6 +11,21 @@ extends Node3D
 const WORLD_LAYER := 1
 ## Lava burns every this many seconds.
 const LAVA_TICK := 0.25
+## Around the hero, the lava sends up embers and wisps of smoke: this many tries a frame to find a
+## lava spot within LAVA_AMBIENCE_REACH (m), each with these chances.
+const LAVA_AMBIENCE_TRIES := 3
+const LAVA_AMBIENCE_REACH := 16.0
+const LAVA_EMBER_CHANCE := 0.12
+const LAVA_SMOKE_CHANCE := 0.025
+const LAVA_SMOKE := Color(0.32, 0.2, 0.16, 0.5)
+## Smoke rising from chimneys and the battlefield's fires, and embers glowing in its craters, within
+## this distance of the hero (m); seconds between puffs.
+const SMOKE_REACH := 40.0
+const SMOKE_INTERVAL := 0.45
+const SMOKE_COLOR := Color(0.2, 0.19, 0.2, 0.6)
+## Ash falling over the hero: how many flakes, and the box around the hero they drift down through.
+const ASH_FLAKES := 280
+const ASH_BOX := Vector3(26.0, 9.0, 20.0)
 ## Share of their max health lava burns each second: the player's, an enemy's, an elite's, a boss's.
 const LAVA_PLAYER_SHARE := 0.1
 const LAVA_ENEMY_SHARE := 0.35
@@ -67,6 +82,8 @@ var start := Vector3.ZERO
 var playable_half_size := 60.0
 ## Where exit gates open.
 var exits: Array[Vector3] = []
+## The layout's breakable props (crates, barrels, urns); BreakableManager puts them up.
+var breakable_props: Array[Dictionary] = []
 var lava: LavaField
 
 var _bodies: Node3D
@@ -77,6 +94,11 @@ var _pit_timer := 0.0
 ## Where the wall torches burn.
 var _torches: Array[Vector3] = []
 var _torch_timer := 0.0
+var _smokes: Array[Vector3] = []
+## Crater beds: center (x, y, z) and radius in w.
+var _embers: Array[Vector4] = []
+var _smoke_timer := 0.0
+var _ash: GPUParticles3D
 var _region: NavigationRegion3D
 var _navigation_ready := false
 var _lava_timer := 0.0
@@ -106,6 +128,12 @@ func _ready() -> void:
 	_place_props(data.get("props", []))
 	for at: Array in data.get("flames", []):
 		_torches.append(_vector3(at))
+	for at: Array in data.get("smokes", []):
+		_smokes.append(_vector3(at))
+	for bed: Array in data.get("embers", []):
+		_embers.append(Vector4(float(bed[0]), float(bed[1]), float(bed[2]), float(bed[3])))
+	_ash = _make_ash()
+	add_child(_ash)
 	_bake_navigation()
 
 
@@ -139,6 +167,107 @@ func _process(delta: float) -> void:
 			if randf() < 0.15:
 				fx.emit_streak(&"embers", at + Vector3.UP * 0.3, 0.025, 0.1, Vector3.UP * randf_range(1.0, 2.5) + PowerFx.jitter(0.4),
 						randf_range(0.6, 1.2))
+	_lava_ambience()
+	_smoke_and_embers(delta)
+	if Game.player and _ash:
+		_ash.global_position = Game.player.global_position + Vector3.UP * ASH_BOX.y
+
+
+## Chimneys and the battlefield's fires send up smoke, and embers glow up out of its craters.
+func _smoke_and_embers(delta: float) -> void:
+	_smoke_timer -= delta
+	if Game.world == null or Game.player == null or _smoke_timer > 0.0:
+		return
+	_smoke_timer = SMOKE_INTERVAL
+	var fx := PowerFx.node()
+	var hero := Game.player.global_position
+	for at in _smokes:
+		if at.distance_squared_to(hero) > SMOKE_REACH * SMOKE_REACH:
+			continue
+		fx.emit(&"soot", at + PowerFx.jitter(0.3), Vector2.ONE * randf_range(1.6, 2.6), Vector3.UP * randf_range(1.0, 1.6)
+				+ Vector3(0.35, 0.0, 0.1), randf_range(3.5, 5.0), randf_range(-0.4, 0.4), SMOKE_COLOR)
+	for bed in _embers:
+		var center := Vector3(bed.x, bed.y, bed.z)
+		if center.distance_squared_to(hero) > SMOKE_REACH * SMOKE_REACH:
+			continue
+		for i in 2:
+			var at := center + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * bed.w * 0.7
+			fx.emit_streak(&"embers", at, 0.03, 0.12, Vector3.UP * randf_range(1.0, 2.5) + PowerFx.jitter(0.4),
+					randf_range(0.8, 1.6))
+		if randf() < 0.3:
+			fx.emit(&"soot", center + Vector3.UP * 0.3, Vector2.ONE * randf_range(1.2, 1.8), Vector3.UP * 0.7,
+					randf_range(2.0, 3.0), randf_range(-0.4, 0.4), SMOKE_COLOR)
+
+
+## Grey ash drifting down through the air around the hero, a few flakes still glowing.
+func _make_ash() -> GPUParticles3D:
+	var ash := GPUParticles3D.new()
+	ash.name = "Ash"
+	ash.amount = ASH_FLAKES
+	ash.lifetime = 12.0
+	ash.preprocess = 12.0
+	ash.local_coords = false
+	ash.visibility_aabb = AABB(-ASH_BOX * 1.5, ASH_BOX * 3.0)
+	var process := ParticleProcessMaterial.new()
+	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	process.emission_box_extents = Vector3(ASH_BOX.x, 0.5, ASH_BOX.z)
+	process.direction = Vector3(0.3, -1.0, 0.1)
+	process.spread = 25.0
+	process.initial_velocity_min = 0.4
+	process.initial_velocity_max = 0.9
+	process.gravity = Vector3(0.08, -0.15, 0.03)
+	process.turbulence_enabled = true
+	process.turbulence_noise_strength = 0.4
+	process.turbulence_noise_scale = 6.0
+	process.scale_min = 0.6
+	process.scale_max = 1.4
+	var colors := Gradient.new()
+	colors.set_color(0, Color(0.6, 0.58, 0.56, 0.0))
+	colors.add_point(0.15, Color(0.6, 0.58, 0.56, 0.75))
+	colors.add_point(0.85, Color(0.55, 0.53, 0.52, 0.75))
+	colors.set_color(colors.get_point_count() - 1, Color(0.5, 0.48, 0.47, 0.0))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = colors
+	process.color_ramp = ramp
+	ash.process_material = process
+	var flake := QuadMesh.new()
+	flake.size = Vector2.ONE * 0.07
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	material.vertex_color_use_as_albedo = true
+	var dot := GradientTexture2D.new()
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(0.5, 0.5)
+	dot.fill_to = Vector2(0.5, 0.0)
+	var falloff := Gradient.new()
+	falloff.set_color(0, Color.WHITE)
+	falloff.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	dot.gradient = falloff
+	material.albedo_texture = dot
+	flake.material = material
+	ash.draw_pass_1 = flake
+	ash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return ash
+
+
+## Embers drift up off the lava near the hero, and now and then a wisp of smoke.
+func _lava_ambience() -> void:
+	if Game.world == null or Game.player == null or lava == null:
+		return
+	var fx := PowerFx.node()
+	var hero := Game.player.global_position
+	for i in LAVA_AMBIENCE_TRIES:
+		var at := hero + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(2.0, LAVA_AMBIENCE_REACH)
+		if not lava.is_lava(at):
+			continue
+		if randf() < LAVA_EMBER_CHANCE:
+			fx.emit_streak(&"embers", at + Vector3.UP * 0.1, 0.03, 0.12, Vector3.UP * randf_range(1.0, 2.8) + PowerFx.jitter(0.5),
+					randf_range(1.0, 2.0))
+		if randf() < LAVA_SMOKE_CHANCE:
+			fx.emit(&"soot", at + Vector3.UP * 0.4, Vector2.ONE * randf_range(1.2, 2.0), Vector3.UP * randf_range(0.6, 1.1),
+					randf_range(2.0, 3.0), randf_range(-0.4, 0.4), LAVA_SMOKE)
 
 
 func _physics_process(delta: float) -> void:
@@ -245,6 +374,9 @@ func _scan_mesh(path: String) -> Dictionary:
 
 func _place_props(props: Array) -> void:
 	for entry: Dictionary in props:
+		if entry.get("breakable", false):
+			breakable_props.append(entry)
+			continue
 		var node := (load(PROP_MODELS[entry["model"]]) as PackedScene).instantiate() as Node3D
 		node.position = _vector3(entry["at"])
 		node.rotation.y = float(entry["yaw"])

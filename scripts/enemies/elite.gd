@@ -223,15 +223,16 @@ func _die() -> void:
 	_drop_loot()
 
 
-## Run loot where it fell: gold and an item.
+## Run loot where it fell: gold bursting out in heaps, and an item (its soul and health globe come
+## from its type's drops, like any enemy's).
 func _drop_loot() -> void:
 	var director := Game.director
 	if director == null:
 		return
 	var at := global_position
-	director.add_gold(elite_type.gold_reward + int(elite_type.gold_per_minute * Game.run_time / 60.0), at)
+	Game.pickups.spawn_gold(at, elite_type.gold_reward + int(elite_type.gold_per_minute * Game.run_time / 60.0), 5)
 	for i in elite_type.item_count:
-		director.add_item(ItemGenerator.roll_drop(ItemGenerator.Source.ELITE), at + Vector3.UP * i)
+		Game.pickups.spawn_item(at, ItemGenerator.roll_drop(ItemGenerator.Source.ELITE))
 
 
 ## On top of the normal death effects: an explosion of shadow and a short hit-stop.

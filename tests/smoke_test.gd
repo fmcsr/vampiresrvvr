@@ -20,8 +20,11 @@ extends Node
 ##   powers      plays 30 s with loadout --set=A..F; the six sets cover all 22 options of the 11 powers
 ##   horde       one skeleton at a time: its swing can be stepped out of and lands after the
 ##               windup, ring spawns climb out of the ground first, corpses return to the pool
-##   dodge       the dodge on Space: a short roll that slips through a skeleton without pushing or
-##               hurting it, no damage lands meanwhile, and the cooldown holds the next one
+##   controls    the keys and the mouse: the hero faces the mouse while it walks sideways, Shift does
+##               nothing until Shadow Dash is learned, a roll to the side (Space) turns the hero into it
+##               and slips through a skeleton without pushing or hurting it, no damage lands meanwhile,
+##               the cooldown holds the next one, standing still it rolls back still facing the mouse,
+##               and a held left click keeps swinging toward the mouse, hitting what's in front only
 ##   map         the Ash Fortress as the game builds it from its layout: the start, exit sites,
 ##               colliders and lava; lava burns the character and the horde but not on a bridge;
 ##               spawns stay out of walls and lava; an enemy finds its way around the inner wall
@@ -30,7 +33,7 @@ extends Node
 ##               rank on its own key,
 ##               all keys held for a few seconds; the saved settings are left alone
 ##   fx          a power's look: one power (--power=<skill id>, fire_wave by default, or swing for
-##               the automatic Sword Swing alone; --choice=a|b
+##               the Sword Swing alone, the left click held; --choice=a|b
 ##               for an option, --enhanced) used at a group of skeletons; checks that it was used,
 ##               hit and cleaned up after itself. With --frames=/absolute/folder (windowed, best with
 ##               --fixed-fps 30) it saves every frame around it, for an animation
@@ -38,9 +41,20 @@ extends Node
 ##               while hidden) and strikes the hero where the warning was, misses one who leaves the
 ##               warning, a hold breaks the strike, it drops gold, an item and XP, and it withdraws
 ##               without loot when a boss ring gathers
+##   loot        what lies around to pick up: a soul gives its XP, gold heaps hop out and are picked
+##               up as gold, a health globe waits on the ground until the hero is hurt and then heals
+##               it, nothing beyond the pickup radius comes to the hero; a swing smashes an urn, a
+##               blast smashes a crate, and a chest's lid swings open and coins hop out;
+##               the armor (helmet, chest, boots) takes hits before health, shared out evenly; a found
+##               helmet replaces a broken one, a weapon goes into the bag and can be worn from it; a
+##               potion (H) heals after the drink, one found refills the flasks and a second one that
+##               flew in with no room left lies down again
 ##   tour        the camera visits the fortress's spots (the start, a forge, a lava crack, a channel
-##               bridge, a gate, the corner landmarks, a breach, a corner tower, the wall stairs) with no
-##               HUD; for screenshots
+##               bridge, a gate, the corner landmarks, a breach, a corner tower, the wall stairs, the
+##               camp, the graveyard, the smithies, the battlefield) with no HUD; for screenshots
+## The test aims the hero itself (the mouse is left alone). In the scenarios that fight (AUTOFIGHT) it
+## plays the sword arm the way a player would: it aims at the nearest enemy, or something breakable,
+## and holds the left click while one is in reach.
 ## For screenshots, drop --headless and append --screenshots=/absolute/folder/path
 ## (add --real-health to keep normal health so the HUD looks like a real run, --frames=/absolute/folder
 ## with --frames-from=<s> and --frames-to=<s> to save every frame of a stretch, and --time=<seconds>
@@ -53,7 +67,7 @@ const ARENA_HORDE := 120
 const POWERS_SECONDS := 30.0
 const HORDE_SECONDS := 20.0
 const TIMEOUT_SECONDS := 1200.0
-const STARTING_EQUIPMENT := 3
+const STARTING_EQUIPMENT := 5
 ## The systems scenario opens the pause screen once at this time, for a screenshot of it.
 const PAUSE_SHOT_TIME := 30.0
 ## XP that should reach the character level on an escape (the first level needs 400).
@@ -71,6 +85,9 @@ const POWER_SETS := {
 ## Dev mode (temporary): how long the dev scenario holds every key.
 const DEV_SECONDS := 6.0
 const MAP_SECONDS := 40.0
+## Scenarios where the test swings at whatever is in reach, like a player would.
+const AUTOFIGHT: Array[String] = ["systems", "death", "early_exit", "final_exit", "timeout", "boss_view", "boss_arena",
+		"powers", "dev"]
 ## fx: the power is used this way at FX_CAST_TIME (s), aimed FX_AIM m out; frames are saved from
 ## FX_FRAMES_FROM until its look is over (FX_LENGTHS, s after the cast), and its effect must be gone
 ## FX_CLEANUP s after that.
@@ -92,6 +109,8 @@ const TOUR_SPOTS := {
 	"colossus": Vector3(38.0, 0.0, -36.0), "prison": Vector3(-38.0, 0.0, -40.0), "siege_engine": Vector3(40.0, 0.0, 44.0),
 	"slag_heaps": Vector3(-41.0, 0.0, 42.0), "north_breach": Vector3(0.0, 0.0, -57.0),
 	"corner_tower": Vector3(55.0, 0.0, -53.0), "wall_stairs": Vector3(-25.0, 0.0, -57.0),
+	"camp": Vector3(-14.0, 0.0, 49.0), "graveyard": Vector3(-50.0, 0.0, -17.0), "smithies": Vector3(48.0, 0.0, -20.0),
+	"battlefield": Vector3(-10.0, 0.0, -52.0),
 }
 const TOUR_WAIT := 45
 ## map: an enemy inside the inner wall and the character outside it, with the wall between them
@@ -114,6 +133,8 @@ var _main: Node
 var _hub
 var _player: Player
 var _level_up: LevelUpScreen
+var _inventory: InventoryScreen
+var _took_inventory_shot := false
 var _game_over: GameOverScreen
 var _result: Dictionary = {}
 var _elapsed := 0.0
@@ -145,12 +166,15 @@ var _arena_kills := 0
 var _arena_guards: Array[Enemy] = []
 ## Damage the character took during the arrow volley.
 var _arena_hits: Array[float] = []
-var _dodge_step := 0
-var _dodge_mark := 0.0
-var _dodge_start := Vector3.ZERO
-var _dodge_health := 0.0
-var _dodge_enemy: Enemy
-var _dodge_enemy_at := Vector3.ZERO
+var _controls_step := 0
+var _controls_mark := 0.0
+var _controls_start := Vector3.ZERO
+var _controls_health := 0.0
+var _controls_enemy: Enemy
+var _controls_enemy_at := Vector3.ZERO
+var _controls_behind: Enemy
+## The left click the test holds down.
+var _attack_held := false
 var _map_step := 0
 var _map_mark := 0.0
 var _map_health := 0.0
@@ -170,8 +194,16 @@ var _frames_dir := ""
 var _frames_from := 0.0
 var _frames_to := 10.0
 var _fx_step := 0
+var _fx_start := Vector3.ZERO
 var _fx_targets: Array[Enemy] = []
 var _fx_frame := 0
+var _loot_step := 0
+var _loot_mark := 0.0
+var _loot_xp := 0
+var _loot_gold := 0
+var _loot_chest: Node3D
+var _loot_item: Item
+var _loot_potions := 0
 var _elite_step := 0
 var _elite_mark := 0.0
 var _elite_health := 0.0
@@ -231,7 +263,10 @@ func _ready() -> void:
 	_main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	add_child(_main)
 	_player = _main.get_node("Player") as Player
+	# The test aims the hero; the mouse (where there is one) is left alone.
+	_player.aims_with_mouse = false
 	_level_up = _main.get_node("LevelUpScreen") as LevelUpScreen
+	_inventory = _main.get_node("InventoryScreen") as InventoryScreen
 	_game_over = _main.get_node("GameOverScreen") as GameOverScreen
 	Game.director.run_ended.connect(func(result: Dictionary) -> void: _result = result)
 	match _scenario:
@@ -253,14 +288,19 @@ func _ready() -> void:
 			# Only the test's own enemies: no spawns, and the character neither moves nor attacks.
 			Game.spawner.intensity = 0.0
 			_player.set_physics_process(false)
-		"dodge":
-			# Only the test's own skeleton; the character moves but doesn't swing at it.
+		"controls":
+			# Only the test's own skeletons; the test plays the keys and the mouse.
 			Game.spawner.intensity = 0.0
-			_player.hold_swing(60.0)
 		"tour":
 			Game.spawner.intensity = 0.0
 			_player.hold_swing(600.0)
 			_main.hud.visible = false
+		"loot":
+			# Only the test's pickups: no spawns or siege waves, and the character stands still.
+			Game.spawner.intensity = 0.0
+			Game.spawner._next_wave_time = 1.0e9
+			Game.spawner._next_elite_time = 1.0e9
+			_player.hold_swing(600.0)
 		"elite":
 			# Only the elite: no spawns or siege waves, and the character stands still without swinging.
 			Game.spawner.intensity = 0.0
@@ -286,8 +326,8 @@ func _ready() -> void:
 			var slotted := power_set.keys().filter(func(id: String) -> bool: return not SkillLibrary.is_dash(id))
 			_expect(equipped.size() == slotted.size(), "every slotted power of the set was built for the run")
 			var dash_learned := power_set.has(SkillLibrary.DASH_SKILL)
-			_expect((_player.dash.skill_id == SkillLibrary.DASH_SKILL) == dash_learned,
-					"the dash on Space is Shadow Dash exactly when the set learned it")
+			_expect((_player.dash != null) == dash_learned and _player.dodge is Dodge,
+					"Shadow Dash is on Shift exactly when the set learned it, and the roll is always on Space")
 		# Dev mode (temporary)
 		"dev":
 			Game.run_time = 120.0
@@ -295,11 +335,21 @@ func _ready() -> void:
 			_check_dev_abilities()
 	if _start_time >= 0.0 and _scenario in ["systems", "powers"]:
 		Game.run_time = _start_time
-	# The character must not die outside the death scenario.
+	# The character must not die outside the death scenario (and _physics_process() tops its health up
+	# should it ever fall below half: lava burns a share of max health, and the bot walks blindly).
 	if not _real_health:
 		_player.base_max_health = 1000000.0
 		_player._recalculate_stats()
 		_player.heal(1000000.0)
+	# Scenarios that check health break the armor first, so hits go straight to health (loot checks the armor).
+	if _scenario in ["horde", "controls", "map", "boss_arena", "elite", "dev"]:
+		for piece in _player.armor_pieces():
+			piece.durability = 0.0
+		_player.refresh_equipment()
+	# The escapes pick up everything a boss drops on the way to the gate.
+	if _scenario in ["early_exit", "final_exit"]:
+		_player.base_pickup_radius = 60.0
+		_player._recalculate_stats()
 	if _scenario in ["early_exit", "timeout"]:
 		_player.add_xp(TEST_RUN_XP)
 	if _scenario in ["systems", "boss_view", "powers"]:
@@ -317,6 +367,19 @@ func _physics_process(delta: float) -> void:
 	if _game_over.visible:
 		_on_run_over()
 		return
+	# A level-up's boon waits in the inventory: open it (Tab), ask for the boon, close it when done.
+	if _player.pending_boons > 0 and not _level_up.visible and not _game_over.visible:
+		if not _inventory.visible:
+			_main._on_inventory_toggle_requested()
+			return
+		if not _took_inventory_shot:
+			_took_inventory_shot = true
+			_screenshot("inventory")
+		_main._on_boon_requested()
+		return
+	if _inventory.visible and _player.pending_boons == 0 and not _level_up.visible:
+		_main._on_inventory_toggle_requested()
+		return
 	if _level_up.visible:
 		_level_up_frames += 1
 		if _level_up_frames == 3 and not _took_level_up_shot:
@@ -331,6 +394,10 @@ func _physics_process(delta: float) -> void:
 		_drive_pause_shot()
 		return
 	_elapsed += delta
+	if not _real_health and _scenario != "death" and _player.health < 0.5 * _player.max_health:
+		_player.heal(_player.max_health)
+	if _scenario in AUTOFIGHT:
+		_autofight()
 	match _scenario:
 		"systems", "powers":
 			_walk_in_circles()
@@ -344,14 +411,16 @@ func _physics_process(delta: float) -> void:
 			_drive_boss_arena()
 		"map":
 			_drive_map()
-		"dodge":
-			_drive_dodge()
+		"controls":
+			_drive_controls()
 		"fx":
 			_drive_fx()
 		"tour":
 			_drive_tour()
 		"elite":
 			_drive_elite()
+		"loot":
+			_drive_loot()
 		# Dev mode (temporary)
 		"dev":
 			_drive_dev()
@@ -428,13 +497,15 @@ func _time_limit() -> float:
 			return BOSS_VIEW_SECONDS
 		"map":
 			return MAP_SECONDS
-		"dodge":
+		"controls":
 			return 15.0
 		"fx":
 			return FX_CAST_TIME + FX_LENGTHS[_fx_power] + FX_CLEANUP + 2.0
 		"tour":
 			return 120.0
 		"elite":
+			return 40.0
+		"loot":
 			return 40.0
 	return TIMEOUT_SECONDS
 
@@ -456,8 +527,9 @@ func _drive_exit(wants_final: bool) -> void:
 		_portal_seen_at = _elapsed
 		print("Gate opened (%s), %.0f m away" % ["final" if portal.is_final else "early",
 				portal.global_position.distance_to(_player.global_position)])
-	# Keep the gate and compass on screen for a moment (for screenshots), then move into the gate.
-	if _elapsed - _portal_seen_at < 1.0:
+	# Keep the gate and compass on screen for a moment (for screenshots, and for the boss's drops to
+	# come in), then move into the gate.
+	if _elapsed - _portal_seen_at < 2.0:
 		return
 	if _player.global_position.distance_to(portal.global_position) > 0.5:
 		_screenshot("portal_open")
@@ -599,7 +671,9 @@ func _drive_fx() -> void:
 			if _elapsed < FX_CAST_TIME:
 				return
 			_player.aim_point = _player.global_position + FX_DIRECTION.normalized() * FX_AIM
+			_fx_start = _player.global_position
 			if _fx_power == "swing":
+				_hold_attack(true)
 				_fx_step = 2
 				return
 			var power: Ability = _player.dash if SkillLibrary.is_dash(_fx_power) else _player.abilities[0]
@@ -609,7 +683,12 @@ func _drive_fx() -> void:
 			if _elapsed < FX_CAST_TIME + FX_LENGTHS[_fx_power]:
 				return
 			# The swings stop, so the last one's trail can go before the clean-up check.
+			_hold_attack(false)
 			_player.hold_swing(60.0)
+			if _fx_power == "shadow_dash":
+				var way := _player.global_position - _fx_start
+				_expect(way.length() > 3.0 and way.normalized().dot(FX_DIRECTION.normalized()) > 0.95,
+						"Shadow Dash goes toward the mouse")
 			var hurt := _fx_targets.filter(func(enemy: Enemy) -> bool: return enemy.health < enemy.max_health)
 			_expect(hurt.size() >= 1 or _fx_power in FX_HARMLESS, "%s hits the skeletons (%d of %d)" % [
 					_fx_power, hurt.size(), _fx_targets.size()])
@@ -636,53 +715,300 @@ func _process(_delta: float) -> void:
 		_fx_frame += 1
 
 
-## dodge: one step at a time; each waits for the moment it checks.
-func _drive_dodge() -> void:
-	var since := _elapsed - _dodge_mark
-	match _dodge_step:
+## controls: one step at a time; each waits for the moment it checks. The mouse points north
+## (-Z) throughout.
+func _drive_controls() -> void:
+	var since := _elapsed - _controls_mark
+	var here := _player.global_position
+	var north := Vector3.FORWARD
+	_player.aim_point = here + north * 6.0
+	match _controls_step:
 		0:
 			if _elapsed < 0.5:
 				return
-			_expect(_player.dash is Dodge, "a hero without Shadow Dash dashes with the plain dodge")
-			# A frozen skeleton right in the way.
-			_dodge_enemy = _spawn_test_enemy(Game.spawner.enemy_types[0], _player.global_position + Vector3(1.8, 0.0, 0.0))
-			_dodge_enemy.freeze(5.0)
-			_dodge_enemy_at = _dodge_enemy.global_position
-			_dodge_start = _player.global_position
-			_dodge_health = _player.health
+			_expect(_player.dodge is Dodge and _player.dash == null, "a hero without Shadow Dash has the roll on Space and nothing on Shift")
+			# Walking east with the mouse to the north; Shift held does nothing yet.
+			_controls_start = here
 			_set_axis("move_right", "move_left", 1.0)
 			Input.action_press(Player.DASH_ACTION)
-			_dodge_mark = _elapsed
-			_dodge_step = 1
+			_controls_mark = _elapsed
+			_controls_step = 1
 		1:
-			if _player.is_dashing():
-				_screenshot("dodge")
-				_player.take_damage(25.0)
-				_expect(_player.health == _dodge_health, "no damage lands during the dodge")
+			if since >= 0.5:
 				Input.action_release(Player.DASH_ACTION)
-				_set_axis("move_right", "move_left", 0.0)
-				_dodge_mark = _elapsed
-				_dodge_step = 2
-			elif since > 0.5:
-				_failures.append("The dodge never started")
-				_finish("Dodge: no dodge")
+				_screenshot("strafe")
+				_expect(here.x > _controls_start.x + 2.0 and absf(here.z - _controls_start.z) < 0.2 and not _player.is_dashing(),
+						"the hero walks east and Shift doesn't dash")
+				_expect(absf(angle_difference(_player.facing_yaw(), Player._yaw_towards(north))) < 0.1,
+						"walking sideways, the hero keeps facing the mouse")
+				_expect(absf(_player.animator.leg_yaw() + PI / 2.0) < 0.2 and not _player.animator.is_backpedaling(),
+						"running sideways, the hips turn the way the hero goes")
+				# A frozen skeleton in the way, then a roll east: to the side of where the hero faces.
+				_controls_enemy = _spawn_test_enemy(Game.spawner.enemy_types[0], here + Vector3(1.8, 0.0, 0.0))
+				_controls_enemy.freeze(6.0)
+				_controls_enemy_at = _controls_enemy.global_position
+				_controls_health = _player.health
+				Input.action_press(Player.DODGE_ACTION)
+				_controls_mark = _elapsed
+				_controls_step = 2
 		2:
-			if since >= 0.4:
-				var moved := _player.global_position.distance_to(_dodge_start)
-				print("Dodge: %.2f m, through a skeleton" % moved)
-				_expect(absf(moved - 3.5) < 0.6, "the dodge covers about 3.5 m")
-				_expect(_dodge_enemy.health == _dodge_enemy.max_health, "the dodge doesn't hurt the skeleton it slips through")
-				_expect(_dodge_enemy.global_position.distance_to(_dodge_enemy_at) < 0.05, "the dodge doesn't push the skeleton")
-				_expect(_player.dash.cooldown_left > 0.8, "the dodge waits for its cooldown")
-				_dodge_start = _player.global_position
-				Input.action_press(Player.DASH_ACTION)
-				_dodge_mark = _elapsed
-				_dodge_step = 3
+			if _player.is_dashing():
+				Input.action_release(Player.DODGE_ACTION)
+				_controls_start = here
+				_player.take_damage(25.0)
+				_expect(_player.health == _controls_health, "no damage lands during the roll")
+				_controls_mark = _elapsed
+				_controls_step = 3
+			elif since > 0.5:
+				_failures.append("The roll never started")
+				_finish("Controls: no roll")
 		3:
+			if since >= 0.15:
+				_screenshot("roll_side")
+				_expect(_player.is_dashing() and absf(angle_difference(_player.facing_yaw(), Player._yaw_towards(Vector3.RIGHT))) < 0.2,
+						"rolling to the side, the hero turns into the roll")
+				_controls_step = 4
+		4:
+			if not _player.is_dashing():
+				var rolled := here.x - _controls_start.x
+				print("Roll: %.2f m east, through a skeleton" % rolled)
+				_expect(rolled > 3.3 and rolled < 4.4, "the roll covers about 4 m")
+				_expect(_controls_enemy.health == _controls_enemy.max_health, "the roll doesn't hurt the skeleton it slips through")
+				_expect(_controls_enemy.global_position.distance_to(_controls_enemy_at) < 0.05, "the roll doesn't push the skeleton")
+				_expect(_player.dodge.cooldown_left > 0.4, "the roll waits for its cooldown")
+				_controls_step = 5
+		5:
+			if since >= 0.6:
+				_set_axis("move_right", "move_left", 0.0)
+				_expect(absf(angle_difference(_player.facing_yaw(), Player._yaw_towards(north))) < 0.2,
+						"after the roll, the hero faces the mouse again")
+				_controls_start = here
+				Input.action_press(Player.DODGE_ACTION)
+				_controls_mark = _elapsed
+				_controls_step = 6
+		6:
 			if since >= 0.3:
-				Input.action_release(Player.DASH_ACTION)
-				_expect(_player.global_position.distance_to(_dodge_start) < 0.05, "no second dodge before the cooldown ends")
-				_finish("Dodge checks done")
+				Input.action_release(Player.DODGE_ACTION)
+				_expect(here.distance_to(_controls_start) < 0.05, "no second roll before the cooldown ends")
+				_controls_mark = _elapsed
+				_controls_step = 7
+		7:
+			# Standing still, once the roll is ready again: it goes back, away from the mouse.
+			if _player.dodge.cooldown_left <= 0.0 and since >= 0.2:
+				_controls_start = here
+				Input.action_press(Player.DODGE_ACTION)
+				_controls_mark = _elapsed
+				_controls_step = 8
+		8:
+			if since >= 0.15:
+				Input.action_release(Player.DODGE_ACTION)
+				_screenshot("roll_back")
+				_expect(_player.is_dashing() and absf(angle_difference(_player.facing_yaw(), Player._yaw_towards(north))) < 0.2,
+						"rolling back, the hero keeps facing the mouse")
+				_controls_step = 9
+		9:
+			if not _player.is_dashing():
+				var way := here - _controls_start
+				_expect(way.length() > 3.3 and way.normalized().dot(-north) > 0.95,
+						"standing still, the roll goes back, away from the mouse (%.1f m)" % way.length())
+				# Walking back, away from the mouse: a backpedal.
+				_set_axis("move_down", "move_up", 1.0)
+				_controls_start = here
+				_controls_mark = _elapsed
+				_controls_step = 91
+		91:
+			if since >= 0.5:
+				_screenshot("backpedal")
+				_set_axis("move_down", "move_up", 0.0)
+				_expect((here - _controls_start).dot(-north) > 2.0 and _player.animator.is_backpedaling()
+						and absf(_player.animator.leg_yaw()) < 0.2
+						and absf(angle_difference(_player.facing_yaw(), Player._yaw_towards(north))) < 0.1,
+						"walking away from the mouse, the hero backpedals, still facing it")
+				# A skeleton in front (toward the mouse) and one behind; the left click is held.
+				_controls_enemy = _spawn_test_enemy(Game.spawner.enemy_types[0], here + north * 1.6)
+				_controls_enemy.freeze(6.0)
+				_controls_behind = _spawn_test_enemy(Game.spawner.enemy_types[0], here - north * 1.6)
+				_controls_behind.freeze(6.0)
+				_hold_attack(true)
+				_controls_mark = _elapsed
+				_controls_step = 10
+		10:
+			# (The roll holds the swing a moment longer while the hero gets back up.)
+			if since >= 1.4:
+				_screenshot("swing")
+				_hold_attack(false)
+				var taken := _controls_enemy.max_health - _controls_enemy.health
+				_expect(taken >= 2.0 * _player.attack_damage, "a held left click keeps swinging at what's in front (%d damage)" % taken)
+				_expect(_controls_behind.health == _controls_behind.max_health, "the swing goes toward the mouse, missing what's behind")
+				_controls_health = taken
+				_controls_mark = _elapsed
+				_controls_step = 11
+		11:
+			if since >= 1.0:
+				var taken := _controls_enemy.max_health - _controls_enemy.health
+				_expect(taken <= _controls_health + _player.attack_damage + 0.5, "letting go of the button stops the swings")
+				_finish("Controls checks done")
+
+
+## loot: one step at a time; each waits for the moment it checks.
+func _drive_loot() -> void:
+	var since := _elapsed - _loot_mark
+	var here := _player.global_position
+	match _loot_step:
+		0:
+			if _elapsed < 0.5:
+				return
+			# A run starts in the kit's helmet, chest armor and boots with full potions; the armor takes
+			# hits before health does, shared out evenly among its pieces.
+			var pieces := _player.armor_pieces()
+			var whole := 0.0
+			for piece in pieces:
+				whole += piece.max_durability
+			_expect(pieces.size() == 3 and _player.armor == whole and _player.max_armor == whole and _player.potions == Player.MAX_POTIONS,
+					"a run starts in a helmet, chest armor and boots (%d armor) with %d potions" % [whole, Player.MAX_POTIONS])
+			var full := _player.health
+			var kept := 1.0 - _player.damage_reduction
+			_player.take_damage(30.0)
+			_expect(_player.health == full and is_equal_approx(_player.armor, whole - 30.0 * kept), "the armor takes a hit before health does")
+			_expect(pieces.all(func(piece: Item) -> bool: return is_equal_approx(piece.durability, piece.max_durability - 10.0 * kept)),
+					"a hit is shared out evenly among the armor's pieces")
+			_player.take_damage(200.0)
+			_expect(_player.armor == 0.0 and pieces.all(func(piece: Item) -> bool: return piece.is_broken())
+					and is_equal_approx(full - _player.health, 230.0 * kept - whole), "once the armor breaks, the rest of the hit goes to health")
+			_player.heal(1000.0)
+			# A soul within reach and one beyond it; gold heaps hopping out nearby.
+			_loot_xp = _player.run_xp
+			_loot_gold = Game.director.gold
+			Game.pickups.spawn_xp(here + Vector3(1.5, 0.0, 0.0), 3)
+			Game.pickups.spawn_xp(here + Vector3(-7.0, 0.0, 0.0), 2)
+			Game.pickups.spawn_gold(here + Vector3(0.0, 0.0, 0.6), 20, 4)
+			_expect(Game.pickups.count(PickupManager.Kind.SOUL) == 2 and Game.pickups.count(PickupManager.Kind.GOLD) == 4,
+					"souls and gold heaps appear")
+			_loot_mark = _elapsed
+			_loot_step = 1
+		1:
+			if since >= 0.4:
+				_screenshot("pickups")
+				_loot_step = 2
+		2:
+			if since >= 2.0:
+				_screenshot("soul")
+				_expect(_player.run_xp == _loot_xp + 3, "a soul within reach comes to the hero and gives its XP")
+				_expect(Game.pickups.count(PickupManager.Kind.SOUL) == 1, "a soul beyond the pickup radius stays where it is")
+				_expect(Game.director.gold >= _loot_gold + 20 and Game.pickups.count(PickupManager.Kind.GOLD, here, 2.5) == 0,
+						"gold heaps are picked up as gold")
+				# A health globe at full health stays on the ground.
+				Game.pickups.spawn_health(here + Vector3(0.0, 0.0, -1.5))
+				_loot_mark = _elapsed
+				_loot_step = 3
+		3:
+			if since >= 1.5:
+				_screenshot("globe")
+				_expect(Game.pickups.count(PickupManager.Kind.HEALTH) == 1, "a health globe waits while the hero is unhurt")
+				_player.take_damage(100.0, true)
+				_loot_mark = _elapsed
+				_loot_step = 4
+		4:
+			if since >= 1.0:
+				_expect(Game.pickups.count(PickupManager.Kind.HEALTH) == 0 and _player.health == _player.max_health,
+						"a hurt hero draws the globe in and is healed")
+				# A swing (left click) at an urn smashes it.
+				_expect(Game.breakables.count() >= 50, "the fortress has its crates, barrels and urns (%d)" % Game.breakables.count())
+				Game.breakables.add("urn_b", here + Vector3(1.4, 0.0, 0.0))
+				_loot_xp = Game.breakables.count()
+				_player.aim_point = here + Vector3(1.4, 0.0, 0.0)
+				_player._attack_timer = 0.0
+				_hold_attack(true)
+				_loot_mark = _elapsed
+				_loot_step = 5
+		5:
+			if since >= 0.6:
+				_expect(Game.breakables.count() == _loot_xp - 1, "a swing smashes an urn")
+				_hold_attack(false)
+				_player.hold_swing(600.0)
+				# A power's blast smashes a crate.
+				Game.breakables.add("wooden_crate_01", here + Vector3(-5.0, 0.0, 0.0))
+				_expect(Game.breakables.hit_circle(here + Vector3(-5.5, 0.0, 0.0), 1.0) == 1, "a blast smashes a crate")
+				# A chest right by the hero opens: its lid swings up and coins hop out to be picked up. (No
+				# item from this one, so the bag holds only what the steps below put in it.)
+				_loot_gold = Game.director.gold
+				var chests := _main.get_node("Chests") as ChestManager
+				chests.item_chance = 0.0
+				chests.armor_chance = 0.0
+				_loot_chest = chests.place_chest(here + Vector3(0.0, 0.0, -1.2))
+				_loot_mark = _elapsed
+				_loot_step = 6
+		6:
+			if since >= 0.5:
+				_screenshot("chest")
+				var lid := _loot_chest.get_node("Lid") as Node3D
+				_expect(lid.rotation.x < -1.2, "the chest's lid swings open")
+				_loot_step = 7
+		7:
+			if since >= 2.5:
+				# (The smashed crate's loot, if any, lies out of reach.)
+				_expect(Game.director.gold >= _loot_gold + 15, "coins hop out of the chest and are picked up")
+				# A found helmet is worn at once in place of the broken one, which goes into the bag.
+				_loot_item = ItemGenerator.roll(Item.Rarity.RARE, "helmet")
+				Game.pickups.spawn_item(here + Vector3(1.5, 0.0, 0.0), _loot_item)
+				_loot_mark = _elapsed
+				_loot_step = 8
+		8:
+			if since >= 1.8:
+				_expect(Profile.equipped.get("helmet") == _loot_item and _player.armor == _loot_item.durability
+						and Game.director.items.size() == 1 and (Game.director.items[0] as Item).is_broken(),
+						"a found helmet is worn at once in place of a broken one, which goes into the bag")
+				# A weapon goes into the bag while the worn one is whole; from the bag it can be worn.
+				_loot_item = ItemGenerator.roll(Item.Rarity.MAGIC, "weapon")
+				Game.pickups.spawn_item(here + Vector3(0.0, 0.0, 1.5), _loot_item)
+				# Two potions while the flasks are full (and any the urn left, which wait too).
+				_loot_potions = Game.pickups.count(PickupManager.Kind.POTION, here, 3.0)
+				Game.pickups.spawn_potion(here + Vector3(-1.5, 0.0, 0.0))
+				Game.pickups.spawn_potion(here + Vector3(-1.5, 0.0, 0.5))
+				_loot_mark = _elapsed
+				_loot_step = 9
+		9:
+			if since >= 1.8:
+				_screenshot("armor_potion")
+				_expect(Game.director.items.has(_loot_item) and Profile.equipped.get("weapon") != _loot_item,
+						"a found weapon goes into the bag while the worn one is whole")
+				var old_weapon: Item = Profile.equipped.get("weapon")
+				Game.director.wear_from_bag(_loot_item)
+				_expect(Profile.equipped.get("weapon") == _loot_item and Game.director.items.has(old_weapon),
+						"wearing from the bag swaps it with what was worn")
+				_expect(Game.director.take_off("weapon") and not Profile.equipped.has("weapon") and Game.director.items.has(_loot_item),
+						"what's worn can be put in the bag")
+				Game.director.wear_from_bag(_loot_item)
+				# (Anything the smashed crate left lies 5 m off, out of the count.)
+				_expect(Game.pickups.count(PickupManager.Kind.POTION, here, 3.0) == _loot_potions + 2 and _player.potions == Player.MAX_POTIONS,
+						"potions wait while the flasks are full")
+				# Hurt, the hero drinks (H): the potion heals once it's down. Both potions on the ground fly
+				# in; one fills the flask and the other, with no room left, lies down again.
+				_player.take_damage(_player.armor / (1.0 - _player.damage_reduction) + 200.0)
+				_loot_xp = roundi(_player.health)
+				_expect(_player.drink_potion() and _player.potions == Player.MAX_POTIONS - 1 and _player.is_drinking(),
+						"the hero drinks a potion")
+				_loot_mark = _elapsed
+				_loot_step = 10
+		10:
+			if since >= Player.DRINK_HEAL_AT + 0.1:
+				_expect(_player.health > _loot_xp + 150.0, "the potion heals once it's down")
+				_loot_mark = _elapsed
+				_loot_step = 11
+		11:
+			if since >= 1.5:
+				_expect(_player.potions == Player.MAX_POTIONS and Game.pickups.count(PickupManager.Kind.POTION, here, 3.0) == _loot_potions + 1,
+						"a potion found refills the flask, and one with no room left lies down again")
+				# Leave one of each lying around, some still in the air, for the teardown.
+				Game.pickups.spawn_xp(here + Vector3(9.0, 0.0, 0.0), 1)
+				Game.pickups.spawn_gold(here + Vector3(9.0, 0.0, 2.0), 10, 2)
+				Game.pickups.spawn_health(here + Vector3(9.0, 0.0, -2.0))
+				Game.pickups.spawn_potion(here + Vector3(9.0, 0.0, 4.0))
+				_loot_mark = _elapsed
+				_loot_step = 12
+		12:
+			if since >= 0.1:
+				_finish("Loot checks done")
 
 
 ## elite: one step at a time; each waits for the moment it checks.
@@ -768,13 +1094,17 @@ func _drive_elite() -> void:
 				var kills := Game.kills
 				_elite.take_damage(1.0e9)
 				_expect(not _elite.is_alive and Game.kills == kills + 1, "the elite dies")
-				_expect(Game.director.gold > _elite_gold, "the elite drops gold")
-				_expect(Game.director.items.size() == _elite_items + 1, "the elite drops an item")
+				_expect(Game.pickups.count(PickupManager.Kind.ITEM) >= 1, "the elite drops an item")
+				_expect(Game.pickups.count(PickupManager.Kind.GOLD) >= 5 and Game.pickups.count(PickupManager.Kind.HEALTH) >= 1,
+						"gold bursts out of the elite in heaps, with a health globe")
 				_elite_mark = _elapsed
 				_elite_step = 9
 		9:
 			if since >= Enemy.CORPSE_TIME + Enemy.SINK_TIME + 0.3:
 				_expect(not is_instance_valid(_elite), "the elite's corpse is freed once it has sunk")
+				_expect(Game.director.gold > _elite_gold and Game.pickups.count(PickupManager.Kind.GOLD) == 0,
+						"the hero standing by picks up the elite's gold")
+				_expect(Game.director.items.size() == _elite_items + 1, "and its item")
 				_expect(not _main.hud._boss_panel.visible, "the HUD drops the elite's health")
 				# A boss ring gathering: the next elite withdraws without loot.
 				_elite = Game.spawner.spawn_elite(Game.spawner.elite_types[0], _player.global_position + Vector3(6.0, 0.0, 0.0))
@@ -1114,6 +1444,9 @@ func _on_run_over() -> void:
 	print("Run over: %s · success %s · gold %d · items %d · cores at risk %d / secured %d" % [
 			reason, success, gold, (_result.get("items", []) as Array).size(),
 			_result.get("run_cores", 0), _result.get("secured_cores", 0)])
+	if not success and _scenario != "death" and _player:
+		var at := _player.global_position
+		print("  The hero fell at (%.1f, %.1f)%s" % [at.x, at.z, " in lava" if Game.map and Game.map.is_lava(at) else ""])
 	print("Profile: gold %d · cores %d · stash %d · equipped %d" % [
 			Profile.gold, Profile.cores, Profile.stash.size(), Profile.equipped.size()])
 	_screenshot("result")
@@ -1131,6 +1464,8 @@ func _on_run_over() -> void:
 			return
 		"early_exit":
 			_expect(success and reason == "Escaped", "early escape result")
+			_expect(Game.pickups.count(PickupManager.Kind.POTION) + _player.potions - Player.MAX_POTIONS >= Game.director.BOSS_POTIONS,
+					"a boss leaves three potions")
 			_expect(Profile.gold == start_gold + gold and gold >= 100, "gold added to the vault")
 			_expect(Profile.cores == 1, "mini-boss core added")
 			_expect(Profile.stash.size() >= 1, "found item in the stash")
@@ -1193,10 +1528,24 @@ func _start_hub_scenario() -> void:
 	var summary := Profile.apply_run_result({"success": false, "reason": "Run abandoned"})
 	_expect(Profile.equipped.is_empty() and (summary["lost_equipment"] as Array).size() == STARTING_EQUIPMENT
 			and not Profile.run_in_progress, "an abandoned run loses the equipped gear")
-	var other_slot := "armor" if stocked.slot != "armor" else "weapon"
+	var other_slot := "chest" if stocked.slot != "chest" else "weapon"
 	_expect(Profile.take_free_basic(other_slot) and (Profile.equipped.get(other_slot) as Item).free,
 			"after a loss a free basic item is equipped right away")
 	_expect(not Profile.take_free_basic(stocked.slot), "a free kit item in the stash still counts")
+	# Armor wears down in a run and is repaired in the camp for gold.
+	var helmet := ItemGenerator.roll(Item.Rarity.MAGIC, "helmet")
+	Profile.stash.append(helmet)
+	helmet.durability = helmet.max_durability - 10.0
+	var cost := helmet.repair_cost()
+	var gold_now := Profile.gold
+	_expect(cost > 0 and Profile.repair(helmet) and helmet.durability == helmet.max_durability and Profile.gold == gold_now - cost,
+			"a damaged helmet is repaired for gold")
+	# An older save's body armor lands in the chest slot, whole.
+	Profile.from_dict({"version": 3, "equipped": {"armor": {"id": "old", "slot": "armor", "rarity": 1, "title": "Sturdy Hauberk",
+			"affixes": [{"stat": "max_health", "value": 20.0}]}}})
+	var migrated: Item = Profile.equipped.get("chest")
+	_expect(migrated != null and migrated.title == "Sturdy Hauberk" and migrated.max_durability > 0.0
+			and migrated.durability == migrated.max_durability, "an older save's armor becomes chest armor")
 	_check_skill_tree()
 
 	# A filled profile for the screenshots.
@@ -1277,7 +1626,7 @@ func _equip_power_set(power_set: Dictionary) -> void:
 	var ids: Array[String] = []
 	for skill_id: String in power_set:
 		Profile.skills[skill_id] = {"rank": 3, "enhanced": true, "choice": power_set[skill_id]}
-		# The dash skill needs no slot: it becomes the dash on Space.
+		# The dash skill needs no slot: it has its own key (Shift).
 		if not SkillLibrary.is_dash(skill_id):
 			ids.append(skill_id)
 	ids.resize(Player.ABILITY_ACTIONS.size())
@@ -1323,9 +1672,9 @@ func _check_dev_abilities() -> void:
 					and ability.choice == Profile.skill_state(ability.skill_id)["choice"]),
 			"every dev mode power is at max rank and Enhanced, with the profile's option")
 	_expect(Profile.loadout == _dev_loadout and Profile.skills == _dev_skills, "dev mode leaves the profile's loadout and skills alone")
-	_expect(_player.dash.skill_id == SkillLibrary.DASH_SKILL and _player.dash.rank == SkillLibrary.MAX_RANK and _player.dash.enhanced,
-			"dev mode's dash on Space is Shadow Dash at max rank")
-	_expect(_main.hud._slots.size() == expected.size() + 1, "the HUD shows every dev mode power and the dash")
+	_expect(_player.dash != null and _player.dash.skill_id == SkillLibrary.DASH_SKILL and _player.dash.rank == SkillLibrary.MAX_RANK
+			and _player.dash.enhanced, "dev mode's Shadow Dash on Shift is at max rank")
+	_expect(_main.hud._slots.size() == expected.size() + 2, "the HUD shows every dev mode power, the roll and Shadow Dash")
 	_player.take_damage(_player.max_health * 10.0, true)
 	_expect(not _player._is_dead and is_equal_approx(_player.health, 1.0), "a dev mode hero takes damage but can't die")
 	_player.heal(_player.max_health)
@@ -1354,7 +1703,7 @@ func _drive_dev() -> void:
 	elif _elapsed >= DEV_SECONDS:
 		_main._on_pause_toggle_requested()
 		_main.pause_screen._show_page(_main.pause_screen._controls_page)
-		_expect(_main.pause_screen._controls.get_child_count() == _player.abilities.size() + 5 + int(OS.is_debug_build()),
+		_expect(_main.pause_screen._controls.get_child_count() == _player.abilities.size() + 8 + int(OS.is_debug_build()),
 				"the pause screen lists every power's key")
 		_pause_shot_frames = 0
 
@@ -1363,14 +1712,14 @@ func _drive_hub() -> void:
 	_frames += 1
 	match _frames:
 		6:
-			_screenshot("prepare")
-			# The power row: the four keys, then the dash on Space (the dodge until Shadow Dash is
-			# learned); clicking the dash opens Shadow Dash in the Skills tab.
+			# The power row: the four keys, then Shift for Shadow Dash (not learned yet); clicking it
+			# opens Shadow Dash in the Skills tab.
 			var powers := (_hub._panels[0] as PreparePanel)._power_row
 			var dash_slot := powers.get_child(powers.get_child_count() - 1) as Button
 			_expect(powers.get_child_count() == Player.ABILITY_ACTIONS.size() + 1
-					and dash_slot.find_children("*", "Label", true, false).any(func(label: Label) -> bool: return label.text == "Dodge"),
-					"the camp shows the dodge on Space after the four power slots")
+					and dash_slot.find_children("*", "Label", true, false).any(func(label: Label) -> bool:
+							return label.text == "Shadow Dash: not learned"),
+					"the camp shows Shadow Dash's key (not learned yet) after the four power slots")
 			dash_slot.pressed.emit()
 			_expect(_hub._current_tab == 2 and (_hub._panels[2] as SkillsPanel)._selected == SkillLibrary.DASH_SKILL,
 					"the camp's dash slot opens Shadow Dash in the Skills tab")
@@ -1403,6 +1752,11 @@ func _drive_hub() -> void:
 			_hub.show_tab(5)
 		36:
 			_screenshot("settings")
+			_hub.show_tab(0)
+		76:
+			# Back on the Prepare screen once its hero preview (and the fire beside it) has been
+			# drawn for a while: taken on its first frames, the preview is still black.
+			_screenshot("prepare")
 			_finish("Camp")
 
 
@@ -1411,6 +1765,41 @@ func _expect(condition: bool, message: String) -> bool:
 		_failures.append(message)
 		print("  ✗ %s" % message)
 	return condition
+
+
+## The test's sword arm (AUTOFIGHT): it aims at the nearest enemy in reach, or else something
+## breakable, and holds the left click while there is one; with nothing in reach it aims at the
+## nearest enemy farther off (so aimed powers go its way) and lets go.
+func _autofight() -> void:
+	var here := _player.global_position
+	var reach := _player.attack_reach * (1.0 + BoonLibrary.total(_player, "reach"))
+	var target := Game.nearest_enemy(here, reach + 0.5)
+	var aim_at := target.global_position if target else Vector3.INF
+	if target == null and Game.breakables:
+		aim_at = Game.breakables.nearest(here, reach)
+	if aim_at == Vector3.INF:
+		var far := Game.nearest_enemy(here, 40.0)
+		if far:
+			_player.aim_point = far.global_position
+		_hold_attack(false)
+		return
+	_player.aim_point = aim_at
+	_hold_attack(true)
+
+
+## Presses or lets go of the left click, the way a real click arrives (the hero hears it unless the
+## interface takes it).
+func _hold_attack(held: bool) -> void:
+	if held == _attack_held:
+		return
+	_attack_held = held
+	if held:
+		var press := InputEventAction.new()
+		press.action = Player.ATTACK_ACTION
+		press.pressed = true
+		Input.parse_input_event(press)
+	else:
+		Input.action_release(Player.ATTACK_ACTION)
 
 
 func _set_axis(positive: String, negative: String, value: float) -> void:
@@ -1440,7 +1829,8 @@ func _finish(message: String, quit := true) -> void:
 	print("%s — %s: %s%s, real time %.1f s" % ["PASSED" if passed else "FAILED", _scenario, message, details, real_seconds])
 	for action in Player.ABILITY_ACTIONS:
 		Input.action_release(action)
-	Input.action_release(Player.DASH_ACTION)
+	for action in [Player.DASH_ACTION, Player.DODGE_ACTION, Player.ATTACK_ACTION]:
+		Input.action_release(action)
 	if quit:
 		# The run is stopped and freed first, during a normal frame. Headless, nothing is drawn, so
 		# the renderer only takes in new materials (a fresh effect, a boss's tint) when it next

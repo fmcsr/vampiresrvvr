@@ -1,7 +1,7 @@
 class_name Hud
 extends CanvasLayer
-## In-run HUD: XP, time, kills, gold, health, ability cooldowns, boss health (or a hunting
-## elite's), exit compass, gate countdown and announcements. Main calls setup() once the player is ready.
+## In-run HUD: XP, time, kills, gold, armor and health, ability cooldowns, potions, boss health (or a
+## hunting elite's), exit compass, gate countdown and announcements. Main calls setup() once the player is ready.
 
 const SLOT_SIZE := 78.0
 ## Dev mode (temporary): every power on the number keys, in one row of smaller slots.
@@ -12,6 +12,8 @@ const ALERT_COLOR := Color(1.0, 0.32, 0.26)
 ## Health bar fill: a boss's, and a hunting elite's (shown when no boss is fighting).
 const BOSS_FILL := Color(0.72, 0.1, 0.12)
 const ELITE_FILL := Color(0.55, 0.08, 0.3)
+const ARMOR_FILL := Color(0.26, 0.5, 0.92)
+const POTION_ACCENT := Color(0.85, 0.2, 0.18)
 ## Distance of the compass arrow from the character (pixels).
 const COMPASS_DISTANCE := 90.0
 ## Below this share of health the screen edges pulse red and a heartbeat plays.
@@ -75,6 +77,9 @@ class CompassArrow extends Control:
 var _player: Player
 var _slots: Array[Slot] = []
 var _xp_bar: ProgressBar
+## "Boon ready · Tab": a level-up's boon waits in the inventory.
+var _boon_badge: Label
+var _badge_time := 0.0
 var _level_label: Label
 var _time_label: Label
 var _kills_label: Label
@@ -92,6 +97,10 @@ var _boss_icon_name := ""
 var _channel_panel: VBoxContainer
 var _channel_bar: ProgressBar
 var _health_bar: ProgressBar
+var _armor_bar: ProgressBar
+var _armor_label: Label
+var _potion_icon: TextureRect
+var _potion_label: Label
 var _shield_bar: ProgressBar
 var _health_label: Label
 var _compass: CompassArrow
@@ -110,10 +119,14 @@ func setup(player: Player) -> void:
 	player.health_changed.connect(_on_health_changed)
 	player.damaged.connect(_on_player_damaged)
 	player.shield_changed.connect(func(_amount: float) -> void: _refresh_health())
+	player.armor_changed.connect(func(_current: float, _maximum: float) -> void: _refresh_armor())
+	player.potions_changed.connect(func(_count: int) -> void: _refresh_potions())
 	player.xp_changed.connect(_on_xp_changed)
 	Game.announced.connect(_on_announced)
 	Game.director.loot_changed.connect(_on_loot_changed)
 	_on_health_changed(player.health, player.max_health)
+	_refresh_armor()
+	_refresh_potions()
 	_on_xp_changed(player.xp, player.xp_required(), player.level)
 	_on_loot_changed()
 
@@ -122,6 +135,7 @@ func _process(delta: float) -> void:
 	if _player == null:
 		return
 	_update_danger(delta)
+	_update_boon_badge(delta)
 	_time_label.text = UiKit.format_time(Game.run_time)
 	_kills_label.text = str(Game.kills)
 	for slot in _slots:
@@ -136,6 +150,19 @@ func _process(delta: float) -> void:
 		_update_boss_bar(director)
 		_update_escape(director)
 		_update_compass(director)
+
+
+## A waiting boon pulses under the level until it's picked in the inventory.
+func _update_boon_badge(delta: float) -> void:
+	var waiting := _player.pending_boons
+	_boon_badge.visible = waiting > 0
+	if waiting <= 0:
+		_badge_time = 0.0
+		return
+	_badge_time += delta
+	var key := UiKit.key_name("inventory")
+	_boon_badge.text = ("Boon ready  ·  %s" % key) if waiting == 1 else ("%d boons ready  ·  %s" % [waiting, key])
+	_boon_badge.modulate.a = 0.65 + 0.35 * sin(_badge_time * 4.0)
 
 
 ## Red screen edges: a flash on every hit, and a pulse with a heartbeat while health is low.
@@ -240,6 +267,10 @@ func _build() -> void:
 	_level_label = UiKit.title("Lv 1", 24, UiTheme.GOLD_BRIGHT, true)
 	UiKit.place(_level_label, Vector4(0, 0, 0, 0), Vector4(18, 18, 220, 52))
 	root.add_child(_level_label)
+	_boon_badge = UiKit.title("", 18, UiTheme.GOLD_BRIGHT, true)
+	_boon_badge.visible = false
+	UiKit.place(_boon_badge, Vector4(0, 0, 0, 0), Vector4(18, 52, 420, 80))
+	root.add_child(_boon_badge)
 
 	_time_label = UiKit.title("00:00", 40, UiTheme.TEXT, true)
 	_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -322,21 +353,39 @@ func _build() -> void:
 	var slot_size := DEV_SLOT_SIZE if dev_mode else SLOT_SIZE
 	var slot_gap := 8.0 if dev_mode else 12.0
 	var count := _player.abilities.size()
-	# The dash's slot (Space) stands a little apart after the powers.
+	# The roll (Space) and Shadow Dash (Shift, once learned), then the potions (H), stand a little
+	# apart after the powers.
 	var row_width := count * slot_size + (count - 1) * slot_gap
+	row_width += slot_size + slot_gap * 3.0
 	if _player.dash:
-		row_width += slot_size + slot_gap * 3.0
+		row_width += slot_size + slot_gap
+	row_width += slot_size + slot_gap * 3.0
 	var half_width := maxf(BOTTOM_WIDTH, row_width) * 0.5
 	var bottom := VBoxContainer.new()
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_constant_override("separation", 10)
-	UiKit.place(bottom, Vector4(0.5, 1, 0.5, 1), Vector4(-half_width, -62.0 - slot_size, half_width, -16))
+	UiKit.place(bottom, Vector4(0.5, 1, 0.5, 1), Vector4(-half_width, -80.0 - slot_size, half_width, -16))
 	root.add_child(bottom)
+
+	var bars := VBoxContainer.new()
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bars.add_theme_constant_override("separation", 4)
+	bottom.add_child(bars)
+	# Armor: a thin blue bar over health, with the piece's name and what's left of it.
+	_armor_bar = UiKit.bar(ARMOR_FILL, Color(0.02, 0.03, 0.07, 0.9))
+	_armor_bar.custom_minimum_size = Vector2(BOTTOM_WIDTH, 14)
+	_armor_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	bars.add_child(_armor_bar)
+	_armor_label = UiKit.title("", 11, Color(0.88, 0.94, 1.0), true)
+	_armor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_armor_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UiKit.place(_armor_label, Vector4(0, 0, 1, 1), Vector4(0, -2, 0, 2))
+	_armor_bar.add_child(_armor_label)
 
 	_health_bar = UiKit.bar(Color(0.7, 0.1, 0.1), Color(0.07, 0.02, 0.02, 0.9))
 	_health_bar.custom_minimum_size = Vector2(BOTTOM_WIDTH, 24)
 	_health_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	bottom.add_child(_health_bar)
+	bars.add_child(_health_bar)
 	# Bone Shield: a light-colored layer over the health bar.
 	_shield_bar = ProgressBar.new()
 	_shield_bar.show_percentage = false
@@ -363,12 +412,18 @@ func _build() -> void:
 	bottom.add_child(slot_row)
 	for i in count:
 		slot_row.add_child(_make_slot(_player.abilities[i], _key_text(i), slot_size))
+	var gap := Control.new()
+	gap.custom_minimum_size.x = slot_gap * 2.0
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot_row.add_child(gap)
+	slot_row.add_child(_make_slot(_player.dodge, "SPC", slot_size))
 	if _player.dash:
-		var gap := Control.new()
-		gap.custom_minimum_size.x = slot_gap * 2.0
-		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot_row.add_child(gap)
-		slot_row.add_child(_make_slot(_player.dash, "SPC", slot_size))
+		slot_row.add_child(_make_slot(_player.dash, UiKit.key_name(Player.DASH_ACTION), slot_size))
+	var potion_gap := Control.new()
+	potion_gap.custom_minimum_size.x = slot_gap * 2.0
+	potion_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot_row.add_child(potion_gap)
+	slot_row.add_child(_make_potion_slot(slot_size))
 
 	var hint := UiKit.label("Esc: pause, settings, controls", 14, UiTheme.TEXT_MUTED, true)
 	UiKit.place(hint, Vector4(0, 1, 0, 1), Vector4(16, -34, 400, -12))
@@ -413,7 +468,7 @@ func _make_slot(ability: Ability, key: String, size: float) -> Control:
 	frame.add_child(overlay)
 	# Text sizes follow the slot (the smaller dev mode slots get smaller text).
 	var key_label := UiKit.title(key, roundi(15.0 * size / SLOT_SIZE), UiTheme.GOLD_BRIGHT, true)
-	UiKit.place(key_label, Vector4(0, 0, 0, 0), Vector4(2, 0, 28, 20))
+	UiKit.place(key_label, Vector4(0, 0, 1, 0), Vector4(2, 0, 0, 20))
 	if ability == null:
 		overlay.add_child(key_label)
 		return frame
@@ -430,6 +485,37 @@ func _make_slot(ability: Ability, key: String, size: float) -> Control:
 	overlay.add_child(key_label)
 	_slots.append(Slot.new(ability, sweep, time_label, frame.get_child(0) as TextureRect))
 	return frame
+
+
+## The potions (H): a red flask, the key and how many are left.
+func _make_potion_slot(size: float) -> Control:
+	var frame := UiKit.icon_slot(UiKit.icon_texture("heart-bottle"), size, POTION_ACCENT, true)
+	frame.tooltip_text = "Healing potion"
+	_potion_icon = frame.get_child(0) as TextureRect
+	var overlay := Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(overlay)
+	var key_label := UiKit.title(UiKit.key_name(Player.POTION_ACTION), roundi(15.0 * size / SLOT_SIZE), UiTheme.GOLD_BRIGHT, true)
+	UiKit.place(key_label, Vector4(0, 0, 0, 0), Vector4(2, 0, 28, 20))
+	overlay.add_child(key_label)
+	_potion_label = UiKit.title("", roundi(20.0 * size / SLOT_SIZE), Color.WHITE, true)
+	_potion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UiKit.place(_potion_label, Vector4(1, 1, 1, 1), Vector4(-34, -28, -4, -2))
+	overlay.add_child(_potion_label)
+	return frame
+
+
+func _refresh_armor() -> void:
+	_armor_bar.value = _player.armor / maxf(_player.max_armor, 1.0)
+	if _player.armor > 0.0:
+		_armor_label.text = "Armor   %d / %d" % [ceili(_player.armor), roundi(_player.max_armor)]
+	else:
+		_armor_label.text = "No armor" if _player.max_armor <= 0.0 else "Armor broken"
+
+
+func _refresh_potions() -> void:
+	_potion_label.text = str(_player.potions)
+	_potion_icon.self_modulate.a = 1.0 if _player.potions > 0 else 0.35
 
 
 func _on_health_changed(_current: float, _maximum: float) -> void:
@@ -466,7 +552,7 @@ func _on_loot_changed() -> void:
 	_core_row.visible = not core_parts.is_empty()
 	_core_label.text = " + ".join(core_parts)
 	_bag_row.visible = not director.items.is_empty()
-	_bag_label.text = UiKit.count_text(director.items.size(), "item", "items")
+	_bag_label.text = "%d / %d items" % [director.items.size(), RunDirector.BAG_SIZE]
 
 
 func _on_announced(text: String) -> void:

@@ -9,3 +9,6 @@
 art/build/
 # Downloaded source packs the art scripts build from (see art/README.md)
 art/sources/
+
+# Python bytecode from the Blender scripts
+__pycache__/

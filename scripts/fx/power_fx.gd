@@ -26,6 +26,9 @@ const BLADE := preload("res://shaders/fx/blade_arc.gdshader")
 const SPECTRAL := preload("res://shaders/fx/spectral.gdshader")
 const BARRIER := preload("res://shaders/fx/barrier.gdshader")
 const WARNING := preload("res://shaders/fx/warning.gdshader")
+## The fire shader's flipbooks, a flame and a burst simulated in Blender (art/blender/fire_flipbook.py).
+const FIRE_FLIPBOOK := preload("res://textures/fx/fire_flipbook.png")
+const FIRE_BURST := preload("res://textures/fx/fire_burst.png")
 const EMIT_ALL := GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_ROTATION_SCALE \
 		| GPUParticles3D.EMIT_FLAG_VELOCITY | GPUParticles3D.EMIT_FLAG_COLOR | GPUParticles3D.EMIT_FLAG_CUSTOM
 ## Ground marks sit a little above the floor.
@@ -35,7 +38,7 @@ const GROUND := 0.05
 ## fx_particles) and their look (uniforms of the draw shader). Size, velocity, life, spin and tint
 ## come with each particle.
 const KINDS := {
-	# Rolling flames: soft, turbulent, additive; they cool to dull red as they rise.
+	# Flames from a simulated fire, each licking up and burning out; additive, they cool to dull red as they rise.
 	&"fire": {"shader": FIRE, "amount": 768, "priority": 4, "sorted": false,
 			"motion": {"gravity": Vector3(0.0, 1.8, 0.0), "drag": 1.6, "wander": 1.5}, "look": {}},
 	# Round fireballs (the burst at a hand or an impact).
@@ -92,6 +95,12 @@ static var _cells: ImageTexture
 static var _current: PowerFx
 
 var _systems: Dictionary[StringName, GPUParticles3D] = {}
+
+
+## Every material drawn with the fire shader (the camp's fire pit too) plays its flipbooks.
+static func _static_init() -> void:
+	FIRE.set_default_texture_parameter(&"flipbook", FIRE_FLIPBOOK)
+	FIRE.set_default_texture_parameter(&"burst", FIRE_BURST)
 
 
 ## Builds the run's effect node and its particle systems ahead of the first power.

@@ -1,8 +1,10 @@
 class_name CharacterAnimator
 extends AnimationTree
 ## Animation tree for the hero (models/hero/hero.gltf, the Universal Animation Library rig), built in
-## code. The hero faces where it runs, like Diablo's heroes, so the legs only ever run forward.
-## Layers on top of each other:
+## code. The hero faces the mouse whichever way it runs: running ahead or to a side, the run plays
+## forward with the hips turned toward the way it goes; running back, the run plays backward (a
+## backpedal) with the hips turned the other way. The spine turns back by as much (LegTurn), so the
+## chest and head keep facing ahead. Layers on top of each other:
 ## - locomotion: idle blended into the run by ground speed;
 ## - upper body: one-shot actions on the spine, arms and head (sword swings, casts, flinches)
 ##   that play while the legs keep running;
@@ -19,6 +21,12 @@ const RUN_ANIMATION_SPEED := 5.36
 const HOLD_FADE_PER_SECOND := 10.0
 ## The Leap clip lands this far into it (0..1): its take-off is 0.97 s of 2.25 s.
 const LEAP_LANDING_AT := 0.43
+## Running more than BACK_FROM (radians) off ahead switches the run to backward, and less than
+## AHEAD_FROM switches it back: the band between keeps it from flipping to and fro.
+const BACK_FROM := deg_to_rad(105.0)
+const AHEAD_FROM := deg_to_rad(75.0)
+## How quickly the hips follow the way the hero runs (higher is snappier).
+const LEG_TURN_SHARPNESS := 14.0
 
 var _model_scale := 1.0
 var _upper_animation: AnimationNodeAnimation
@@ -30,6 +38,11 @@ var _hold_amount := 0.0
 var _missing_warned: Dictionary = {}
 ## Paths of the upper-body bones, for the one-shot filters.
 var _upper_paths: Array[NodePath] = []
+var _leg_turn: LegTurn
+## Where the hips want to turn (radians, counter-clockwise from above), and whether the run plays
+## backward.
+var _leg_yaw_goal := 0.0
+var _backward := false
 
 
 ## model_scale: the model's scale, so the run cycle matches the ground speed.
@@ -41,6 +54,8 @@ func setup(model_scale := 1.0) -> void:
 		if player.has_animation(name):
 			player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
 	_find_upper_bones()
+	_leg_turn = LegTurn.new()
+	(get_node(root_node).find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D).add_child(_leg_turn)
 	var tree := AnimationNodeBlendTree.new()
 
 	var locomotion := AnimationNodeBlendSpace1D.new()
@@ -95,16 +110,40 @@ func setup(model_scale := 1.0) -> void:
 func _process(delta: float) -> void:
 	_hold_amount = move_toward(_hold_amount, _hold_target, HOLD_FADE_PER_SECOND * delta)
 	set(&"parameters/Hold/blend_amount", _hold_amount)
+	# A whole-body action (a roll, a leap, the spin, death) straightens the hips. They swing through
+	# straight ahead when the run flips between forward and backward.
+	var goal := 0.0 if get(&"parameters/Full/active") or _hold_amount > 0.0 else _leg_yaw_goal
+	_leg_turn.yaw = lerpf(_leg_turn.yaw, goal, 1.0 - exp(-LEG_TURN_SHARPNESS * delta))
 
 
 ## direction: movement relative to where the model faces (x = right, y = forward), length 0..1;
-## only its length counts, since the hero runs the way it faces. speed: ground speed in m/s,
-## which sets how fast the feet move.
+## speed: ground speed in m/s, which sets how fast the feet move.
 func set_locomotion(direction: Vector2, speed: float) -> void:
 	var amount := clampf(direction.length(), 0.0, 1.0)
 	set(&"parameters/Locomotion/blend_position", amount)
-	var cycle := speed / (RUN_ANIMATION_SPEED * _model_scale) if amount > 0.1 else 1.0
-	set(&"parameters/LocomotionSpeed/scale", clampf(cycle, 0.6, 2.2))
+	var moving := amount > 0.1
+	if moving:
+		# Counter-clockwise from above, like rotation.y: 0 ahead, PI / 2 to the left.
+		var angle := atan2(-direction.x, direction.y)
+		if _backward and absf(angle) < AHEAD_FROM:
+			_backward = false
+		elif not _backward and absf(angle) > BACK_FROM:
+			_backward = true
+		_leg_yaw_goal = wrapf(angle + PI, -PI, PI) if _backward else angle
+	else:
+		_leg_yaw_goal = 0.0
+	var cycle := speed / (RUN_ANIMATION_SPEED * _model_scale) if moving else 1.0
+	set(&"parameters/LocomotionSpeed/scale", clampf(cycle, 0.6, 2.2) * (-1.0 if moving and _backward else 1.0))
+
+
+## True while the run plays backward (the hero backpedals).
+func is_backpedaling() -> bool:
+	return _backward and get(&"parameters/LocomotionSpeed/scale") < 0.0
+
+
+## How far the hips are turned (radians, counter-clockwise from above).
+func leg_yaw() -> float:
+	return _leg_turn.yaw
 
 
 ## Plays an action on the upper body only; seconds > 0 fits the clip into that time.

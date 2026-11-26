@@ -1,6 +1,8 @@
 extends Node3D
-## Manages a run: timer, pausing, level-ups and how the run ends (escape or failure).
-## The result is applied to the profile; the result screen leads back to camp.
+## Manages a run: timer, pausing, the inventory and its boon picks, and how the run ends (escape or
+## failure). A level-up no longer stops the fight: its boon waits until the player opens the
+## inventory (Tab) and picks it there. The result is applied to the profile; the result screen
+## leads back to camp.
 
 const HUB_SCENE := "res://scenes/hub.tscn"
 
@@ -9,10 +11,10 @@ const HUB_SCENE := "res://scenes/hub.tscn"
 @onready var director: RunDirector = $RunDirector
 @onready var hud: Hud = $HUD
 @onready var level_up_screen: LevelUpScreen = $LevelUpScreen
+@onready var inventory_screen: InventoryScreen = $InventoryScreen
 @onready var pause_screen: PauseScreen = $PauseScreen
 @onready var game_over_screen: GameOverScreen = $GameOverScreen
 
-var _pending_level_ups := 0
 var _paused_by_player := false
 var _is_over := false
 
@@ -30,6 +32,7 @@ func _ready() -> void:
 	($CameraRig as CameraRig).snap_to_target()
 	Game.world = $Dynamic
 	Game.pickups = $Pickups
+	Game.breakables = $Breakables
 	Game.spawner = $EnemySpawner
 	Game.spawner.arena_half_size = map.playable_half_size
 	Game.director = director
@@ -39,6 +42,9 @@ func _ready() -> void:
 	Audio.play_music("run")
 	hud.setup(player)
 	pause_screen.setup(player)
+	inventory_screen.setup(player)
+	inventory_screen.toggle_requested.connect(_on_inventory_toggle_requested)
+	inventory_screen.boon_requested.connect(_on_boon_requested)
 	player.leveled_up.connect(_on_player_leveled_up)
 	player.died.connect(_on_player_died)
 	director.run_ended.connect(_on_run_ended)
@@ -62,27 +68,42 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## The level-up's boon waits in the inventory; the HUD shows that one is ready.
 func _on_player_leveled_up(_level: int) -> void:
-	_pending_level_ups += 1
-	if _pending_level_ups == 1:
-		_open_level_up()
+	if inventory_screen.visible:
+		inventory_screen.refresh()
+
+
+## Tab opens the inventory (and pauses), and closes it again.
+func _on_inventory_toggle_requested() -> void:
+	if _is_over or level_up_screen.visible or _paused_by_player:
+		return
+	if inventory_screen.visible:
+		inventory_screen.hide()
+		Audio.play("ui_close")
+	else:
+		inventory_screen.open()
+		Audio.play("ui_open")
 	_refresh_pause()
 
 
-func _open_level_up() -> void:
-	var shown_level := player.level - _pending_level_ups + 1
+## From the inventory: the oldest waiting level's boon cards.
+func _on_boon_requested() -> void:
+	if _is_over or player.pending_boons <= 0:
+		return
+	var shown_level := player.level - player.pending_boons + 1
 	level_up_screen.open(BoonLibrary.roll_choices(player, 3), player, shown_level)
+	_refresh_pause()
 
 
 func _on_boon_chosen(boon_id: String) -> void:
 	if _is_over:
 		return
 	player.add_boon(boon_id)
-	_pending_level_ups -= 1
-	if _pending_level_ups > 0:
-		_open_level_up()
-	else:
-		level_up_screen.close()
+	player.pending_boons = maxi(player.pending_boons - 1, 0)
+	level_up_screen.close()
+	if inventory_screen.visible:
+		inventory_screen.refresh()
 	_refresh_pause()
 
 
@@ -97,8 +118,8 @@ func _on_abandon_requested() -> void:
 func _on_run_ended(result: Dictionary) -> void:
 	_is_over = true
 	_paused_by_player = false
-	_pending_level_ups = 0
 	level_up_screen.close()
+	inventory_screen.hide()
 	pause_screen.hide()
 	Audio.stop_loops()
 	var summary := Profile.apply_run_result(result)
@@ -107,7 +128,7 @@ func _on_run_ended(result: Dictionary) -> void:
 
 
 func _on_pause_toggle_requested() -> void:
-	if _is_over or _pending_level_ups > 0:
+	if _is_over or level_up_screen.visible or inventory_screen.visible:
 		return
 	_paused_by_player = not _paused_by_player
 	pause_screen.visible = _paused_by_player
@@ -122,4 +143,4 @@ func _on_continue_requested() -> void:
 
 
 func _refresh_pause() -> void:
-	get_tree().paused = _paused_by_player or _pending_level_ups > 0 or _is_over
+	get_tree().paused = _paused_by_player or level_up_screen.visible or inventory_screen.visible or _is_over

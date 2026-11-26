@@ -21,6 +21,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import mocap  # noqa: E402
 import painted as P  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -34,13 +35,18 @@ TEXTURE_SIZE = 1024
 # The clips the horde plays: game name: library clip.
 CLIPS = {
     "Walk": "Jog_Fwd_Loop",
-    "Shamble": "Zombie_Walk_Fwd_Loop",
     "Guard": "Sword_Idle",
     "Slash": "Sword_Regular_A",
     "Cut": "Sword_Regular_B",
     "Heavy": "Sword_Attack",
     "Death": "Death01",
     "Rise": "LayToIdle",
+}
+# Walks from motion capture (100STYLE, see mocap.py): game name: (style, move, which cycle). The
+# soldier jogs and the Bone Giant stomps along like a tensed-up strongman.
+MOCAP = {
+    "Jog": ("Neutral", "FR", "fastest"),
+    "Stomp": ("Heavyset", "FW", "fastest"),
 }
 FINGERS = ("index_", "middle_", "pinky_", "ring_", "thumb_")
 # Each type: its bones' colors, its eyes' glow and what it carries.
@@ -411,11 +417,26 @@ def build_skeleton(look, name):
     return rig
 
 
-def keep_clips(rig, clips=CLIPS):
+def mocap_clips(rig, walks, hold=None):
+    """Retargets each walk (game name: (style, move, which cycle[, keep the arms])) onto the rig
+    (mocap.clip(); hold poses the fingers, and the arms when kept); returns {game name: action}.
+    Prints each one's speed, the walk_cycle_speed its EnemyType wants."""
+    made = {}
+    for game_name, walk in walks.items():
+        style, move, speed = walk[:3]
+        keep_arms = len(walk) > 3 and walk[3]
+        action, ground_speed = mocap.clip(rig, style, move, game_name, speed, hold=hold, keep_arms=keep_arms)
+        made[game_name] = action
+        print("WALK_CYCLE_SPEED %s %.3f" % (game_name, ground_speed))
+    return made
+
+
+def keep_clips(rig, clips=CLIPS, extra=None):
     """Renames the clips to play (game name: library clip) to the game's names, drops the rest, and
-    lays each on its own NLA track (the exporter writes one animation per track)."""
+    lays each on its own NLA track (the exporter writes one animation per track). extra: clips made
+    already (game name: action), kept as they are."""
     actions = {action.name: action for action in bpy.data.actions}
-    keep = {}
+    keep = dict(extra or {})
     for game_name, clip in clips.items():
         actions[clip].name = game_name
         keep[game_name] = actions[clip]
@@ -437,7 +458,7 @@ def keep_clips(rig, clips=CLIPS):
 
 def export_type(name):
     rig = build_type(name)
-    keep_clips(rig)
+    keep_clips(rig, extra=mocap_clips(rig, MOCAP))
     path = EXPORT % name
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.object.select_all(action='DESELECT')

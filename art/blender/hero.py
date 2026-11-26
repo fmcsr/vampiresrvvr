@@ -58,9 +58,13 @@ CLIPS = {
     "Throw": "OverhandThrow",
     "Block": "Sword_Block",
     "Roar": "Shield_Dash",
+    # Drinking a healing potion (on the upper body, so the legs keep running).
+    "Drink": "Consume",
 }
 # Clips joined end to end into one: game name: library clips in order (the leap's take-off and landing).
 JOINED = {"Leap": ["NinjaJump_Start", "NinjaJump_Land"]}
+# Clips played backward: the roll back, for a roll away from where the hero faces.
+REVERSED = {"Roll_Back": "Roll"}
 
 rng = random.Random(11)
 
@@ -304,6 +308,22 @@ def join(name, parts):
     return joined
 
 
+def reverse(name, source):
+    """A new action with the source's keys in reverse order (its last frame first)."""
+    reversed_action = bpy.data.actions.new(name)
+    slot = reversed_action.slots.new(id_type='OBJECT', name="Hero")
+    bag = reversed_action.layers.new("Layer").strips.new(type='KEYFRAME').channelbags.new(slot)
+    start, end = source.frame_range
+    for curve_in in _channelbag(source).fcurves:
+        curve = bag.fcurves.new(curve_in.data_path, index=curve_in.array_index)
+        for key in curve_in.keyframe_points:
+            point = curve.keyframe_points.insert(start + end - key.co.x, key.co.y, options={'FAST'})
+            point.interpolation = 'LINEAR'
+        curve.update()
+    reversed_action.use_frame_range = False
+    return reversed_action
+
+
 def simplify_materials(objects):
     """Keeps only the color textures, scaled down: the hero is small on screen, and the painted look
     comes from color, not from normal or roughness maps."""
@@ -336,6 +356,8 @@ def export_hero():
         keep[game_name] = action
     for game_name, parts in JOINED.items():
         keep[game_name] = join(game_name, [actions[clip] for clip in parts])
+    for game_name, clip in REVERSED.items():
+        keep[game_name] = reverse(game_name, actions[clip])
     for action in list(bpy.data.actions):
         if action not in keep.values():
             bpy.data.actions.remove(action)

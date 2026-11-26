@@ -11,6 +11,11 @@ const BODY_GLOW := 0.12
 ## The light hangs this far from its feet at size 1.
 const LIGHT_OFFSET := Vector3(0.0, 1.3, 0.9)
 
+## Tinted copies of the models' materials, shared by every boss or elite that looks the same and
+## kept for the whole session. Besides not copying them again for each one, this keeps them alive
+## until after the bodies wearing them are gone: a material freed before its body prints an error.
+static var _tinted: Dictionary[String, Material] = {}
+
 
 ## Dresses the model's own parts (each shadowed, skinned ones culled by bounds) and returns them.
 ## glow: how strongly the body glows in the aura color (a dark body needs less to keep its color).
@@ -20,7 +25,6 @@ static func dress(model: Node3D, tint: Color, eye_color: Color, aura_color: Colo
 	var eyes := StandardMaterial3D.new()
 	eyes.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	eyes.albedo_color = Color(eye_color.r * EYE_GLOW, eye_color.g * EYE_GLOW, eye_color.b * EYE_GLOW)
-	var tinted: Dictionary[Material, Material] = {}
 	var meshes: Array[GeometryInstance3D] = []
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		if not mesh.visible:
@@ -37,14 +41,15 @@ static func dress(model: Node3D, tint: Color, eye_color: Color, aura_color: Colo
 			var material := mesh.get_active_material(surface) as BaseMaterial3D
 			if material == null:
 				continue
-			if not tinted.has(material):
+			var key := "%d %s %s %s" % [material.get_instance_id(), tint, aura_color, glow]
+			if not _tinted.has(key):
 				var copy := material.duplicate() as BaseMaterial3D
 				copy.albedo_color = material.albedo_color * tint
 				copy.emission_enabled = true
 				copy.emission = aura_color
 				copy.emission_energy_multiplier = glow
-				tinted[material] = copy
-			mesh.set_surface_override_material(surface, tinted[material])
+				_tinted[key] = copy
+			mesh.set_surface_override_material(surface, _tinted[key])
 		meshes.append(mesh)
 	return meshes
 

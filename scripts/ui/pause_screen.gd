@@ -29,14 +29,17 @@ func _ready() -> void:
 ## Fills the control list with the player's ability names and keys.
 func setup(player: Player) -> void:
 	_player = player
-	_add_line("WASD", "Move; your character faces where it runs and turns to swing and aim")
-	_add_line("AUTO", "Sword Swing: a quarter-circle slash at the nearest enemy")
+	_add_line("WASD", "Move; your character always faces the mouse, stepping sideways or back")
+	_add_line("LMB", "Sword Swing: a quarter-circle slash toward the mouse; hold to keep swinging")
 	# Dev mode (temporary): every power has a slot then, so the list runs past 4.
 	for i in player.abilities.size():
 		var ability := player.abilities[i]
 		_add_line(UiKit.key_name(Player.action_for(i)), ability.display_name if ability else "Empty slot")
-	_add_line(UiKit.key_name(Player.DASH_ACTION), "%s: slip through enemies; nothing hurts you while it lasts"
-			% player.dash.display_name)
+	_add_line(UiKit.key_name(Player.DODGE_ACTION), "Dodge: roll the way you move (back when standing still); nothing hurts you mid-roll")
+	if player.dash:
+		_add_line(UiKit.key_name(Player.DASH_ACTION), "%s: dash toward the mouse, hitting enemies on the way" % player.dash.display_name)
+	_add_line(UiKit.key_name(Player.POTION_ACTION), "Drink a healing potion")
+	_add_line(UiKit.key_name("inventory"), "Inventory: your gear, the bag and boons waiting to be picked")
 	_add_line("GATE", "Stand inside for 3 s without taking damage to escape")
 	_add_line(UiKit.key_name("pause"), "Pause and resume")
 	if OS.is_debug_build():

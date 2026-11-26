@@ -25,6 +25,8 @@
 [ext_resource type="PackedScene" path="res://scenes/enemies/elite.tscn" id="23_elite"]
 [ext_resource type="Script" path="res://scripts/enemies/elite_type.gd" id="24_elite_type"]
 [ext_resource type="Resource" path="res://resources/enemies/hooded_stalker.tres" id="25_stalker"]
+[ext_resource type="Script" path="res://scripts/loot/breakable_manager.gd" id="26_breakables"]
+[ext_resource type="Script" path="res://scripts/ui/inventory_screen.gd" id="27_inventory"]
 
 [sub_resource type="Environment" id="Environment_night"]
 background_mode = 1
@@ -95,6 +97,9 @@ script = ExtResource("22_chests")
 [node name="Pickups" type="Node3D" parent="."]
 script = ExtResource("11_pickups")
 
+[node name="Breakables" type="Node3D" parent="."]
+script = ExtResource("26_breakables")
+
 [node name="Dynamic" type="Node3D" parent="."]
 
 [node name="HUD" type="CanvasLayer" parent="."]
@@ -102,6 +107,9 @@ script = ExtResource("12_hud")
 
 [node name="LevelUpScreen" type="CanvasLayer" parent="."]
 script = ExtResource("13_level_up")
+
+[node name="InventoryScreen" type="CanvasLayer" parent="."]
+script = ExtResource("27_inventory")
 
 [node name="PauseScreen" type="CanvasLayer" parent="."]
 script = ExtResource("14_pause")

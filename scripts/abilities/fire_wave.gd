@@ -36,5 +36,7 @@ func activate() -> void:
 		enemy.take_damage(damage * scale, push.normalized() * knockback, true, color)
 		if choice == "a" and enemy.is_alive:
 			enemy.apply_burn(burn_dps * scale, burn_duration)
+	if Game.breakables:
+		Game.breakables.hit_cone(origin, direction, final_reach, half_angle)
 	FireWaveFx.play(origin, direction, final_reach, half_angle, hit)
 	Audio.play("fire_wave")

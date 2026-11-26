@@ -110,23 +110,24 @@ class HeroPreview extends SubViewportContainer:
 		_time += delta
 		_fire.light_energy = 3.0 * (0.85 + 0.1 * sin(_time * 9.0) + 0.06 * sin(_time * 23.0 + 1.3))
 
-	## The fire in the pit: the effects' fire, fed by a plain particle emitter.
+	## The fire in the pit: the effects' fire, fed by a plain particle emitter. Its flames lick up on
+	## their own, so they rise only slowly off the pit; a few long-lived ones keep their tongues
+	## apart (many at once blur into a glowing ball).
 	func _flames() -> GPUParticles3D:
 		var process := ParticleProcessMaterial.new()
 		process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		process.emission_sphere_radius = 0.18
+		process.emission_sphere_radius = 0.12
 		process.direction = Vector3.UP
 		process.spread = 12.0
-		process.initial_velocity_min = 0.4
-		process.initial_velocity_max = 0.8
-		process.gravity = Vector3(0.0, 1.2, 0.0)
-		process.scale_min = 0.55
-		process.scale_max = 0.85
+		process.initial_velocity_min = 0.2
+		process.initial_velocity_max = 0.45
+		process.gravity = Vector3(0.0, 0.6, 0.0)
+		process.scale_min = 0.65
+		process.scale_max = 0.95
 		var look := ShaderMaterial.new()
 		look.shader = PowerFx.FIRE
-		look.set_shader_parameter("noise", PowerFx.noise_texture())
-		look.set_shader_parameter("intensity", 1.5)
-		return _emitter(process, look, 28, 0.75)
+		look.set_shader_parameter("intensity", 0.9)
+		return _emitter(process, look, 10, 1.2)
 
 	## Embers drifting up from the fire.
 	func _embers() -> GPUParticles3D:
@@ -263,25 +264,22 @@ func _gear_slot(slot: String) -> Button:
 	return button
 
 
-## The dash on Space: Shadow Dash once it's learned, else the plain dodge; opens Shadow Dash in
-## the Skills tab.
+## Shadow Dash on its own key (Shift), or, until it's learned, a dim slot saying so; either opens
+## it in the Skills tab.
 func _dash_slot() -> Button:
 	var skill_id := SkillLibrary.DASH_SKILL
 	var learned := Profile.skill_rank(skill_id) > 0
 	var button := _power_slot(-1, skill_id if learned else "", skill_id)
-	var frame := button.get_child(0).get_child(0) as PanelContainer
 	if not learned:
-		# The plain dodge: a boot in a pale frame, named, without ranks.
-		frame.add_theme_stylebox_override("panel", UiTheme.slot(Color(0.82, 0.78, 0.7), true))
-		frame.add_child(UiKit.icon(UiKit.icon_texture(Dodge.ICON), POWER_SLOT_SIZE - 16.0, Color(0.88, 0.85, 0.78)))
+		var frame := button.get_child(0).get_child(0) as PanelContainer
+		frame.add_child(UiKit.icon(SkillLibrary.icon(skill_id), POWER_SLOT_SIZE - 16.0, Color(UiTheme.TEXT_MUTED, 0.45)))
 		frame.move_child(frame.get_child(frame.get_child_count() - 1), 0)
 		var title := button.get_child(0).get_child(1) as Label
-		title.text = "Dodge"
-		title.add_theme_color_override("font_color", Color(0.88, 0.85, 0.78))
+		title.text = "%s: not learned" % SkillLibrary.title(skill_id)
 	return button
 
 
-## A loadout slot (index -1: the dash on Space); clicking opens the power in the Skills tab (opens,
+## A loadout slot (index -1: Shadow Dash's key); clicking opens the power in the Skills tab (opens,
 ## when given, instead of the slot's own).
 func _power_slot(index: int, skill_id: String, opens := "") -> Button:
 	var button := UiKit.button("", UiTheme.Kind.QUIET)
@@ -303,9 +301,10 @@ func _power_slot(index: int, skill_id: String, opens := "") -> Button:
 	var corner := Control.new()
 	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(corner)
-	var key_name := UiKit.key_name(Player.ABILITY_ACTIONS[index]) if index >= 0 else "SPC"
-	var key := UiKit.title(key_name, 15, UiTheme.GOLD, true, 700)
-	UiKit.place(key, Vector4(0, 0, 0, 0), Vector4(-1, -4, 24, 18))
+	var key_name := UiKit.key_name(Player.ABILITY_ACTIONS[index] if index >= 0 else Player.DASH_ACTION)
+	# A long key name (Shift) in smaller letters, so it stays inside the frame.
+	var key := UiKit.title(key_name, 15 if key_name.length() <= 3 else 12, UiTheme.GOLD, true, 700)
+	UiKit.place(key, Vector4(0, 0, 0, 0), Vector4(-1, -4, 64, 18))
 	corner.add_child(key)
 	var title := UiKit.title(SkillLibrary.title(skill_id) if learned else "Empty", 15, accent if learned else UiTheme.TEXT_MUTED, false, 600)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

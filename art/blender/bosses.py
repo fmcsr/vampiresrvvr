@@ -34,7 +34,6 @@ STALKER_COLORS = os.path.join(ROOT, "art", "build", "elites", "T_Stalker_BaseCol
 
 # The clips bosses play: game name: library clip.
 CLIPS = {
-    "Walk": "Walk_Loop",
     "Stance": "Sword_Idle",
     "Attack": "Sword_Regular_A",
     "Slam": "Sword_Attack",
@@ -47,6 +46,11 @@ CLIPS = {
     "Death": "Death01",
 }
 BOSSES = ["grave_warden", "blood_butcher", "bone_king"]
+# Each boss's Walk, from motion capture (100STYLE, see mocap.py): (style, move, which cycle, keep the
+# arms). The Warden and the King stride with a straight back, their crossbow and staff held steady
+# as in their stance; the Butcher stomps like a tensed-up strongman.
+WALKS = {"grave_warden": ("Proud", "FW", "fastest", True), "blood_butcher": ("Heavyset", "FW", "fastest"),
+         "bone_king": ("Proud", "FW", "fastest", True)}
 # The clips elites play: game name: library clip.
 ELITE_CLIPS = {
     "Walk": "Jog_Fwd_Loop",
@@ -206,7 +210,9 @@ def export_boss(name):
         # The skeleton's builder brings the library's clips with its rig; the others load them here.
         H.load_libraries()
     elite = name in ELITES
-    K.keep_clips(rig, ELITE_CLIPS if elite else CLIPS)
+    # The walk's fingers grip the weapon as in the stance.
+    walks = {} if elite else K.mocap_clips(rig, {"Walk": WALKS[name]}, bpy.data.actions.get(CLIPS["Stance"]))
+    K.keep_clips(rig, ELITE_CLIPS if elite else CLIPS, walks)
     path = (ELITE_EXPORT if elite else EXPORT) % name
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.object.select_all(action='DESELECT')

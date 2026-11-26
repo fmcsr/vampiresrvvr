@@ -1,16 +1,19 @@
 class_name Player
 extends CharacterBody3D
-## The player character: movement, mouse aiming, automatic Sword Swing, the 4 loadout powers,
-## health, shield and in-run level. Permanent bonuses (equipment, core tree) and the power
-## loadout (skill tree) are read from the profile at the start of a run. The body is the hero
-## (models/hero/hero.gltf, built by art/blender/hero.py), animated by a CharacterAnimator. It faces
-## where it runs, like Diablo's heroes; swings and aimed powers turn its upper body to the target.
+## The player character: movement, mouse aiming, the Sword Swing on left click, the 4 loadout powers,
+## the roll on Space and Shadow Dash on Shift, health, armor, healing potions, shield and in-run
+## level. Permanent bonuses (equipment, core tree) and the power loadout (skill tree) are read from
+## the profile at the start of a run. The body is the hero (models/hero/hero.gltf, built by
+## art/blender/hero.py), animated by a CharacterAnimator. It always faces the mouse and steps the way
+## it moves (forward, sideways or back); a roll or a dash turns it the way it goes while it lasts.
 ## Dev mode (temporary): with Settings.dev_mode on, a run gets every power instead of the loadout.
 
 signal health_changed(current: float, maximum: float)
 ## Emitted when damage actually lands (hits during a dash or absorbed by the shield don't count). Interrupts the extraction channel.
 signal damaged(amount: float)
 signal shield_changed(amount: float)
+signal armor_changed(current: float, maximum: float)
+signal potions_changed(count: int)
 ## Emitted when the shield breaks or expires.
 signal shield_ended
 signal xp_changed(current: int, required: int, level: int)
@@ -23,8 +26,28 @@ enum Modifier { MOVE_SPEED, DAMAGE, ATTACK_SPEED, COOLDOWN_RATE }
 const BODY_RADIUS := 0.45
 ## The loadout's keys (the camp shows these 4 slots); a run asks action_for() instead.
 const ABILITY_ACTIONS: Array[String] = ["ability_1", "ability_2", "ability_3", "ability_4"]
-## The dash's key (Space): the Dodge, or Shadow Dash once learned.
+## Sword Swing (left click, held): the hero swings where the mouse points, as often as its attack
+## speed allows.
+const ATTACK_ACTION := "attack"
+## The roll every hero has (Space), and how early (s) a press before it's ready still counts.
+const DODGE_ACTION := "dodge"
+const DODGE_BUFFER := 0.2
+## Shadow Dash's key (Shift), once it's learned.
 const DASH_ACTION := "dash"
+## Healing potions, drunk on POTION_ACTION (H): the hero carries at most MAX_POTIONS. Drinking one
+## takes DRINK_TIME, during which the swing pauses, the hero slows to DRINK_SLOW and can still be
+## hit; POTION_HEAL of max health comes back DRINK_HEAL_AT into it.
+const POTION_ACTION := "potion"
+const MAX_POTIONS := 3
+const POTION_HEAL := 0.3
+const DRINK_TIME := 0.9
+const DRINK_HEAL_AT := 0.6
+const DRINK_SLOW := 0.75
+const HEAL_COLOR := Color(1.0, 0.25, 0.2)
+## Armor: the helmet, chest armor and boots worn (Profile.equipped) take every hit, shared out
+## evenly among the pieces still whole, until they break; only then does health go down. The
+## armor bar is what's left of all of them.
+const ARMOR_COLOR := Color(0.45, 0.7, 1.0)
 ## Dev mode (temporary): keys of the power slots after the 4th (ability_5 and on), added to the
 ## InputMap when a run starts in dev mode.
 const DEV_KEYS: Array[int] = [KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS]
@@ -43,14 +66,10 @@ const SWING_ANIMATIONS: Array[StringName] = [&"Swing_A", &"Swing_B", &"Swing_C"]
 const SPIN_POSE_AT := 0.6
 ## A hit taking at least this share of max health makes the hero flinch.
 const FLINCH_DAMAGE_RATIO := 0.08
-## The hero turns to the enemy it swings at for this long.
-const SWING_FACE_TIME := 0.3
 ## How quickly the model turns to its target direction (higher is snappier).
 const TURN_SHARPNESS := 25.0
-## While running, a swing or an aimed power turns only the upper body, by at most this much
-## (radians), and this quickly.
-const MAX_TWIST := deg_to_rad(100.0)
-const TWIST_SHARPNESS := 18.0
+## The mouse this close to the hero (m) doesn't turn it: it would spin about.
+const AIM_DEAD_ZONE := 0.6
 const LEVEL_UP_COLOR := Color(0.75, 0.6, 1.0)
 ## Hit sparks are shown on at most this many enemies per swing.
 const MAX_SWING_SPARKS := 3
@@ -65,7 +84,7 @@ const SPIN_SPEED := 18.0
 @export_group("Sword Swing")
 @export var base_attack_interval := 0.55
 @export var attack_damage := 14.0
-## Swings automatically at the nearest enemy within this distance (m).
+## How far a swing reaches (m).
 @export var attack_reach := 3.0
 ## Swing arc; 90 degrees = a quarter ring.
 @export var attack_arc_degrees := 90.0
@@ -76,6 +95,12 @@ var health := 0.0
 ## Dev mode (temporary): the hero still takes damage, but its health stops at 1, so it never dies.
 var immortal := false
 var shield := 0.0
+## What's left of the armor worn, and what it holds whole.
+var armor := 0.0
+var max_armor := 0.0
+## Level-ups whose boon hasn't been picked yet (picked from the inventory, Tab).
+var pending_boons := 0
+var potions := MAX_POTIONS
 ## Thorns damage dealt to enemies that hit you while shielded (Bone Shield).
 var thorns_damage := 0.0
 ## Extra damage taken by frozen enemies, as a ratio (Frost Nova option).
@@ -94,22 +119,37 @@ var xp := 0
 var run_xp := 0
 ## Mouse position projected onto the ground (y = 0).
 var aim_point := Vector3.ZERO
+## Off, the mouse is left alone and whoever drives the hero sets aim_point (a test; later a gamepad).
+var aims_with_mouse := true
 ## Powers in key order (slot i fires on action_for(i)); an empty slot is null.
 ## Dev mode (temporary): every power, so more than 4 slots.
 var abilities: Array[Ability] = []
-## The dash on Space: the plain Dodge, or Shadow Dash once it's learned (it needs no slot).
+## The roll on Space every hero has.
+var dodge: Dodge
+## Shadow Dash on Shift once it's learned (it needs no slot); null until then.
 var dash: Ability
 var animator: CharacterAnimator
 
 var _boon_ranks: Dictionary[String, int] = {}
 var _modifiers: Array[Dictionary] = [{}, {}, {}, {}]
 var _attack_timer := 0.0
+## The swing goes on while a left click the interface didn't take is held.
+var _swing_held := false
+## A Space press waiting (s) for the roll to be ready.
+var _dodge_buffer := 0.0
 var _move_direction := Vector3.ZERO
 var _dash_velocity := Vector3.ZERO
 var _dash_time_left := 0.0
+var _dash_duration := 0.0
+## A roll's speed falls off over its course; a dash's stays even.
+var _dash_eases := false
+## Which way the body faces while it dashes or rolls (zero: no turn).
+var _dash_facing := Vector3.ZERO
 ## The body's collision layer, taken away while it dashes.
 var _body_layer := 2
 var _shield_time_left := 0.0
+var _drink_left := 0.0
+var _drink_healed := false
 var _hurt_flash_time := 0.0
 ## Time (s, run clock) when quiet damage last grunted.
 var _quiet_sound_at := -INF
@@ -118,10 +158,6 @@ var _is_spinning := false
 ## Permanent bonuses read from the profile at the start of the run: {stat: value}.
 var _meta: Dictionary = {}
 var _swing_index := 0
-## Where a swing or an aimed power wants the hero to look, and for how much longer.
-var _face_direction := Vector3.ZERO
-var _face_left := 0.0
-var _twist: UpperBodyTwist
 ## The model's visible meshes, for the red hurt overlay.
 var _meshes: Array[MeshInstance3D] = []
 
@@ -142,6 +178,7 @@ func _ready() -> void:
 	_meta = Profile.bonuses()
 	_recalculate_stats()
 	health = max_health
+	_sum_armor()
 	aim_point = global_position + Vector3.FORWARD
 	# Dev mode (temporary)
 	immortal = Settings.dev_mode
@@ -156,14 +193,24 @@ func _physics_process(delta: float) -> void:
 	_move()
 	_update_facing(delta)
 	_update_locomotion()
-	_update_auto_attack(delta)
+	_update_swing(delta)
 	for i in abilities.size():
 		if abilities[i] and Input.is_action_pressed(action_for(i)):
 			abilities[i].try_activate()
-	if dash and Input.is_action_pressed(DASH_ACTION):
+	_update_dodge(delta)
+	if dash and Input.is_action_pressed(DASH_ACTION) and _can_dash():
 		dash.try_activate()
+	if Input.is_action_just_pressed(POTION_ACTION):
+		drink_potion()
+	_tick_drink(delta)
 	if health_regen > 0.0:
 		heal(health_regen * delta)
+
+
+## A left click the interface didn't take starts the swing; it goes on while the button is held.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(ATTACK_ACTION):
+		_swing_held = true
 
 
 ## Input action of a power slot: ability_1 to ability_4 (dev mode adds ability_5 and on).
@@ -171,11 +218,12 @@ static func action_for(slot: int) -> String:
 	return "ability_%d" % (slot + 1)
 
 
-## Horizontal direction from the character to the aim point.
+## Horizontal direction from the character to the aim point (the way it faces, with the aim right
+## on it).
 func aim_direction() -> Vector3:
 	var offset := aim_point - global_position
 	offset.y = 0.0
-	if offset.length_squared() < 0.0001:
+	if offset.length_squared() < AIM_DEAD_ZONE * AIM_DEAD_ZONE:
 		return Vector3.FORWARD.rotated(Vector3.UP, _model.rotation.y)
 	return offset.normalized()
 
@@ -226,7 +274,8 @@ func set_spinning(enabled: bool) -> void:
 
 
 ## quiet: damage that keeps ticking (lava) leaves out the hit's sparks, shake and flinch, sends up
-## embers instead and grunts only now and then.
+## embers instead and grunts only now and then. A Bone Shield takes the hit first, then the armor,
+## then health.
 func take_damage(amount: float, quiet := false) -> void:
 	if _is_dead or is_dashing():
 		return
@@ -239,6 +288,16 @@ func take_damage(amount: float, quiet := false) -> void:
 		if shield <= 0.0:
 			_end_shield()
 		if amount <= 0.0:
+			return
+	if armor > 0.0:
+		var blocked := _wear_down_armor(amount)
+		amount -= blocked
+		if amount <= 0.0:
+			# The armor took all of it: a hit all the same (it stops an exit channel), but no wound.
+			damaged.emit(blocked)
+			if not quiet:
+				Fx.burst(&"sparks", global_position + Vector3.UP, ARMOR_COLOR, 0.5)
+				Audio.play("hit", 1.3, -4.0)
 			return
 	health = maxf(health - amount, 1.0 if immortal else 0.0)
 	health_changed.emit(health, max_health)
@@ -266,6 +325,80 @@ func take_damage(amount: float, quiet := false) -> void:
 		animator.play_upper(&"Hit", 0.35)
 
 
+## The gear worn changed (during a run, from the inventory): bonuses and armor follow it.
+func refresh_equipment() -> void:
+	_meta = Profile.bonuses()
+	_recalculate_stats()
+	_sum_armor()
+
+
+## Armor pieces worn.
+func armor_pieces() -> Array[Item]:
+	var pieces: Array[Item] = []
+	for slot in Item.ARMOR_SLOTS:
+		var item: Item = Profile.equipped.get(slot)
+		if item:
+			pieces.append(item)
+	return pieces
+
+
+func _sum_armor() -> void:
+	armor = 0.0
+	max_armor = 0.0
+	for piece in armor_pieces():
+		armor += piece.durability
+		max_armor += piece.max_durability
+	armor_changed.emit(armor, max_armor)
+
+
+## A hit of amount shared out evenly among the armor pieces still whole; one that runs out breaks
+## and the rest takes its share. Returns how much the armor took.
+func _wear_down_armor(amount: float) -> float:
+	var left := amount
+	while left > 0.001:
+		var whole := armor_pieces().filter(func(piece: Item) -> bool: return piece.durability > 0.0)
+		if whole.is_empty():
+			break
+		var share := left / whole.size()
+		for piece: Item in whole:
+			var taken := minf(share, piece.durability)
+			piece.durability -= taken
+			left -= taken
+			if piece.durability <= 0.0:
+				piece.durability = 0.0
+				_break_armor(piece)
+	_sum_armor()
+	return amount - left
+
+
+## Starts drinking a potion; false if none is left, one is going down already or health is full.
+func drink_potion() -> bool:
+	if _is_dead or potions <= 0 or _drink_left > 0.0 or health >= max_health:
+		return false
+	potions -= 1
+	potions_changed.emit(potions)
+	_drink_left = DRINK_TIME
+	_drink_healed = false
+	hold_swing(DRINK_TIME)
+	set_modifier(Modifier.MOVE_SPEED, "drink", DRINK_SLOW)
+	animator.play_upper(&"Drink", DRINK_TIME)
+	Audio.play("item", 0.7, -4.0)
+	return true
+
+
+## A potion found; false if the hero can't carry another.
+func add_potion() -> bool:
+	if potions >= MAX_POTIONS:
+		return false
+	potions += 1
+	potions_changed.emit(potions)
+	return true
+
+
+func is_drinking() -> bool:
+	return _drink_left > 0.0
+
+
 func heal(amount: float) -> void:
 	if _is_dead:
 		return
@@ -291,6 +424,7 @@ func add_xp(amount: int) -> void:
 		Fx.burst(&"ring", global_position + Vector3.UP * 0.5, LEVEL_UP_COLOR)
 		Fx.burst(&"glints", global_position + Vector3.UP, LEVEL_UP_COLOR)
 		Audio.play("level_up")
+		pending_boons += 1
 		leveled_up.emit(level)
 	xp_changed.emit(xp, xp_required(), level)
 
@@ -314,11 +448,19 @@ func add_boon(boon_id: String) -> void:
 		heal(BoonLibrary.value(boon_id))
 
 
-## Called by Shadow Dash, Earthquake Leap and Skyfall: moves at the given velocity for a short
-## time, passing through enemies and taking no damage meanwhile.
-func start_dash(dash_velocity: Vector3, duration: float) -> void:
+## Called by the roll, Shadow Dash, Earthquake Leap and Skyfall: moves at the given velocity for a
+## short time, passing through enemies and taking no damage meanwhile. eases: the speed falls off
+## over the way (a roll), covering the same distance. facing: which way the body faces meanwhile
+## (zero: the way it goes).
+func start_dash(dash_velocity: Vector3, duration: float, eases := false, facing := Vector3.ZERO) -> void:
 	_dash_velocity = dash_velocity
 	_dash_time_left = duration
+	_dash_duration = duration
+	_dash_eases = eases
+	var flight := Vector3(dash_velocity.x, 0.0, dash_velocity.z)
+	if facing == Vector3.ZERO and flight.length_squared() > 0.01:
+		facing = flight
+	_dash_facing = Vector3(facing.x, 0.0, facing.z).normalized()
 	collision_mask &= ~ENEMY_COLLISION_BIT
 	# Enemies don't bump into the hero meanwhile either, so it slips through without shoving them.
 	if collision_layer != 0:
@@ -336,7 +478,7 @@ func set_model_height(height: float) -> void:
 	_model.position.y = maxf(height, 0.0)
 
 
-## Holds the automatic Sword Swing for at least this long (Skyfall's crouch and leap).
+## Holds the Sword Swing for at least this long (a roll, a potion, Skyfall's crouch and leap).
 func hold_swing(seconds: float) -> void:
 	_attack_timer = maxf(_attack_timer, seconds)
 
@@ -346,23 +488,17 @@ func is_airborne() -> bool:
 	return _model.position.y > 0.0
 
 
-## Shadow Dash: a dodge roll; the hero turns to the way it dashes (see _update_facing()).
-func play_dodge(_direction: Vector3, seconds: float) -> void:
-	animator.play_full(&"Roll", seconds)
+## The roll and Shadow Dash: a tumble ahead, the way the body faces (see start_dash()), or back.
+func play_dodge(seconds: float, backward := false) -> void:
+	animator.play_full(&"Roll_Back" if backward else &"Roll", seconds)
 
 
-## Turns the hero toward direction for a while: the upper body while it runs, the whole body when
-## it stands still (a swing at an enemy, an aimed power).
-func face_toward(direction: Vector3, seconds: float) -> void:
-	direction.y = 0.0
-	if direction.length_squared() < 0.0001:
-		return
-	_face_direction = direction.normalized()
-	_face_left = maxf(_face_left, seconds)
+## True when a roll or a dash can start: not while another is under way or the hero is in the air.
+func _can_dash() -> bool:
+	return not is_dashing() and not is_airborne()
 
 
-## The hero model: turned to face -Z like the rest of the game and scaled to the collision
-## capsule, with the twist that turns its upper body on top of the animation.
+## The hero model: turned to face -Z like the rest of the game and scaled to the collision capsule.
 func _build_model() -> void:
 	var model := MODEL_SCENE.instantiate() as Node3D
 	model.rotation.y = PI
@@ -374,32 +510,17 @@ func _build_model() -> void:
 	animator = CharacterAnimator.new()
 	model.add_child(animator)
 	animator.setup(MODEL_SCALE)
-	_twist = UpperBodyTwist.new()
-	model.find_children("*", "Skeleton3D", true, false)[0].add_child(_twist)
 
 
-## Faces where it runs (the way it dashes or flies, while it does), like Diablo's heroes. A swing or
-## an aimed power turns it to its target: the upper body while it runs, the whole body when it
-## stands still. Whirlwind spins it.
+## Faces the mouse whichever way it moves (the legs step sideways or back). A roll or a dash turns
+## it the way it goes (a roll back keeps it facing the mouse); Whirlwind spins it.
 func _update_facing(delta: float) -> void:
-	_face_left = maxf(_face_left - delta, 0.0)
-	var twist_goal := 0.0
 	if _is_spinning:
 		_model.rotation.y += SPIN_SPEED * delta
-	else:
-		var target := Vector3.ZERO
-		var flight := Vector3(_dash_velocity.x, 0.0, _dash_velocity.z)
-		if is_dashing() and flight.length_squared() > 0.01:
-			target = flight.normalized()
-		elif _move_direction.length_squared() > 0.01:
-			target = _move_direction
-			if _face_left > 0.0:
-				twist_goal = clampf(angle_difference(_yaw_towards(target), _yaw_towards(_face_direction)), -MAX_TWIST, MAX_TWIST)
-		elif _face_left > 0.0:
-			target = _face_direction
-		if target != Vector3.ZERO:
-			_model.rotation.y = lerp_angle(_model.rotation.y, _yaw_towards(target), 1.0 - exp(-TURN_SHARPNESS * delta))
-	_twist.twist = lerpf(_twist.twist, twist_goal, 1.0 - exp(-TWIST_SHARPNESS * delta))
+		return
+	var target := _dash_facing if is_dashing() else aim_direction()
+	if target != Vector3.ZERO:
+		_model.rotation.y = lerp_angle(_model.rotation.y, _yaw_towards(target), 1.0 - exp(-TURN_SHARPNESS * delta))
 
 
 ## Feeds the animator the movement relative to where the hero faces.
@@ -439,7 +560,7 @@ func _build_dev_abilities() -> void:
 	var ids: Array[String] = []
 	for tier_index in SkillLibrary.TIERS.size():
 		for skill_id in SkillLibrary.ids_in_tier(tier_index):
-			# The dash skill goes on Space instead of a key of its own.
+			# The dash skill goes on Shift instead of a power key.
 			if not SkillLibrary.is_dash(skill_id):
 				ids.append(skill_id)
 	ids.resize(mini(ids.size(), ABILITY_ACTIONS.size() + DEV_KEYS.size()))
@@ -460,20 +581,20 @@ func _build_dev_abilities() -> void:
 	_build_dash(dash_state)
 
 
-## The dash on Space: Shadow Dash when state (its skill progress) says it's learned, else the
-## plain Dodge.
+## The roll on Space, and Shadow Dash on Shift when state (its skill progress) says it's learned.
 func _build_dash(state: Dictionary) -> void:
+	dodge = Dodge.new()
+	$Abilities.add_child(dodge)
+	dodge.player = self
 	if int(state.get("rank", 0)) > 0:
 		dash = SkillLibrary.create_ability(SkillLibrary.DASH_SKILL)
 		$Abilities.add_child(dash)
 		dash.setup(self, SkillLibrary.DASH_SKILL, state)
-	else:
-		dash = Dodge.new()
-		$Abilities.add_child(dash)
-		dash.player = self
 
 
 func _update_aim() -> void:
+	if not aims_with_mouse:
+		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
@@ -500,6 +621,31 @@ func _tick_timers(delta: float) -> void:
 			_set_hurt_overlay(false)
 
 
+## The potion going down: it heals DRINK_HEAL_AT in, and the hero speeds up again when it's done.
+func _tick_drink(delta: float) -> void:
+	if _drink_left <= 0.0:
+		return
+	_drink_left -= delta
+	if not _drink_healed and _drink_left <= DRINK_TIME - DRINK_HEAL_AT:
+		_drink_healed = true
+		var amount := minf(max_health * POTION_HEAL, max_health - health)
+		heal(amount)
+		Fx.floating_text(global_position + Vector3.UP * 2.2, "+%d" % roundi(amount), PickupManager.HEAL_TEXT_COLOR)
+		PowerFx.node().spray(&"motes", global_position + Vector3.UP * 0.9, 12, Vector2(0.4, 1.4), Vector2(1.5, 3.5), 0.12, 0.12,
+				Vector2(0.5, 0.8), HEAL_COLOR)
+		Audio.play("boon", 0.75)
+	if _drink_left <= 0.0:
+		clear_modifier(Modifier.MOVE_SPEED, "drink")
+
+
+## A piece of armor is used up: it falls apart in a clatter (repaired in the camp, or replaced).
+func _break_armor(piece: Item) -> void:
+	Fx.floating_text(global_position + Vector3.UP * 2.4, "%s broke" % piece.title, ARMOR_COLOR)
+	PowerFx.node().debris(global_position + Vector3.UP, 8, Vector2(0.05, 0.12), Vector2(1.5, 3.5), Vector2(2.0, 4.0),
+			Color(0.45, 0.45, 0.5), 1.0)
+	Audio.play("gate_break", 1.6, -6.0)
+
+
 func _end_shield() -> void:
 	shield = 0.0
 	_shield_time_left = 0.0
@@ -509,7 +655,7 @@ func _end_shield() -> void:
 
 func _move() -> void:
 	if is_dashing():
-		velocity = _dash_velocity
+		velocity = _dash_velocity * _dash_speed_share()
 	else:
 		var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 		_move_direction = _camera_relative(input)
@@ -517,6 +663,25 @@ func _move() -> void:
 	move_and_slide()
 	if absf(global_position.y) > 0.001:
 		global_position.y = 0.0
+
+
+## A roll starts fast and slows to a stop: 1.5 × (1 − t²) of the even speed, over the same distance.
+func _dash_speed_share() -> float:
+	if not _dash_eases:
+		return 1.0
+	var done := 1.0 - _dash_time_left / maxf(_dash_duration, 0.001)
+	return 1.5 * (1.0 - done * done)
+
+
+## Space rolls; a press a moment before the roll is ready still counts.
+func _update_dodge(delta: float) -> void:
+	if Input.is_action_just_pressed(DODGE_ACTION):
+		_dodge_buffer = DODGE_BUFFER
+	if _dodge_buffer <= 0.0:
+		return
+	_dodge_buffer -= delta
+	if _can_dash() and dodge.try_activate():
+		_dodge_buffer = 0.0
 
 
 ## Maps WASD relative to the camera's facing (W = up on screen).
@@ -531,19 +696,21 @@ func _camera_relative(input: Vector2) -> Vector3:
 	return right.normalized() * input.x - forward.normalized() * input.y
 
 
-## Sword Swing: a quarter ring towards the nearest enemy in reach; everyone in the arc is hit.
-func _update_auto_attack(delta: float) -> void:
+## Sword Swing while the attack (left click) is held: one swing toward the mouse each attack
+## interval; none while rolling, dashing or spinning.
+func _update_swing(delta: float) -> void:
 	_attack_timer = maxf(_attack_timer - delta, 0.0)
-	if _attack_timer > 0.0:
-		return
-	var reach := attack_reach * (1.0 + BoonLibrary.total(self, "reach"))
-	var target := Game.nearest_enemy(global_position, reach + 0.5)
-	if target == null:
-		return
+	if _swing_held and not Input.is_action_pressed(ATTACK_ACTION):
+		_swing_held = false
+	if _swing_held and _attack_timer <= 0.0 and not is_dashing() and not _is_spinning:
+		swing(aim_direction())
+
+
+## One Sword Swing: a quarter ring toward direction; everyone in the arc is hit and everything
+## breakable in it smashed.
+func swing(direction: Vector3) -> void:
 	_attack_timer = attack_interval / modifier(Modifier.ATTACK_SPEED)
-	var direction := target.global_position - global_position
-	direction.y = 0.0
-	direction = direction.normalized() if direction.length_squared() > 0.0001 else aim_direction()
+	var reach := attack_reach * (1.0 + BoonLibrary.total(self, "reach"))
 	var arc_degrees := minf(attack_arc_degrees + BoonLibrary.total(self, "arc"), 360.0)
 	var half_angle := deg_to_rad(arc_degrees * 0.5)
 	var damage := attack_damage * damage_multiplier()
@@ -555,8 +722,9 @@ func _update_auto_attack(delta: float) -> void:
 		if i < MAX_SWING_SPARKS:
 			SwordSwingFx.hit(enemy.global_position)
 		enemy.take_damage(damage, push.normalized() * attack_knockback)
+	if Game.breakables:
+		Game.breakables.hit_cone(global_position, direction, reach, half_angle)
 	SwordSwingFx.swing(global_position, direction, reach, half_angle, _swing_index % 2 == 1)
-	face_toward(direction, minf(_attack_timer, SWING_FACE_TIME))
 	animator.play_upper(SWING_ANIMATIONS[_swing_index], maxf(_attack_timer, 0.3))
 	_swing_index = (_swing_index + 1) % SWING_ANIMATIONS.size()
 	Audio.play("swing")

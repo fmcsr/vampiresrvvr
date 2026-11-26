@@ -30,5 +30,7 @@ func activate() -> void:
 		# Freeze first so Shatter also applies to this hit.
 		enemy.freeze(freeze_duration)
 		enemy.take_damage(hit_damage, Vector3.ZERO, true, color)
+	if Game.breakables:
+		Game.breakables.hit_circle(center, final_radius)
 	FrostNovaFx.play(center, final_radius, freeze_duration, frozen)
 	Audio.play("frost_nova")

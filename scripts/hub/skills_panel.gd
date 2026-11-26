@@ -200,7 +200,7 @@ func _status_text(skill_id: String, state: Dictionary) -> String:
 	if slot != -1:
 		parts.append("Key %s" % UiKit.key_name(Player.ABILITY_ACTIONS[slot]))
 	if SkillLibrary.is_dash(skill_id):
-		parts.append("Your dash (Space)")
+		parts.append("Key %s" % UiKit.key_name(Player.DASH_ACTION))
 	return " · ".join(parts) if not parts.is_empty() else "Learned"
 
 
@@ -370,13 +370,13 @@ func _update_info() -> void:
 			button.text = "Switch  %d gold" % cost
 
 	var slot := Profile.loadout.find(_selected)
-	# The dash skill needs no slot: it takes over Space once learned.
+	# The dash skill needs no slot: it has its own key (Shift) once learned.
 	var slotted := not SkillLibrary.is_dash(_selected)
 	for i in _slot_buttons.size():
 		_slot_buttons[i].set_pressed_no_signal(i == slot)
 		_slot_buttons[i].disabled = not learned or not slotted
 		_slot_buttons[i].tooltip_text = ("Put this power on this key (press again to take it off)" if slotted
-				else "No slot needed: once learned, it is your dash (Space)")
+				else "No slot needed: once learned, it is on %s" % UiKit.key_name(Player.DASH_ACTION).capitalize())
 	_message_label.text = _message
 
 

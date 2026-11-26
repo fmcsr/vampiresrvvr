@@ -1,7 +1,22 @@
 class_name ChestManager
 extends Node3D
-## Places loot chests around the map; a chest opens when the player gets close and gives gold
-## and sometimes an item. This is run loot: you lose it if you don't make it out through a gate.
+## Places loot chests around the map; a chest opens when the player gets close: its lid swings up,
+## gold light spills out and coins hop out of it to be picked up, sometimes with an item. This is run
+## loot: you lose it if you don't make it out through a gate. The chest is art/blender/props.py's,
+## dressed in the fortress's wood and iron (PropLook); an opened one stays a while, then sinks away.
+
+const CHEST_MODEL := preload("res://models/props/chest.gltf")
+const LIGHT_COLOR := Color(1.0, 0.72, 0.3)
+## The lid swings open this far (radians about its hinge) over LID_TIME (s).
+const LID_OPEN := -1.85
+const LID_TIME := 0.45
+## An opened chest stays this long (s), then sinks into the ground over SINK_TIME.
+const OPENED_TIME := 15.0
+const SINK_TIME := 1.0
+## Chests face the camera within this much (radians), so their locks show.
+const FACING_SPREAD := 0.7
+## Coins hop out of an opened chest in this many heaps.
+const GOLD_HEAPS := 5
 
 @export var initial_count := 8
 @export var max_count := 10
@@ -15,26 +30,12 @@ extends Node3D
 @export var gold_per_minute := 4
 ## Chance that a chest drops an item; the "Item find" bonus raises it.
 @export_range(0.0, 1.0) var item_chance := 0.25
+## Chance that a chest holds a piece of armor (a helmet, chest armor or boots of its own durability).
+@export_range(0.0, 1.0) var armor_chance := 0.35
 
 var _chests: Array[Node3D] = []
 var _respawn_timer := 0.0
 var _started := false
-var _body_mesh := BoxMesh.new()
-var _band_mesh := BoxMesh.new()
-
-
-func _ready() -> void:
-	var body_material := StandardMaterial3D.new()
-	body_material.albedo_color = Color(0.35, 0.2, 0.1)
-	_body_mesh.material = body_material
-	_body_mesh.size = Vector3(1.0, 0.6, 0.7)
-	var band_material := StandardMaterial3D.new()
-	band_material.albedo_color = Color(1.0, 0.75, 0.25)
-	band_material.emission_enabled = true
-	band_material.emission = Color(1.0, 0.7, 0.2)
-	band_material.emission_energy_multiplier = 2.5
-	_band_mesh.material = band_material
-	_band_mesh.size = Vector3(1.05, 0.12, 0.75)
 
 
 func _physics_process(delta: float) -> void:
@@ -60,36 +61,59 @@ func _physics_process(delta: float) -> void:
 			_open(chest)
 
 
+## Closed chests waiting to be opened.
+func closed_chests() -> Array[Node3D]:
+	return _chests
+
+
 func _spawn_chest(avoid: Vector3) -> void:
 	var limit := Game.spawner.arena_half_size - 3.0
 	for attempt in 20:
 		var point := Vector3(randf_range(-limit, limit), 0.0, randf_range(-limit, limit))
 		if point.distance_to(avoid) < min_spawn_distance or not Game.spawner.is_point_free(point):
 			continue
-		var chest := Node3D.new()
-		chest.position = point
-		chest.rotation.y = randf() * TAU
-		var body := MeshInstance3D.new()
-		body.mesh = _body_mesh
-		body.position.y = 0.3
-		chest.add_child(body)
-		var band := MeshInstance3D.new()
-		band.mesh = _band_mesh
-		band.position.y = 0.45
-		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		chest.add_child(band)
-		add_child(chest)
-		_chests.append(chest)
+		place_chest(point)
 		return
 
 
+## A closed chest at `at`, with a faint gold light so it can be found in the dark.
+func place_chest(at: Vector3) -> Node3D:
+	var chest := CHEST_MODEL.instantiate() as Node3D
+	chest.position = at
+	chest.rotation.y = randf_range(-FACING_SPREAD, FACING_SPREAD)
+	PropLook.dress(chest)
+	var light := OmniLight3D.new()
+	light.name = "Glow"
+	light.light_color = LIGHT_COLOR
+	light.light_energy = 0.6
+	light.omni_range = 2.6
+	light.position = Vector3(0.0, 0.9, 0.7)
+	chest.add_child(light)
+	add_child(chest)
+	_chests.append(chest)
+	return chest
+
+
 func _open(chest: Node3D) -> void:
+	var at := chest.global_position
+	var lid := chest.get_node("Lid") as Node3D
+	var light := chest.get_node("Glow") as OmniLight3D
+	var tween := create_tween()
+	tween.tween_property(lid, "rotation:x", LID_OPEN, LID_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tween.parallel().tween_property(light, "light_energy", 3.5, LID_TIME * 0.6)
+	tween.tween_property(light, "light_energy", 0.0, 1.4)
+	tween.tween_interval(OPENED_TIME)
+	tween.tween_property(chest, "position:y", -0.8, SINK_TIME).set_ease(Tween.EASE_IN)
+	tween.tween_callback(chest.queue_free)
 	var amount := base_gold + int(gold_per_minute * Game.run_time / 60.0)
-	Game.director.add_gold(amount, chest.global_position)
+	Game.pickups.spawn_gold(at + Vector3.UP * 0.55, amount, GOLD_HEAPS)
 	if randf() < item_chance * (1.0 + Game.player.meta_value("item_find_pct")):
-		Game.director.add_item(ItemGenerator.roll_drop(ItemGenerator.Source.CHEST), chest.global_position)
-	PowerFx.node().shockwave(chest.global_position, 2.2, 0.3, RunDirector.GOLD_COLOR, 0.015, 0.6)
-	PowerFx.node().emit(&"flash", chest.global_position + Vector3.UP * 0.6, Vector2.ONE * 2.0, Vector3.ZERO, 0.2, 0.0, RunDirector.GOLD_COLOR)
-	Fx.burst(&"glints", chest.global_position + Vector3.UP * 0.6, RunDirector.GOLD_COLOR)
+		Game.pickups.spawn_item(at + Vector3.UP * 0.55, ItemGenerator.roll_drop(ItemGenerator.Source.CHEST))
+	if randf() < armor_chance:
+		Game.pickups.spawn_item(at + Vector3.UP * 0.55, ItemGenerator.roll_armor(ItemGenerator.Source.CHEST))
+	var fx := PowerFx.node()
+	fx.shockwave(at, 2.2, 0.3, RunDirector.GOLD_COLOR, 0.015, 0.6)
+	fx.emit(&"flash", at + Vector3.UP * 0.7, Vector2.ONE * 1.6, Vector3.ZERO, 0.25, 0.0, RunDirector.GOLD_COLOR)
+	fx.spray(&"motes", at + Vector3.UP * 0.6, 14, Vector2(0.3, 1.2), Vector2(1.5, 3.5), 0.1, 0.1, Vector2(0.5, 0.9),
+			RunDirector.GOLD_COLOR)
 	Audio.play("chest")
-	chest.queue_free()

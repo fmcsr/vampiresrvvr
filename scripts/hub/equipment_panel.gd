@@ -1,14 +1,15 @@
 class_name EquipmentPanel
 extends HubPanel
-## Gear tab: the three equipped slots, the stash as a grid of item icons (filter by slot, sort
-## by rarity or slot) and the selected item compared with what you wear in its slot, where it
-## can be equipped or sold. Rare and better items ask before they are sold.
+## Gear tab: the five equipped slots (armor with its durability and a repair for gold), the stash as
+## a grid of item icons (filter by slot, sort by rarity or slot) and the selected item compared with
+## what you wear in its slot, where it can be equipped, repaired or sold. Rare and better items ask
+## before they are sold.
 
 const TILE_SIZE := 78.0
 const GRID_COLUMNS := 5
 ## Filter buttons: slot ("" for all), label, icon.
-const FILTERS := [["", "All", "backpack"], ["weapon", "Weapons", "broadsword"], ["armor", "Armor", "leather-armor"],
-		["trinket", "Charms", "gem-pendant"]]
+const FILTERS := [["", "All", "backpack"], ["weapon", "Weapons", "broadsword"], ["helmet", "Helmets", "visored-helm"],
+		["chest", "Chest", "leather-armor"], ["boots", "Boots", "boots"], ["trinket", "Charms", "gem-pendant"]]
 
 var _slots_box: VBoxContainer
 var _stash_title: Label
@@ -49,7 +50,9 @@ func _ready() -> void:
 	tools.add_theme_constant_override("separation", 6)
 	middle.add_child(tools)
 	for filter: Array in FILTERS:
-		var button := UiKit.icon_button(filter[1], filter[2], UiTheme.Kind.QUIET, 14)
+		# Slot filters show only their icon (named in the tooltip), so the row stays narrow.
+		var button := UiKit.icon_button(filter[1] if filter[0] == "" else "", filter[2], UiTheme.Kind.QUIET, 14)
+		button.tooltip_text = filter[1]
 		button.toggle_mode = true
 		button.pressed.connect(_set_filter.bind(filter[0]))
 		tools.add_child(button)
@@ -88,6 +91,14 @@ func refresh() -> void:
 	if _selected and not Profile.stash.has(_selected):
 		_selected = null
 	UiKit.clear(_slots_box)
+	var repair_cost := Profile.repair_all_cost()
+	if repair_cost > 0:
+		var repair := UiKit.icon_button("Repair all  %d" % repair_cost, "two-coins", UiTheme.Kind.SECONDARY, 15, UiTheme.GOLD_COIN)
+		repair.disabled = Profile.gold < repair_cost
+		repair.pressed.connect(func() -> void:
+			if Profile.repair_all():
+				Audio.play("equip"))
+		_slots_box.add_child(repair)
 	for slot in Item.SLOTS:
 		_slots_box.add_child(_slot_row(slot))
 
@@ -151,12 +162,26 @@ func _slot_row(slot: String) -> Control:
 	var card := UiKit.item_card(item, 52.0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(card)
+	var buttons := VBoxContainer.new()
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(buttons)
 	var remove := UiKit.button("Unequip", UiTheme.Kind.QUIET, 13)
-	remove.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	remove.pressed.connect(Profile.unequip.bind(slot))
 	remove.pressed.connect(func() -> void: Audio.play("unequip"))
-	row.add_child(remove)
+	buttons.add_child(remove)
+	if item.repair_cost() > 0:
+		buttons.add_child(_repair_button(item))
 	return panel
+
+
+## Repairs one damaged piece of armor for its cost in gold.
+func _repair_button(item: Item) -> Button:
+	var repair := UiKit.icon_button("Repair %d" % item.repair_cost(), "two-coins", UiTheme.Kind.QUIET, 13, UiTheme.GOLD_COIN)
+	repair.disabled = Profile.gold < item.repair_cost()
+	repair.pressed.connect(func() -> void:
+		if Profile.repair(item):
+			Audio.play("equip"))
+	return repair
 
 
 ## A stash item as an icon in a frame of its rarity color; the selected one glows.
@@ -203,6 +228,8 @@ func _build_details() -> void:
 	equip.pressed.connect(Profile.equip.bind(item))
 	equip.pressed.connect(func() -> void: Audio.play("equip"))
 	buttons.add_child(equip)
+	if item.repair_cost() > 0:
+		_details.add_child(_repair_button(item))
 	if item.free:
 		_details.add_child(UiKit.label("Free kit: can't be sold", 14, DIM_COLOR))
 		return

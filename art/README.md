@@ -42,6 +42,16 @@ The model's materials are named (`stone`, `stone_dark`, `ground`, `flagstone`, `
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/scan_props.py
 ```
 
+## Rebuilding the fire flipbooks
+
+Every fire in the game plays flipbooks of real fire (`shaders/fx/fire.gdshader`): `blender/fire_flipbook.py` simulates small fires with Mantaflow, renders them from the side in Cycles as glowing gas on black and packs the frames into atlases in `textures/fx/`. The flame (`fire_flipbook.png`, 40 frames of 256×352 px) is fuel from a burner that catches, licks upward in tongues and burns out; the burst (`fire_burst.png`, 28 frames of 256×256 px), for the fireballs, is fuel flung out in every direction that blooms into a ragged fireball and burns away. An atlas holds its fire's heat as seen from the front (red) and from the side (green); the shader colors it. Rebuild both, or the ones you name:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/fire_flipbook.py -- flame burst
+```
+
+The first run bakes the simulations into `build/fire_flipbook/` (a couple of minutes each); later runs only render and pack again, unless `--rebake` asks for a new bake after the simulation settings (the `FLIPBOOKS` table) change. `--pack` only packs the frames already rendered. Godot imports the atlases VRAM-compressed with Optimized channel packing, which keeps their two channels apart (BC5). Then look at the fires in the game: the `fx` smoke test with `--frames` for Fire Wave and Skyfall, the `tour` for the torches and fire pits, and the camp.
+
 ## Rebuilding the hero
 
 `blender/hero.py` puts the hero together from Quaternius' CC0 packs, which are not in the repo. Download the free [Standard] versions from quaternius.itch.io and lay out what the script uses like this (the folder is ignored by git):
@@ -55,16 +65,29 @@ art/sources/quaternius/
   animation_library/             UAL1_Standard.glb and UAL2_Standard.glb (from "Unreal-Godot")
 ```
 
-Then export the model with the clips the game plays (`CLIPS` in the script), or render contact sheets to pick clips (a few moments of each, seen from the game's angle):
+Then export the model with the clips the game plays (`CLIPS` in the script, plus `JOINED` clips made of two and `REVERSED` ones played backward, like the back roll), or render contact sheets to pick clips (a few moments of each, seen from the game's angle):
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --export
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --sheet /absolute/folder Sword_Regular_A Roll
 ```
 
+## Motion-captured walks
+
+The horde's and the bosses' walks come from [The 100STYLE Dataset](https://zenodo.org/records/8127870) by Ian Mason (CC BY 4.0: credit it wherever the game is shipped): about 20 hours of one actor walking and running in 100 styles, as BVH files. It isn't in the repo; download `100STYLE.zip` (1.5 GB) from the record and unzip it into `art/sources/100style/`, so the styles' folders are in `art/sources/100style/100STYLE/`.
+
+`blender/mocap.py` cuts a seamless in-place loop out of a file and retargets it onto the animation library's rig (both rest in a T-pose, so each bone takes the world-space turn its mocap joint makes; the hips' sway and bob scale with leg length). The model scripts call it: `MOCAP` in `skeleton.py` and `WALKS` in `bosses.py` name the style, the move (`FW` walking, `FR` running; `BW`, `BR`, `SW`, `SR`, `ID` too) and which cycle (`fastest`, `fast`, `typical`), and the export prints `WALK_CYCLE_SPEED`, the ground speed at which the feet don't slide: put it in the type's `walk_cycle_speed`. To look for a style or a cycle:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/mocap.py -- --survey FR
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/mocap.py -- --analyze Heavyset FW FR
+```
+
+`--survey` lists every style's fastest clean (straight, well-looping) cycle of a move; `--analyze` the straight stretches and gait cycles of one style's files. The dataset's runs are slow (about 1.9 m/s at best; the actor ran in a small room), so fast movers keep the library's jog.
+
 ## Rebuilding the skeletons, bosses and elites
 
-They use the same packs (see above). `blender/skeleton.py` builds the three horde types from chunky shapes on the animation library's rig, paints and bakes them; `blender/bosses.py` builds the three bosses (two from the outfits, the Bone King from a skeleton) and the Hooded Stalker elite (the ranger outfit turned charcoal, two daggers; `--only hooded_stalker` exports just that one). `--render <folder>` draws them beside the hero:
+They use the same packs (see above), and the bosses and the horde's walks need the 100STYLE dataset (see above). `blender/skeleton.py` builds the three horde types from chunky shapes on the animation library's rig, paints and bakes them; `blender/bosses.py` builds the three bosses (two from the outfits, the Bone King from a skeleton) and the Hooded Stalker elite (the ranger outfit turned charcoal, two daggers; `--only hooded_stalker` exports just that one). `--render <folder>` draws them beside the hero:
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/skeleton.py -- --export --render /absolute/folder
@@ -79,9 +102,12 @@ They use the same packs (see above). `blender/skeleton.py` builds the three hord
 | `blender/desert_crypt_kit.py` | The desert crypt pieces, with each piece's palette and texture size |
 | `blender/ash_fortress.py` | The Ash Fortress map: its layout tables, the model (walls with battlements and broken tops, torches), the scattered rocks and props, and the export of its model and layout |
 | `blender/scan_props.py` | Lighter copies of the Poly Haven scans the fortress scatters |
+| `blender/fire_flipbook.py` | The fire flipbooks: a flame and a burst simulated with Mantaflow, rendered in Cycles and packed into atlases for the fire shader |
 | `blender/hero.py` | The hero: outfit, head and sword on the animation library's rig, the clip table, contact sheets and the export |
 | `blender/skeleton.py` | The skeleton horde: the parts bound to the rig, the three types' gear, the clip table and the export |
 | `blender/bosses.py` | The three bosses and the elites: outfits or a skeleton, weapons, glowing eyes, the clip tables and the export |
+| `blender/mocap.py` | Motion capture onto the rig: BVH reading, gait cycles, retargeting into seamless loops (100STYLE) |
+| `blender/props.py` | The chest (its lid on a hinge, gold inside), three clay urns, the healing potion and the armor helm; their parts only name their material, which the game swaps for its own (`--export`, `--render <folder>`) |
 | `sources/` | Downloaded source packs the scripts build from (not committed) |
 | `build/` | Baked textures before export (not committed) |
 

@@ -219,6 +219,9 @@ static func item_card(item: Item, icon_size := 52.0) -> HBoxContainer:
 	column.add_child(label(kind + ("  ·  free kit" if item.free else ""), 14, UiTheme.TEXT_MUTED))
 	for affix in item.affixes:
 		column.add_child(stat_line(affix["stat"], affix["value"]))
+	if item.is_armor():
+		var durability := "Durability %d / %d" % [ceili(item.durability), roundi(item.max_durability)]
+		column.add_child(label(durability + ("  ·  broken" if item.is_broken() else ""), 15, Color(0.72, 0.84, 1.0)))
 	return row
 
 

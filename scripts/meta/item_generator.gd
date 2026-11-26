@@ -1,21 +1,28 @@
 class_name ItemGenerator
 extends RefCounted
 ## Generates random items. Each slot has an implicit stat; higher rarity means bigger values
-## plus random extra affixes (Magic 1, Rare 2, Legendary 3).
+## plus random extra affixes (Magic 1, Rare 2, Legendary 3). Armor gets a durability by slot and
+## rarity, give or take 15%.
 
 enum Source { CHEST, MINI_BOSS, FINAL_BOSS, SHOP, ELITE }
 
 const BASES := {
 	"weapon": ["Sword", "Axe", "Staff", "Dagger"],
-	"armor": ["Robe", "Hauberk", "Cloak", "Jerkin"],
+	"helmet": ["Hood", "Helm", "Coif", "Sallet"],
+	"chest": ["Robe", "Hauberk", "Cloak", "Jerkin"],
+	"boots": ["Boots", "Greaves", "Treads", "Sabatons"],
 	"trinket": ["Charm", "Ring", "Amulet", "Talisman"],
 }
 ## The slot's implicit stat; if there are several, one is picked at random.
 const IMPLICITS := {
 	"weapon": ["damage_pct"],
-	"armor": ["max_health", "damage_reduction_pct"],
-	"trinket": ["move_speed_pct", "cooldown_pct", "pickup_pct", "gold_pct"],
+	"helmet": ["max_health", "regen"],
+	"chest": ["max_health", "damage_reduction_pct"],
+	"boots": ["move_speed_pct"],
+	"trinket": ["cooldown_pct", "pickup_pct", "gold_pct"],
 }
+## Armor's durability on a Common piece (scaled by the rarity multiplier).
+const DURABILITY := {"helmet": 25.0, "chest": 40.0, "boots": 20.0}
 ## Value range (min, max) on a Common item; scaled up by the rarity multiplier.
 const RANGES := {
 	"damage_pct": [0.04, 0.10],
@@ -48,7 +55,8 @@ const ADJECTIVES := {
 }
 const LEGENDARY_NAMES: Array[String] = ["Shadoweater", "Ember Heart", "Frost Claw", "Bone King's", "Eternal Night", "Cursed"]
 ## Common items that are always for sale in the shop.
-const BASIC_TITLES := {"weapon": "Rusty Sword", "armor": "Tattered Robe", "trinket": "Bone Charm"}
+const BASIC_TITLES := {"weapon": "Rusty Sword", "helmet": "Leather Cap", "chest": "Tattered Robe", "boots": "Worn Boots",
+		"trinket": "Bone Charm"}
 
 
 ## The shop's basic item: fixed name and a fixed value in the middle of the range.
@@ -61,7 +69,15 @@ static func basic(slot: String) -> Item:
 	var stat: String = IMPLICITS[slot][0]
 	var bounds: Array = RANGES[stat]
 	item.affixes.append({"stat": stat, "value": _round(stat, lerpf(bounds[0], bounds[1], 0.5))})
+	if item.is_armor():
+		item.max_durability = base_durability(slot, item.rarity)
+		item.durability = item.max_durability
 	return item
+
+
+## What a whole piece of armor of this slot and rarity holds.
+static func base_durability(slot: String, rarity: int) -> float:
+	return roundf(float(DURABILITY.get(slot, 0.0)) * RARITY_MULTIPLIERS[rarity])
 
 
 ## A basic item from the free kit (see Profile.take_free_basic).
@@ -104,7 +120,15 @@ static func roll(rarity: int, slot := "") -> Item:
 	for i in EXTRA_AFFIXES[rarity]:
 		item.affixes.append(_roll_affix(pool[i], rarity))
 	item.title = _make_title(item)
+	if item.is_armor():
+		item.max_durability = roundf(base_durability(item.slot, rarity) * randf_range(0.85, 1.15))
+		item.durability = item.max_durability
 	return item
+
+
+## A random piece of armor (helmet, chest or boots) from source's rarities.
+static func roll_armor(source: Source) -> Item:
+	return roll(_pick_rarity(DROP_WEIGHTS[source]), Item.ARMOR_SLOTS.pick_random())
 
 
 static func _roll_affix(stat: String, rarity: int) -> Dictionary:

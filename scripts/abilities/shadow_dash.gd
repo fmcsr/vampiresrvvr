@@ -1,6 +1,6 @@
 extends Ability
-## Shadow Dash: a quick dash in the move direction (the aim direction when standing still). The
-## player takes no damage while dashing, passes through enemies, and damages those in the way.
+## Shadow Dash (Shift, once learned): a quick dash toward the mouse. The player takes no damage
+## while dashing, passes through enemies, and damages those in the way.
 ## Enhanced: cooldown −1 s. Shadow Trail: damage +30% for 2 s afterwards. Shadow Burst: area damage at the end.
 
 const TRAIL_SOURCE := "shadow_trail"
@@ -30,11 +30,9 @@ func _configure() -> void:
 
 
 func activate() -> void:
-	var direction := player.move_direction()
-	if direction == Vector3.ZERO:
-		direction = player.aim_direction()
+	var direction := player.aim_direction()
 	player.start_dash(direction * (distance / duration), duration)
-	player.play_dodge(direction, duration + 0.2)
+	player.play_dodge(duration + 0.2)
 	_active = true
 	_last_position = player.global_position
 	_hit.clear()

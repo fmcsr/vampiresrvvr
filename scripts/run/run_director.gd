@@ -18,6 +18,10 @@ const CORE_COLOR := Color(0.45, 1.0, 0.7)
 const PORTAL_SPACING := 25.0
 ## Number of items the final boss drops (mini-bosses drop 1).
 const FINAL_BOSS_ITEMS := 2
+## Healing potions every boss leaves when it dies.
+const BOSS_POTIONS := 3
+## How many found items the run's bag holds.
+const BAG_SIZE := 8
 ## The clock ticks every second for the last this many seconds before the gate closes.
 const TICK_SECONDS := 10
 
@@ -37,7 +41,8 @@ const TICK_SECONDS := 10
 @export var escape_spawn_multiplier := 2.5
 
 var gold := 0
-## Items found; they only reach the stash if you escape.
+## The bag: items found and not worn; they only reach the stash if you escape. What's worn
+## (Profile.equipped) can be swapped with them during the run (the inventory, Tab).
 var items: Array[Item] = []
 ## Mini-boss cores: yours if you escape, lost if you fail.
 var run_cores := 0
@@ -96,21 +101,79 @@ func _physics_process(delta: float) -> void:
 			end_run(false, "The gate closed")
 
 
-## The Gold find bonus is applied here.
-func add_gold(amount: int, at: Vector3) -> void:
+## The Gold find bonus is applied here; returns the gold added. announce: show it above `at` (the
+## pickups show a run of small heaps as one sum instead).
+func add_gold(amount: int, at: Vector3, announce := true) -> int:
 	var final_amount := roundi(amount * (1.0 + Game.player.meta_value("gold_pct")))
 	gold += final_amount
 	loot_changed.emit()
-	Fx.floating_text(at + Vector3.UP * 2.0, "+%d gold" % final_amount, GOLD_COLOR)
+	if announce:
+		Fx.floating_text(at + Vector3.UP * 2.0, "+%d gold" % final_amount, GOLD_COLOR)
 	Audio.play("gold")
+	return final_amount
 
 
-func add_item(item: Item, at: Vector3) -> void:
-	items.append(item)
+## An item can be taken if it's worn at once (its slot empty, or holding broken armor) or the bag
+## has room.
+func can_take(item: Item) -> bool:
+	return _wears_at_once(item) or items.size() < BAG_SIZE
+
+
+## A found item: worn at once if its slot is empty or holds broken armor (which goes into the bag
+## if there's room), else into the bag. False if there was no room.
+func take_item(item: Item, at: Vector3) -> bool:
+	var text := item.title
+	if _wears_at_once(item):
+		var old := Profile.wear(item.slot, item)
+		if old and items.size() < BAG_SIZE:
+			items.append(old)
+		Game.player.refresh_equipment()
+		text = "%s (worn)" % item.title
+	elif items.size() < BAG_SIZE:
+		items.append(item)
+	else:
+		return false
 	loot_changed.emit()
-	Fx.floating_text(at + Vector3.UP * 2.8, item.title, item.color())
+	Fx.floating_text(at + Vector3.UP * 2.8, text, item.color())
 	Fx.burst(&"glints", at + Vector3.UP * 1.5, item.color())
 	Audio.play("item")
+	return true
+
+
+## Kept for callers that hand over an item directly (a test, a reward).
+func add_item(item: Item, at: Vector3) -> void:
+	take_item(item, at)
+
+
+## Inventory: wears an item from the bag; what was worn there goes into the bag in its place.
+func wear_from_bag(item: Item) -> void:
+	if not items.has(item):
+		return
+	items.erase(item)
+	var old := Profile.wear(item.slot, item)
+	if old:
+		items.append(old)
+	Game.player.refresh_equipment()
+	loot_changed.emit()
+	Audio.play("equip")
+
+
+## Inventory: takes off what's worn in slot into the bag; false if the bag is full.
+func take_off(slot: String) -> bool:
+	var worn: Item = Profile.equipped.get(slot)
+	if worn == null or items.size() >= BAG_SIZE:
+		return false
+	Profile.wear(slot, null)
+	items.append(worn)
+	Game.player.refresh_equipment()
+	loot_changed.emit()
+	Audio.play("unequip")
+	return true
+
+
+func _wears_at_once(item: Item) -> bool:
+	var worn: Item = Profile.equipped.get(item.slot)
+	return worn == null or worn.is_broken()
 
 
 func end_run(success: bool, reason: String) -> void:
@@ -150,11 +213,13 @@ func _on_boss_died(enemy: Enemy) -> void:
 	bosses.erase(boss)
 	add_gold(boss.boss_type.gold_reward, at)
 	Game.pickups.spawn_xp(at, boss.boss_type.xp_value)
+	for i in BOSS_POTIONS:
+		Game.pickups.spawn_potion(at)
 	if boss.boss_type.is_final:
 		core_secured = true
 		secured_cores += boss.boss_type.core_reward
 		for i in FINAL_BOSS_ITEMS:
-			add_item(ItemGenerator.roll_drop(ItemGenerator.Source.FINAL_BOSS), at + Vector3.UP * i)
+			Game.pickups.spawn_item(at, ItemGenerator.roll_drop(ItemGenerator.Source.FINAL_BOSS))
 		_portal_request = PortalRequest.FINAL
 		countdown_left = final_countdown
 		Game.spawner.intensity = escape_spawn_multiplier
@@ -163,7 +228,7 @@ func _on_boss_died(enemy: Enemy) -> void:
 		Audio.play("bell")
 	else:
 		run_cores += boss.boss_type.core_reward
-		add_item(ItemGenerator.roll_drop(ItemGenerator.Source.MINI_BOSS), at)
+		Game.pickups.spawn_item(at, ItemGenerator.roll_drop(ItemGenerator.Source.MINI_BOSS))
 		if not core_secured:
 			_portal_request = PortalRequest.EARLY
 			Game.announce("An exit gate has opened")

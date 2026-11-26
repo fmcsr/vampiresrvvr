@@ -52,7 +52,7 @@ const SKILLS := {
 	"shadow_dash": {
 		"title": "Shadow Dash", "icon": "shadow-follower", "tier": 1, "color": Color(0.6, 0.4, 1.0),
 		"script": "res://scripts/abilities/shadow_dash.gd",
-		"text": "Once learned, it is your dash (Space) instead of the dodge, and needs no slot: a longer dash in your move direction; you take no damage while dashing and hit enemies in your path.",
+		"text": "Once learned, it is on Shift and needs no slot: a long dash toward the mouse; you take no damage while dashing and hit enemies in your path.",
 		"dash": true,
 		"enhanced": "Cooldown is 1 s shorter.",
 		"a": ["Shadow Trail", "Damage increases by 30% for 2 s after the dash."],
@@ -113,7 +113,7 @@ const SKILLS := {
 }
 
 
-## The skill that, once learned, becomes the dash on Space instead of the plain Dodge.
+## The skill that, once learned, has its own key (Shift) and needs no loadout slot.
 const DASH_SKILL := "shadow_dash"
 
 
