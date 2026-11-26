@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="BossType" format=3]
 
 [ext_resource type="Script" path="res://scripts/enemies/boss_type.gd" id="1_type"]
+[ext_resource type="PackedScene" path="res://models/bosses/blood_butcher.gltf" id="2_model"]
 
 [resource]
 script = ExtResource("1_type")
@@ -11,8 +12,20 @@ max_health = 2600.0
 move_speed = 3.2
 contact_damage = 22.0
 attack_interval = 1.0
+attack_windup = 0.55
 knockback_resistance = 1.0
 xp_value = 40
+model = ExtResource("2_model")
+model_scale = 1.0
+casts_shadow = true
+walk_animation = &"Walk"
+walk_cycle_speed = 0.97
+attack_animation = &"Attack"
+attack_hit_time = 0.26
+death_animation = &"Death"
+rise_animation = &"Stance"
+death_burst = &"gore"
+death_color = Color(0.55, 0.08, 0.06, 1)
 special_interval = 3.2
 slam_damage = 35.0
 slam_radius = 5.5
@@ -22,8 +35,11 @@ charge_distance = 18.0
 charge_speed = 24.0
 charge_windup = 0.75
 summon_count = 0
+tint = Color(0.8, 0.56, 0.52, 1)
+eye_color = Color(1, 0.18, 0.06, 1)
+aura_color = Color(1, 0.22, 0.1, 1)
 gold_reward = 200
 core_reward = 1
 is_final = false
-death_burst = &"gore"
-death_color = Color(0.55, 0.08, 0.06, 1)
+slam_animation = &"Slam"
+slam_hit_time = 0.6

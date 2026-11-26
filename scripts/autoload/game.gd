@@ -6,14 +6,17 @@ extends Node
 signal announced(text: String)
 ## Shakes the camera; strength ranges from 0 to 1.
 signal camera_shake_requested(strength: float)
+## Frames the camera partly on a point and zooms it out (the boss ring); see focus_camera().
+signal camera_focus_requested(point: Vector3, weight: float, zoom: float)
 
 var player: Player
+## The map: walls, lava, exit sites and the way around walls.
+var map: GameMap
 ## Root node that projectiles and effects are added to.
 var world: Node3D
 var pickups: PickupManager
 var spawner: EnemySpawner
 var director: RunDirector
-var particles: ParticleBursts
 var damage_numbers: DamageNumbers
 ## Enemies currently alive in the scene.
 var enemies: Array[Enemy] = []
@@ -26,11 +29,11 @@ var _slow_left := 0.0
 
 func reset() -> void:
 	player = null
+	map = null
 	world = null
 	pickups = null
 	spawner = null
 	director = null
-	particles = null
 	damage_numbers = null
 	enemies.clear()
 	run_time = 0.0
@@ -54,6 +57,12 @@ func announce(text: String) -> void:
 
 func shake(strength: float) -> void:
 	camera_shake_requested.emit(strength)
+
+
+## The camera aims between the player and point (weight 0 = the player, 1 = point) and pulls back
+## by zoom (1 = normal distance). focus_camera(Vector3.ZERO, 0.0, 1.0) gives the normal camera back.
+func focus_camera(point: Vector3, weight: float, zoom: float) -> void:
+	camera_focus_requested.emit(point, weight, zoom)
 
 
 ## Hit-stop: slows time for a moment so a big hit lands harder (a boss dying slows longer and

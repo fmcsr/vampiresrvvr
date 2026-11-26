@@ -37,6 +37,8 @@ var _tab_labels: Array[Label] = []
 var _tab_icons: Array[TextureRect] = []
 var _tab_badges: Array[PanelContainer] = []
 var _panels: Array[HubPanel] = []
+## Dev mode (temporary): shown in the header while the dev save is in use.
+var _dev_tag: PanelContainer
 var _current_tab := 0
 
 
@@ -72,13 +74,18 @@ func show_tab(index: int) -> void:
 
 
 func _refresh() -> void:
-	_gold_label.text = str(Profile.gold)
-	_core_label.text = str(Profile.cores)
+	# Dev mode (temporary): the dev save's gold and cores never run out.
+	_dev_tag.visible = Profile.in_dev_save
+	_gold_label.text = "∞" if Profile.in_dev_save else str(Profile.gold)
+	_core_label.text = "∞" if Profile.in_dev_save else str(Profile.cores)
 	_level_label.text = "Level %d" % Profile.char_level
 	_xp_bar.value = float(Profile.char_xp) / maxf(Profile.xp_to_next_level(), 1.0)
 	_xp_label.text = "%d / %d XP" % [Profile.char_xp, Profile.xp_to_next_level()]
 	_record_label.text = "Runs %d  ·  Escapes %d  ·  Losses %d" % [Profile.runs, Profile.extractions, Profile.failures]
-	_set_badge(Tab.SKILLS, str(Profile.skill_points_free()) if Profile.skill_points_free() > 0 else "")
+	if Profile.in_dev_save:
+		_set_badge(Tab.SKILLS, "∞")
+	else:
+		_set_badge(Tab.SKILLS, str(Profile.skill_points_free()) if Profile.skill_points_free() > 0 else "")
 	_set_badge(Tab.CORE_TREE, str(_unlockable_nodes()) if _unlockable_nodes() > 0 else "")
 	_set_badge(Tab.SHOP, "free" if _free_kit_waiting() else "")
 	var at_risk := _valuable(Profile.equipped.values())
@@ -227,6 +234,12 @@ func _build_header() -> HBoxContainer:
 	fire.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(fire)
 	header.add_child(UiKit.title("Camp", 42))
+	# Dev mode (temporary)
+	_dev_tag = UiKit.badge("Dev save", UiTheme.DANGER)
+	_dev_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_dev_tag.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dev_tag.tooltip_text = "Dev mode is on: this is a copy of your save with unlimited gold, cores and skill points. Turn dev mode off in Settings to get your real save back."
+	header.add_child(_dev_tag)
 	var spacer := Control.new()
 	spacer.custom_minimum_size.x = 26
 	header.add_child(spacer)

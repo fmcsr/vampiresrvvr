@@ -4,3 +4,8 @@
 
 # macOS
 .DS_Store
+
+# Art pipeline intermediates (baked textures before export)
+art/build/
+# Downloaded source packs the art scripts build from (see art/README.md)
+art/sources/

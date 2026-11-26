@@ -1,118 +1,51 @@
 class_name Fx
 extends RefCounted
-## Temporary visual effects and flat shapes drawn on the ground. Effects fade quickly and free themselves.
-## Particle bursts come from the run's ParticleBursts pool through burst().
-## The shapes glow like magic rather than paint: they add light (ENERGY_SHADER), brightest at the
-## outer rim, with a slowly drifting texture inside and soft edges.
+## Small shared effects: bursts of particles (drawn by the run's PowerFx), floating text, the Grave
+## Warden's falling arrows, and the flat ring slices the ground effects are drawn on. The powers' and
+## combat's own looks are in scripts/fx/powers/ and scripts/fx/combat/.
 
 const GROUND_HEIGHT := 0.06
-## How long a Sword Rain sword takes to reach the ground (s).
+## How long a Sword Rain sword (or a volley arrow) takes to reach the ground (s).
 const SWORD_DROP_TIME := 0.12
-## UV.x runs along a shape and UV.y from its inner edge (0) to its outer edge (1); a lane is lit
-## at both long sides instead. alpha is what the fades animate.
-const ENERGY_SHADER := "
-shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
-uniform vec4 color : source_color = vec4(1.0);
-uniform float alpha = 1.0;
-uniform float glow = 1.5;
-uniform float fill = 0.35;
-uniform float rim = 1.0;
-uniform bool full_circle = true;
-uniform bool soft_inner = false;
-uniform bool lane = false;
-uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
-void fragment() {
-	float along = lane ? UV.y : UV.x;
-	float across = lane ? abs(UV.x - 0.5) * 2.0 : UV.y;
-	float swirl = texture(noise, vec2(along * 3.0, across * 0.8 - TIME * 0.35)).r;
-	float body = fill * (0.4 + 1.1 * swirl);
-	float edge_light = rim * pow(across, 4.0);
-	float sides = full_circle ? 1.0 : smoothstep(0.0, 0.07, along) * smoothstep(1.0, 0.93, along);
-	float inner = soft_inner ? smoothstep(0.0, 0.25, across) : 1.0;
-	float outer = smoothstep(1.0, 0.93, across);
-	ALBEDO = color.rgb * glow * (body + edge_light);
-	ALPHA = clamp(alpha * color.a * sides * inner * outer, 0.0, 1.0);
-}
-"
-
-static var _ghost_mesh: CapsuleMesh
-static var _energy_shader: Shader
-static var _noise: Texture2D
+const ARROWS_PER_CIRCLE := 4
 
 
-## Particle burst (kinds in ParticleBursts.KINDS: sparks, bones, gore, dust, embers, shards,
-## wisps, glints, ring). Does nothing outside a run.
+## A burst of particles of kind at `at`, in color, amount (0..1+) of a full one; the run's PowerFx
+## draws it. Kinds: sparks (off steel), bones and gore (chips flying), dust, embers, shards (ice),
+## wisps, glints (motes of light), ring (light flung out flat), smoke. Does nothing outside a run.
 static func burst(kind: StringName, at: Vector3, color: Color, amount := 1.0) -> void:
-	if Game.particles:
-		Game.particles.burst(kind, at, color, amount)
-
-
-## Slice on the ground opening in the given direction (Fire Wave). half_angle is in radians.
-static func sector(origin: Vector3, direction: Vector3, radius: float, half_angle: float, color: Color) -> void:
-	var node := _spawn(flat_mesh(0.0, radius, half_angle, 24), energy(color, 0.6, 1.2, half_angle >= PI), origin + Vector3.UP * GROUND_HEIGHT)
-	node.rotation.y = atan2(-direction.x, -direction.z)
-	node.scale = Vector3(0.6, 1.0, 0.6)
-	_fade_out(node, 0.3, Vector3(1.05, 1.0, 1.05))
-
-
-## Ring expanding outward (Frost Nova, boss ground slam, chest).
-static func ring(center: Vector3, radius: float, color: Color) -> void:
-	var node := _spawn(flat_mesh(0.0, radius, PI, 48), energy(color, 0.22, 1.6), center + Vector3.UP * GROUND_HEIGHT)
-	node.scale = Vector3(0.2, 1.0, 0.2)
-	_fade_out(node, 0.55, Vector3.ONE)
-
-
-## Warning circle that appears on the ground and fills up before something lands.
-static func telegraph(center: Vector3, radius: float, color: Color, duration: float) -> void:
-	var fill := _spawn(flat_mesh(0.0, radius, PI, 48), energy(Color(color, 0.8), 0.3, 1.0), center + Vector3.UP * GROUND_HEIGHT)
-	fill.scale = Vector3(0.05, 1.0, 0.05)
-	var grow := fill.create_tween()
-	grow.tween_property(fill, "scale", Vector3.ONE, duration)
-	grow.tween_callback(fill.queue_free)
-	var edge := _spawn(flat_mesh(radius * 0.93, radius, PI, 48), energy(color, 0.6, 1.2, true, true), center + Vector3.UP * (GROUND_HEIGHT + 0.01))
-	edge.create_tween().tween_callback(edge.queue_free).set_delay(duration)
-
-
-## Warning lane on the ground running from start along direction, growing more opaque (boss charge).
-static func lane(start: Vector3, direction: Vector3, length: float, width: float, color: Color, duration: float) -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(width, length)
-	var flat := Vector3(direction.x, 0.0, direction.z).normalized()
-	var material := energy(color, 0.3, 1.2, false)
-	material.set_shader_parameter("lane", true)
-	material.set_shader_parameter("alpha", 0.25)
-	var node := _spawn(plane, material, start + flat * (length * 0.5) + Vector3.UP * GROUND_HEIGHT)
-	node.rotation.y = atan2(-flat.x, -flat.z)
-	var tween := node.create_tween()
-	tween.tween_property(material, "shader_parameter/alpha", 1.0, duration)
-	tween.tween_callback(node.queue_free)
-
-
-## Pillar of light from the sky plus a ground blast (Heaven's Wrath).
-static func pillar(center: Vector3, radius: float, color: Color) -> void:
-	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = radius * 0.45
-	beam_mesh.bottom_radius = radius * 0.45
-	beam_mesh.height = 30.0
-	# Color values above 1 trigger the glow effect.
-	var bright := Color(color.r * 3.0, color.g * 3.0, color.b * 3.0, 0.85)
-	var beam := _spawn(beam_mesh, unshaded_material(bright, true), center + Vector3.UP * 15.0)
-	_fade_out(beam, 0.45, Vector3(0.1, 1.0, 0.1))
-	var blast := _spawn(flat_mesh(0.0, radius, PI, 48), energy(color, 0.35, 1.3), center + Vector3.UP * GROUND_HEIGHT)
-	blast.scale = Vector3(0.6, 1.0, 0.6)
-	_fade_out(blast, 0.5, Vector3(1.1, 1.0, 1.1))
-
-
-## Afterimage left behind during a dash.
-static func ghost(at: Vector3, yaw: float, color: Color) -> void:
-	if _ghost_mesh == null:
-		_ghost_mesh = CapsuleMesh.new()
-		_ghost_mesh.radius = 0.45
-		_ghost_mesh.height = 1.8
-	var node := _spawn(_ghost_mesh, unshaded_material(Color(color, 0.35), true), at + Vector3.UP * 0.9)
-	node.rotation.y = yaw
-	_fade_out(node, 0.25, Vector3(0.8, 1.0, 0.8))
+	if Game.world == null:
+		return
+	var fx := PowerFx.node()
+	var count := func(full: int) -> int: return maxi(1, roundi(full * amount))
+	match kind:
+		&"sparks":
+			fx.spray(&"sparks", at, count.call(10), Vector2(3.0, 8.0), Vector2(1.0, 4.0), 0.045, 0.3, Vector2(0.2, 0.35),
+					color.lerp(Color.WHITE, 0.4))
+		&"bones":
+			fx.debris(at, count.call(9), Vector2(0.08, 0.2), Vector2(2.0, 5.0), Vector2(2.0, 5.0), color, 1.1)
+		&"gore":
+			fx.debris(at, count.call(10), Vector2(0.08, 0.2), Vector2(2.0, 5.0), Vector2(2.0, 5.0), color, 1.0)
+			fx.emit(&"mist", at, Vector2.ONE * 1.4, Vector3.UP * 0.4, 0.8, randf_range(-1.0, 1.0), Color(color, 0.8))
+		&"dust":
+			fx.puff_ring(&"dust", at, 0.4, count.call(6), Vector2(0.8, 1.3), 2.5, Vector2(0.6, 1.0))
+		&"embers":
+			fx.spray(&"embers", at, count.call(14), Vector2(0.5, 2.5), Vector2(1.5, 3.5), 0.035, 0.14, Vector2(0.6, 1.2))
+		&"shards":
+			fx.spray(&"shards", at, count.call(14), Vector2(3.0, 8.0), Vector2(1.0, 4.0), 0.05, 0.4, Vector2(0.3, 0.55))
+		&"wisps":
+			fx.spray(&"wisps", at, count.call(8), Vector2(0.4, 1.5), Vector2(1.0, 3.0), 0.05, 0.5, Vector2(0.6, 1.0), color)
+		&"glints":
+			for i in count.call(12):
+				fx.emit(&"motes", at + PowerFx.jitter(0.5), Vector2.ONE * randf_range(0.12, 0.22), Vector3.UP * randf_range(1.0, 3.0)
+						+ PowerFx.jitter(1.0), randf_range(0.6, 1.1), 0.0, color)
+		&"ring":
+			fx.spray(&"wisps", at, count.call(24), Vector2(5.0, 8.0), Vector2(-0.2, 0.4), 0.05, 0.6, Vector2(0.3, 0.5), color)
+		&"smoke":
+			for i in count.call(8):
+				fx.emit(&"dust", at + PowerFx.jitter(0.6) + Vector3.UP * randf_range(0.0, 0.6), Vector2.ONE * randf_range(1.0, 1.6),
+						Vector3.UP * randf_range(0.6, 1.4) + PowerFx.jitter(0.5), randf_range(0.9, 1.4), randf_range(-0.8, 0.8),
+						Color(0.38, 0.36, 0.4))
 
 
 ## Text that rises and fades (e.g. "+25 gold").
@@ -137,53 +70,25 @@ static func floating_text(at: Vector3, text: String, color: Color) -> void:
 	tween.chain().tween_callback(label.queue_free)
 
 
-## Sword Swing: a quarter ring facing its direction that fades quickly.
-static func slash(origin: Vector3, direction: Vector3, reach: float, half_angle: float, color: Color) -> void:
-	var node := _spawn(flat_mesh(reach * 0.45, reach, half_angle, 20), energy(color, 0.35, 1.5, false, true), origin + Vector3.UP * (GROUND_HEIGHT + 0.6))
-	node.rotation.y = atan2(-direction.x, -direction.z)
-	node.scale = Vector3(0.75, 1.0, 0.75)
-	_fade_out(node, 0.16, Vector3(1.05, 1.0, 1.05))
+## Arrows falling into a circle (the Grave Warden's volley); they land SWORD_DROP_TIME after the
+## call and stay stuck in the ground for a moment.
+static func arrow_rain(center: Vector3, radius: float, color: Color) -> void:
+	var shaft := BoxMesh.new()
+	shaft.size = Vector3(0.06, 1.2, 0.06)
+	var bright := Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, 0.95)
+	for i in ARROWS_PER_CIRCLE:
+		var angle := randf() * TAU
+		var spot := center + Vector3(cos(angle), 0.0, sin(angle)) * radius * 0.8 * sqrt(randf())
+		var node := _spawn(shaft, unshaded_material(bright, true), spot + Vector3.UP * 7.0)
+		node.rotation = Vector3(randf_range(-0.2, 0.2), 0.0, randf_range(-0.2, 0.2))
+		var tween := node.create_tween()
+		tween.tween_property(node, "position:y", node.position.y - 6.5, SWORD_DROP_TIME).set_ease(Tween.EASE_IN)
+		tween.tween_interval(0.35)
+		tween.tween_property(node.material_override, "albedo_color:a", 0.0, 0.3)
+		tween.tween_callback(node.queue_free)
 
 
-## Whirlwind spin: a short-lived thin ring around the character.
-static func spin(center: Vector3, radius: float, color: Color) -> void:
-	var node := _spawn(flat_mesh(radius * 0.8, radius, PI, 32), energy(Color(color, 0.7), 0.4, 1.2, true, true), center + Vector3.UP * 0.7)
-	node.rotation.y = randf() * TAU
-	_fade_out(node, 0.22, Vector3(1.08, 1.0, 1.08))
-
-
-## Ring that shrinks inward (Soul Chain).
-static func implode(center: Vector3, radius: float, color: Color) -> void:
-	var node := _spawn(flat_mesh(radius * 0.88, radius, PI, 48), energy(color, 0.5, 1.4, true, true), center + Vector3.UP * GROUND_HEIGHT)
-	_fade_out(node, 0.35, Vector3(0.15, 1.0, 0.15))
-
-
-## Area that stays on the ground for a while, then fades (Aftershock fissure).
-static func zone(center: Vector3, radius: float, color: Color, duration: float) -> void:
-	var material := energy(Color(color, 0.7), 0.3, 0.9)
-	var node := _spawn(flat_mesh(0.0, radius, PI, 40), material, center + Vector3.UP * GROUND_HEIGHT)
-	var tween := node.create_tween()
-	tween.tween_interval(maxf(duration - 0.4, 0.0))
-	tween.tween_property(material, "shader_parameter/alpha", 0.0, 0.4)
-	tween.tween_callback(node.queue_free)
-
-
-## Sword falling from the sky (Sword Rain).
-static func sword_drop(at: Vector3, color: Color) -> void:
-	var blade := BoxMesh.new()
-	blade.size = Vector3(0.14, 1.8, 0.14)
-	var bright := Color(color.r * 2.2, color.g * 2.2, color.b * 2.2, 0.95)
-	var node := _spawn(blade, unshaded_material(bright, true), at + Vector3.UP * 7.0)
-	var tween := node.create_tween()
-	tween.tween_property(node, "position:y", node.position.y - 6.1, SWORD_DROP_TIME).set_ease(Tween.EASE_IN)
-	tween.tween_callback(func() -> void:
-		ring(at, 1.0, color)
-		burst(&"sparks", at + Vector3.UP * 0.3, color, 0.4))
-	tween.tween_property(node.material_override, "albedo_color:a", 0.0, 0.15)
-	tween.tween_callback(node.queue_free)
-
-
-## Unshaded, transparent, double-sided material; additive ones add light (beams, afterimages).
+## Unshaded, transparent, double-sided material; additive ones add light (beams).
 static func unshaded_material(color: Color, additive := false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -193,31 +98,6 @@ static func unshaded_material(color: Color, additive := false) -> StandardMateri
 	if additive:
 		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		material.disable_fog = true
-	return material
-
-
-## A glowing material for flat_mesh shapes. fill: how bright the inside is, rim: how bright the
-## outer edge is; full_circle: no fade at the ends of the arc; soft_inner: the inner edge fades too.
-static func energy(color: Color, fill := 0.35, rim := 1.0, full_circle := true, soft_inner := false) -> ShaderMaterial:
-	if _energy_shader == null:
-		_energy_shader = Shader.new()
-		_energy_shader.code = ENERGY_SHADER
-		var noise := FastNoiseLite.new()
-		noise.frequency = 0.03
-		noise.fractal_octaves = 3
-		var image := noise.get_seamless_image(128, 128)
-		image.generate_mipmaps()
-		_noise = ImageTexture.create_from_image(image)
-	var material := ShaderMaterial.new()
-	material.shader = _energy_shader
-	material.set_shader_parameter("color", color)
-	# Set explicitly: the fades animate it, and a tween needs a starting value to read.
-	material.set_shader_parameter("alpha", 1.0)
-	material.set_shader_parameter("fill", fill)
-	material.set_shader_parameter("rim", rim)
-	material.set_shader_parameter("full_circle", full_circle)
-	material.set_shader_parameter("soft_inner", soft_inner)
-	material.set_shader_parameter("noise", _noise)
 	return material
 
 
@@ -258,10 +138,3 @@ static func _spawn(mesh: Mesh, material: Material, at: Vector3) -> MeshInstance3
 	return node
 
 
-static func _fade_out(node: MeshInstance3D, duration: float, end_scale: Vector3) -> void:
-	var material := node.material_override
-	var tween := node.create_tween().set_parallel()
-	var alpha := "shader_parameter/alpha" if material is ShaderMaterial else "albedo_color:a"
-	tween.tween_property(material, alpha, 0.0, duration).set_ease(Tween.EASE_IN)
-	tween.tween_property(node, "scale", end_scale, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tween.chain().tween_callback(node.queue_free)

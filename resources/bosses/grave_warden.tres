@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="BossType" format=3]
 
 [ext_resource type="Script" path="res://scripts/enemies/boss_type.gd" id="1_type"]
+[ext_resource type="PackedScene" path="res://models/bosses/grave_warden.gltf" id="2_model"]
 
 [resource]
 script = ExtResource("1_type")
@@ -11,8 +12,18 @@ max_health = 1200.0
 move_speed = 2.6
 contact_damage = 18.0
 attack_interval = 1.0
+attack_windup = 0.5
 knockback_resistance = 1.0
 xp_value = 25
+model = ExtResource("2_model")
+model_scale = 1.0
+casts_shadow = true
+walk_animation = &"Walk"
+walk_cycle_speed = 0.97
+attack_animation = &"Attack"
+attack_hit_time = 0.26
+death_animation = &"Death"
+rise_animation = &"Stance"
 special_interval = 4.0
 slam_damage = 30.0
 slam_radius = 5.0
@@ -22,6 +33,16 @@ charge_distance = 14.0
 charge_speed = 20.0
 charge_windup = 0.9
 summon_count = 0
+volley_count = 5
+volley_radius = 1.8
+volley_damage = 16.0
+volley_windup = 1.1
+volley_spread = 4.5
+tint = Color(0.66, 0.74, 0.66, 1)
+eye_color = Color(0.45, 1, 0.55, 1)
+aura_color = Color(0.45, 0.95, 0.55, 1)
 gold_reward = 100
 core_reward = 1
 is_final = false
+slam_animation = &"Slam"
+slam_hit_time = 0.6

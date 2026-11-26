@@ -1,0 +1,10 @@
+The bosses are built by art/blender/bosses.py from these CC0 packs by Quaternius
+(https://quaternius.com), free [Standard] versions from quaternius.itch.io:
+- Universal Base Characters (the superhero head)
+- Modular Character Outfits - Fantasy (the ranger and peasant outfits)
+- Universal Animation Library and Universal Animation Library 2 (the rig and the animation clips)
+The weapons, the glowing eyes and the Bone King (a skeleton from art/blender/skeleton.py, crowned)
+are made by the scripts.
+
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/

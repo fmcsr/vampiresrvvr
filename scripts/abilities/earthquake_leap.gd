@@ -3,15 +3,12 @@ extends Ability
 ## landing and stuns enemies. Enhanced: stun +0.6 s. Aftershock: the landing spot keeps shaking for a while.
 ## Winged Leap: cooldown −3 s.
 
-const DUST_COLOR := Color(0.5, 0.42, 0.33, 0.7)
-const ROCK_COLOR := Color(0.45, 0.38, 0.3)
-
-@export var damage := 45.0
+@export var damage := 68.0
 @export var radius := 4.0
 @export var max_distance := 9.0
 @export var leap_duration := 0.35
 @export var stun_duration := 0.6
-@export var quake_dps := 15.0
+@export var quake_dps := 22.5
 @export var quake_duration := 3.0
 @export var quake_tick := 0.5
 
@@ -23,7 +20,7 @@ var _quake_radius := 0.0
 
 
 func _init() -> void:
-	base_cooldown = 9.0
+	base_cooldown = 7.0
 
 
 func _configure() -> void:
@@ -39,8 +36,9 @@ func activate() -> void:
 	offset = offset.limit_length(max_distance)
 	player.start_dash(offset / leap_duration, leap_duration)
 	# The jump clip includes the landing, so it runs a little past the leap itself.
-	player.animator.play_full(&"Jump_Full_Short", leap_duration + 0.35)
+	player.animator.play_full(&"Leap", leap_duration + 0.35)
 	_leaping = true
+	EarthquakeFx.take_off(player.global_position)
 	Audio.play("swing", 0.7, 6.0)
 
 
@@ -54,6 +52,7 @@ func _tick(delta: float) -> void:
 		if _quake_timer <= 0.0:
 			_quake_timer = quake_tick
 			_blast(_quake_center, _quake_radius, quake_dps * quake_tick * damage_scale(), 0.0)
+			EarthquakeFx.tremor(_quake_center, _quake_radius)
 
 
 func _land() -> void:
@@ -62,10 +61,8 @@ func _land() -> void:
 	var hit := _blast(center, final_radius, damage * damage_scale(), 6.0)
 	for enemy in hit:
 		if enemy.is_alive:
-			enemy.freeze(stun_duration)
-	Fx.ring(center, final_radius, color)
-	Fx.burst(&"dust", center, DUST_COLOR)
-	Fx.burst(&"bones", center + Vector3.UP * 0.3, ROCK_COLOR, 0.8)
+			enemy.freeze(stun_duration, Enemy.Hold.STUN)
+	EarthquakeFx.land(center, final_radius, quake_duration if choice == "a" else 0.0)
 	Audio.play("slam")
 	Game.shake(0.45)
 	if not hit.is_empty():
@@ -75,4 +72,3 @@ func _land() -> void:
 		_quake_radius = final_radius
 		_quake_left = quake_duration
 		_quake_timer = quake_tick
-		Fx.zone(center, final_radius, color, quake_duration)

@@ -1,0 +1,113 @@
+[remap]
+
+importer="scene"
+importer_version=1
+type="PackedScene"
+uid="uid://b65otbbxjkd0g"
+path="res://.godot/imported/ash_fortress.gltf-8795cfd7d458f8da64635a72fcb34dd4.scn"
+
+[deps]
+
+source_file="res://models/blockout/ash_fortress.gltf"
+dest_files=["res://.godot/imported/ash_fortress.gltf-8795cfd7d458f8da64635a72fcb34dd4.scn"]
+
+[params]
+
+nodes/root_type=""
+nodes/root_name=""
+nodes/root_script=null
+mesh_library/use_node_names_as_mesh_names=false
+array_mesh/deduplicate_surfaces=true
+nodes/apply_root_scale=true
+nodes/root_scale=1.0
+nodes/import_as_skeleton_bones=false
+nodes/use_name_suffixes=true
+nodes/use_node_type_suffixes=true
+meshes/ensure_tangents=true
+meshes/generate_lods=true
+meshes/create_shadow_meshes=true
+meshes/light_baking=1
+meshes/lightmap_texel_size=0.2
+meshes/force_disable_compression=false
+skins/use_named_skins=true
+animation/import=true
+animation/fps=30
+animation/trimming=false
+animation/remove_immutable_tracks=true
+animation/import_rest_as_RESET=false
+import_script/path=""
+materials/extract=0
+materials/extract_format=0
+materials/extract_path=""
+_subresources={
+"materials": {
+"banner": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/banner.tres",
+"use_external/path": "res://materials/fortress/banner.tres"
+},
+"bone": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/bone.tres",
+"use_external/path": "res://materials/fortress/bone.tres"
+},
+"cliff": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/cliff.tres",
+"use_external/path": "res://materials/fortress/cliff.tres"
+},
+"coals": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/coals.tres",
+"use_external/path": "res://materials/fortress/coals.tres"
+},
+"flagstone": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/flagstone.tres",
+"use_external/path": "res://materials/fortress/flagstone.tres"
+},
+"ground": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/ground.tres",
+"use_external/path": "res://materials/fortress/ground.tres"
+},
+"iron": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/iron.tres",
+"use_external/path": "res://materials/fortress/iron.tres"
+},
+"lava": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/lava.tres",
+"use_external/path": "res://materials/fortress/lava.tres"
+},
+"lava_sea": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/lava_sea.tres",
+"use_external/path": "res://materials/fortress/lava_sea.tres"
+},
+"stone": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/stone.tres",
+"use_external/path": "res://materials/fortress/stone.tres"
+},
+"stone_dark": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/stone_dark.tres",
+"use_external/path": "res://materials/fortress/stone_dark.tres"
+},
+"void": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/void.tres",
+"use_external/path": "res://materials/fortress/void.tres"
+},
+"wood": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/wood.tres",
+"use_external/path": "res://materials/fortress/wood.tres"
+}
+}
+}
+gltf/naming_version=2
+gltf/embedded_image_handling=1
+gltf/texture_map_mode=1

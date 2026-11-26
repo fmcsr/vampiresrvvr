@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="BossType" format=3]
 
 [ext_resource type="Script" path="res://scripts/enemies/boss_type.gd" id="1_type"]
+[ext_resource type="PackedScene" path="res://models/bosses/bone_king.gltf" id="2_model"]
 
 [resource]
 script = ExtResource("1_type")
@@ -11,8 +12,18 @@ max_health = 5200.0
 move_speed = 2.8
 contact_damage = 25.0
 attack_interval = 1.0
+attack_windup = 0.5
 knockback_resistance = 1.0
 xp_value = 80
+model = ExtResource("2_model")
+model_scale = 1.0
+casts_shadow = true
+walk_animation = &"Walk"
+walk_cycle_speed = 0.97
+attack_animation = &"Attack"
+attack_hit_time = 0.26
+death_animation = &"Death"
+rise_animation = &"Stance"
 special_interval = 3.5
 slam_damage = 40.0
 slam_radius = 6.5
@@ -21,7 +32,12 @@ charge_damage = 35.0
 charge_distance = 16.0
 charge_speed = 22.0
 charge_windup = 0.85
-summon_count = 10
+summon_count = 4
+tint = Color(0.74, 0.68, 0.8, 1)
+eye_color = Color(0.8, 0.5, 1, 1)
+aura_color = Color(0.72, 0.45, 1, 1)
 gold_reward = 300
 core_reward = 3
 is_final = true
+slam_animation = &"Cast"
+slam_hit_time = 0.3

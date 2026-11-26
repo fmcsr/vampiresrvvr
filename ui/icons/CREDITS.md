@@ -4,7 +4,7 @@ All icons come from [game-icons.net](https://game-icons.net) ([github.com/game-i
 
 | Author | Icons |
 |---|---|
-| [Lorc](https://lorcblog.blogspot.com) | andromeda-chain, aura, bolt-shield, boots, broadsword, campfire, clover, cog, crossed-swords, crowned-skull, crystal-cluster, crystal-growth, fire-wave, fist, frozen-orb, gem-pendant, heart-bottle, hourglass, laurels, lightning-storm, magic-swirl, magnet, padlock, portal, quake-stomp, shadow-follower, shouting, skull-crossed-bones, skull-shield, sword-array, sword-spin, sword-wound, visored-helm, winged-sword |
+| [Lorc](https://lorcblog.blogspot.com) | andromeda-chain, aura, bolt-shield, boots, broadsword, campfire, clover, cog, crossed-swords, crowned-skull, crystal-cluster, crystal-growth, fire-wave, fist, frozen-orb, gem-pendant, heart-bottle, hourglass, laurels, lightning-storm, magic-swirl, magnet, meteor-impact, padlock, portal, quake-stomp, shadow-follower, shouting, skull-crossed-bones, skull-shield, sword-array, sword-spin, sword-wound, visored-helm, winged-sword |
 | [Delapouite](https://delapouite.com) | backpack, exit-door, keyboard, leather-armor, shop, spell-book, two-coins, upgrade |
 | Zeromancer | heart-plus |
 | Skoll | open-treasure-chest |

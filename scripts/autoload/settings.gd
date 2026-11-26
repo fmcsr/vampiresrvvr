@@ -1,6 +1,7 @@
 extends Node
 ## Player preferences: volumes, damage numbers and screen shake. Saved to user://settings.cfg,
 ## except when the game runs with --no-save (tests), just like the profile.
+## Dev mode (temporary): also the dev_mode test tool.
 
 signal changed
 
@@ -12,6 +13,8 @@ const SECTIONS := {
 	"effects_volume": "audio",
 	"damage_numbers": "gameplay",
 	"screen_shake": "gameplay",
+	# Dev mode (temporary)
+	"dev_mode": "dev",
 }
 
 ## Volumes are linear, 0..1.
@@ -20,6 +23,10 @@ var music_volume := 0.7
 var effects_volume := 0.9
 var damage_numbers := true
 var screen_shake := true
+## Dev mode (temporary): a test tool. The camp and runs use a dev save (a copy of the real one
+## with unlimited gold, cores and skill points; see Profile), and runs start with every power at
+## max rank and Enhanced on the number keys instead of the loadout.
+var dev_mode := false
 
 var _persist := true
 

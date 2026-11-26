@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
-[ext_resource type="PackedScene" path="res://scenes/world/arena.tscn" id="2_arena"]
+[ext_resource type="PackedScene" path="res://scenes/world/ash_fortress.tscn" id="2_map"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="3_player"]
 [ext_resource type="Script" path="res://scripts/camera_rig.gd" id="4_camera_rig"]
 [ext_resource type="Script" path="res://scripts/enemies/enemy_spawner.gd" id="5_spawner"]
@@ -22,20 +22,34 @@
 [ext_resource type="Resource" path="res://resources/bosses/blood_butcher.tres" id="20_blood_butcher"]
 [ext_resource type="Resource" path="res://resources/bosses/bone_king.tres" id="21_bone_king"]
 [ext_resource type="Script" path="res://scripts/loot/chest_manager.gd" id="22_chests"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/elite.tscn" id="23_elite"]
+[ext_resource type="Script" path="res://scripts/enemies/elite_type.gd" id="24_elite_type"]
+[ext_resource type="Resource" path="res://resources/enemies/hooded_stalker.tres" id="25_stalker"]
 
 [sub_resource type="Environment" id="Environment_night"]
 background_mode = 1
-background_color = Color(0.02, 0.02, 0.03, 1)
+background_color = Color(0.015, 0.012, 0.012, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.32, 0.34, 0.45, 1)
-ambient_light_energy = 0.55
-tonemap_mode = 2
+ambient_light_color = Color(0.45, 0.47, 0.56, 1)
+ambient_light_energy = 0.7
+tonemap_mode = 4
+tonemap_exposure = 1.3
+ssao_enabled = true
+ssao_radius = 1.2
+ssao_intensity = 2.2
 glow_enabled = true
-glow_intensity = 0.9
-glow_bloom = 0.05
+glow_intensity = 0.8
+glow_bloom = 0.06
 fog_enabled = true
-fog_light_color = Color(0.04, 0.04, 0.07, 1)
+fog_light_color = Color(0.07, 0.055, 0.05, 1)
 fog_density = 0.006
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.012
+volumetric_fog_albedo = Color(0.62, 0.56, 0.52, 1)
+volumetric_fog_length = 64.0
+adjustment_enabled = true
+adjustment_contrast = 1.1
+adjustment_saturation = 0.88
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -45,12 +59,12 @@ environment = SubResource("Environment_night")
 
 [node name="Moon" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-50, -35, 0)
-light_color = Color(0.55, 0.62, 0.85, 1)
-light_energy = 0.7
+light_color = Color(0.6, 0.67, 0.86, 1)
+light_energy = 1.2
 shadow_enabled = true
 directional_shadow_max_distance = 60.0
 
-[node name="Arena" parent="." instance=ExtResource("2_arena")]
+[node name="Map" parent="." instance=ExtResource("2_map")]
 
 [node name="Player" parent="." instance=ExtResource("3_player")]
 
@@ -66,6 +80,8 @@ fov = 45.0
 script = ExtResource("5_spawner")
 enemy_scene = ExtResource("6_enemy")
 enemy_types = Array[ExtResource("7_enemy_type")]([ExtResource("8_skeleton"), ExtResource("9_rogue"), ExtResource("10_giant")])
+elite_scene = ExtResource("23_elite")
+elite_types = Array[ExtResource("24_elite_type")]([ExtResource("25_stalker")])
 
 [node name="RunDirector" type="Node3D" parent="."]
 script = ExtResource("16_director")

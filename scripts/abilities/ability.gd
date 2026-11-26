@@ -40,6 +40,11 @@ func cooldown_duration() -> float:
 	return base_cooldown * player.cooldown_multiplier
 
 
+## Its icon in the HUD and the camp.
+func icon() -> Texture2D:
+	return SkillLibrary.icon(skill_id)
+
+
 ## 1 = just used, 0 = ready.
 func cooldown_ratio() -> float:
 	return clampf(cooldown_left / cooldown_duration(), 0.0, 1.0)
@@ -50,9 +55,12 @@ func try_activate() -> bool:
 		return false
 	activate()
 	cooldown_left = cooldown_duration()
-	var cast := SkillLibrary.cast_animation(skill_id)
+	# The plain Dodge isn't a skill and has no cast.
+	var cast := SkillLibrary.cast_animation(skill_id) if skill_id != "" else []
 	if not cast.is_empty():
 		player.animator.play_upper(cast[0], cast[1])
+		# Casts go where the mouse points; the hero turns that way while casting.
+		player.face_toward(player.aim_direction(), cast[1])
 	return true
 
 

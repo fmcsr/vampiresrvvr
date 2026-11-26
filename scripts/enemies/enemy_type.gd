@@ -2,7 +2,7 @@ class_name EnemyType
 extends Resource
 ## Tunable values for an enemy type. New type = new .tres under resources/enemies.
 
-## Emission strength of the eyes (the KayKit Glow material), so they read in the dark.
+## Emission strength of the eyes (the model's glowing material), so they read in the dark.
 const EYE_GLOW := 3.0
 
 @export var display_name := "Enemy"
@@ -27,12 +27,13 @@ const EYE_GLOW := 3.0
 @export var prewarm_count := 40
 
 @export_group("Model")
-## KayKit character drawn for this type. Types without one keep the meshes in their scene (the
-## bosses' capsule, for now).
+## Model drawn for this type (the skeletons from art/blender/skeleton.py carry their weapons). Types
+## without one keep the meshes in their scene.
 @export var model: PackedScene
 ## Model scale at size 1.
 @export var model_scale := 0.8
-## KayKit weapons in the right and left hand (merged into the model's mesh).
+## Weapons to put in the right and left hand slots (merged into the model's mesh), for models that
+## don't carry their own (the KayKit ones).
 @export var right_hand: PackedScene
 @export var left_hand: PackedScene
 ## Casts a real shadow. The horde only gets a blob under its feet, which costs far less.
@@ -49,9 +50,11 @@ const EYE_GLOW := 3.0
 @export var death_animation := &"Death_C_Skeletons"
 ## Played when it climbs out of the ground (siege waves, summons).
 @export var rise_animation := &"Spawn_Ground_Skeletons"
+## Stance while it stands guard in a boss ring (looped).
+@export var guard_animation := &"Idle_Combat"
 
 @export_group("Feedback")
-## Particle burst when it dies (a ParticleBursts kind) and its color.
+## Particle burst when it dies (a kind of Fx.burst()) and its color.
 @export var death_burst := &"bones"
 @export var death_color := Color(0.88, 0.85, 0.75)
 ## Sound played when it dies (an id from Audio.SOUNDS).

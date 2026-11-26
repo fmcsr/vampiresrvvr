@@ -1,0 +1,7 @@
+The skeletons are built by art/blender/skeleton.py (the bones, weapons and armor are made by the
+script and painted by art/blender/painted.py). They use the rig and animation clips of the
+Universal Animation Library and Universal Animation Library 2 by Quaternius (https://quaternius.com),
+free [Standard] versions from quaternius.itch.io, released under:
+
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/

@@ -2,6 +2,8 @@ class_name RunDirector
 extends Node3D
 ## Drives the run's extraction flow: boss timings, exit gates, the final countdown,
 ## run loot (gold, items, cores) and how the run ends (escape, death, gate closed).
+## Each boss is fought inside a ring of the horde (BossArena), one fight at a time: a boss whose
+## time comes during another fight waits for it to end.
 
 ## Emitted when gold, items or cores change.
 signal loot_changed
@@ -44,7 +46,9 @@ var secured_cores := 0
 var core_secured := false
 ## The currently open gate (null if none).
 var portal: ExitPortal
+## Bosses in the scene (one at most: they're fought one at a time).
 var bosses: Array[Boss] = []
+var arena: BossArena
 ## Time left until the final gate closes; -1 when no countdown is running.
 var countdown_left := -1.0
 
@@ -58,20 +62,28 @@ var _last_portal_position := Vector3.ZERO
 var _last_tick := -1
 
 
+func _ready() -> void:
+	arena = BossArena.new()
+	arena.name = "BossArena"
+	add_child(arena)
+	arena.boss_arrived.connect(_on_boss_arrived)
+
+
 func _physics_process(delta: float) -> void:
 	if _ended or Game.player == null:
 		return
 	if _portal_request != PortalRequest.NONE:
 		_open_portal(_portal_request == PortalRequest.FINAL)
 		_portal_request = PortalRequest.NONE
-	var mini_boss_due := (_next_mini_boss < mini_bosses.size() and _next_mini_boss < mini_boss_times.size()
-			and Game.run_time >= mini_boss_times[_next_mini_boss])
-	if mini_boss_due:
-		_spawn_boss(mini_bosses[_next_mini_boss])
-		_next_mini_boss += 1
-	if final_boss and not _final_spawned and Game.run_time >= final_boss_time:
-		_final_spawned = true
-		_spawn_boss(final_boss)
+	if not arena.is_busy():
+		var mini_boss_due := (_next_mini_boss < mini_bosses.size() and _next_mini_boss < mini_boss_times.size()
+				and Game.run_time >= mini_boss_times[_next_mini_boss])
+		if mini_boss_due:
+			_start_boss_fight(mini_bosses[_next_mini_boss])
+			_next_mini_boss += 1
+		elif final_boss and not _final_spawned and Game.run_time >= final_boss_time:
+			_final_spawned = true
+			_start_boss_fight(final_boss)
 	if countdown_left > 0.0:
 		countdown_left = maxf(countdown_left - delta, 0.0)
 		var seconds := ceili(countdown_left)
@@ -121,17 +133,15 @@ func end_run(success: bool, reason: String) -> void:
 	})
 
 
-func _spawn_boss(boss_type: BossType) -> void:
-	var boss := boss_scene.instantiate() as Boss
-	add_child(boss)
-	boss.spawn(boss_type, Game.spawner.random_spawn_point(Game.player.global_position), 1.0)
+## The horde gathers into a ring around the player; the boss rises inside it.
+func _start_boss_fight(boss_type: BossType) -> void:
+	arena.begin(boss_scene.instantiate() as Boss, boss_type)
+	Audio.play_music("boss")
+
+
+func _on_boss_arrived(boss: Boss) -> void:
 	boss.died.connect(_on_boss_died)
 	bosses.append(boss)
-	Fx.burst(&"dust", boss.global_position, Color(0.45, 0.4, 0.35, 0.7))
-	Game.announce("%s has awakened!" % boss_type.display_name)
-	Game.shake(0.4)
-	Audio.play("boss_roar")
-	Audio.play_music("boss")
 
 
 func _on_boss_died(enemy: Enemy) -> void:
@@ -181,6 +191,8 @@ func _open_portal(is_final: bool) -> void:
 
 
 func _pick_portal_point(is_final: bool) -> Vector3:
+	if Game.map and not Game.map.exits.is_empty():
+		return _pick_exit_site(is_final)
 	var center := Game.player.global_position
 	var min_distance := final_portal_min_distance if is_final else early_portal_min_distance
 	var limit := Game.spawner.arena_half_size - ExitPortal.RADIUS - 2.0
@@ -199,6 +211,28 @@ func _pick_portal_point(is_final: bool) -> Vector3:
 			best_score = score
 			best = point
 	return best
+
+
+## One of the map's exit sites (the breaches in its outer wall): a random one far enough from the
+## player and from the last gate, else the one that comes closest to that.
+func _pick_exit_site(is_final: bool) -> Vector3:
+	var center := Game.player.global_position
+	var min_distance := final_portal_min_distance if is_final else early_portal_min_distance
+	var good: Array[Vector3] = []
+	var best := Game.map.exits[0]
+	var best_score := -1.0
+	for site in Game.map.exits:
+		var from_player := site.distance_to(center)
+		var from_last := site.distance_to(_last_portal_position) if _has_last_portal else PORTAL_SPACING
+		if from_player >= min_distance and from_last >= PORTAL_SPACING:
+			good.append(site)
+		var score := minf(from_player / min_distance, from_last / PORTAL_SPACING)
+		if score > best_score:
+			best_score = score
+			best = site
+	if good.is_empty():
+		return best
+	return good[randi() % good.size()]
 
 
 func _area_is_free(point: Vector3) -> bool:

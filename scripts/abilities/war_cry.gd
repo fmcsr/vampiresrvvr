@@ -17,7 +17,7 @@ var _buff_left := 0.0
 
 
 func _init() -> void:
-	base_cooldown = 18.0
+	base_cooldown = 14.0
 
 
 func _configure() -> void:
@@ -36,10 +36,10 @@ func activate() -> void:
 	var strength := push_strength * (2.0 if choice == "a" else 1.0)
 	for enemy in _blast(player.global_position, radius, 0.0, strength):
 		if choice == "a" and enemy.is_alive:
-			enemy.freeze(fear_duration)
-	Fx.ring(player.global_position, radius, color)
-	Fx.burst(&"ring", player.global_position + Vector3.UP * 0.4, color)
-	Fx.burst(&"dust", player.global_position, Color(0.45, 0.4, 0.35, 0.5), 0.7)
+			enemy.freeze(fear_duration, Enemy.Hold.FEAR)
+			WarCryFx.terror(enemy.global_position)
+	WarCryFx.shout(player.global_position, radius)
+	WarCryFx.fury(player, duration)
 	Audio.play("war_cry")
 	Game.shake(0.3)
 

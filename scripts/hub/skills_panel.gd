@@ -1,6 +1,6 @@
 class_name SkillsPanel
 extends HubPanel
-## Skills tab (Diablo-style): 10 abilities arranged in tiers, with rank / Enhanced / option
+## Skills tab (Diablo-style): 11 powers arranged in tiers, with rank / Enhanced / option
 ## upgrades, refunds paid in gold and a 4-slot loadout. Click an ability to manage it in the right
 ## panel, where badges say what you own and buttons say what you can do.
 
@@ -74,6 +74,9 @@ func _ready() -> void:
 func refresh() -> void:
 	_level_label.text = "Level %d  ·  %d / %d XP  ·  a point every level" % [Profile.char_level, Profile.char_xp, Profile.xp_to_next_level()]
 	(_points_badge.get_child(0) as Label).text = "%d free / %d" % [Profile.skill_points_free(), Profile.skill_points_total()]
+	# Dev mode (temporary): the dev save's points never run out.
+	if Profile.in_dev_save:
+		(_points_badge.get_child(0) as Label).text = "∞ free"
 	_respec_button.text = "Reset all  %d" % Profile.respec_cost()
 	_respec_button.disabled = Profile.skill_points_spent() == 0
 	_build_loadout_row()
@@ -177,7 +180,11 @@ func _skill_card(skill_id: String, tier_open: bool) -> Button:
 	var title_text := SkillLibrary.title(skill_id)
 	column.add_child(UiKit.title(title_text, 14, accent if learned else UiTheme.TEXT_DIM, false, 700))
 	column.add_child(UiKit.pips(state["rank"], SkillLibrary.MAX_RANK, accent, Vector2(16, 4)))
-	column.add_child(UiKit.label(_status_text(skill_id, state), 12, UiTheme.TEXT_MUTED))
+	# A long status ends in "…" instead of widening the card; the tooltip has all of it.
+	var status := UiKit.label(_status_text(skill_id, state), 12, UiTheme.TEXT_MUTED)
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	column.add_child(status)
+	card.tooltip_text = "%s: %s" % [title_text, status.text]
 	return card
 
 
@@ -192,6 +199,8 @@ func _status_text(skill_id: String, state: Dictionary) -> String:
 	var slot := Profile.loadout.find(skill_id)
 	if slot != -1:
 		parts.append("Key %s" % UiKit.key_name(Player.ABILITY_ACTIONS[slot]))
+	if SkillLibrary.is_dash(skill_id):
+		parts.append("Your dash (Space)")
 	return " · ".join(parts) if not parts.is_empty() else "Learned"
 
 
@@ -270,6 +279,9 @@ func _build_info() -> Control:
 		title_row.add_theme_constant_override("separation", 8)
 		texts.add_child(title_row)
 		var title := UiKit.title("", 15, UiTheme.TEXT, false, 700)
+		# Long option names wrap instead of widening the panel.
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title_row.add_child(title)
 		_choice_titles[choice] = title
 		var badge := UiKit.badge("Chosen", UiTheme.GOOD)
@@ -358,9 +370,13 @@ func _update_info() -> void:
 			button.text = "Switch  %d gold" % cost
 
 	var slot := Profile.loadout.find(_selected)
+	# The dash skill needs no slot: it takes over Space once learned.
+	var slotted := not SkillLibrary.is_dash(_selected)
 	for i in _slot_buttons.size():
 		_slot_buttons[i].set_pressed_no_signal(i == slot)
-		_slot_buttons[i].disabled = not learned
+		_slot_buttons[i].disabled = not learned or not slotted
+		_slot_buttons[i].tooltip_text = ("Put this power on this key (press again to take it off)" if slotted
+				else "No slot needed: once learned, it is your dash (Space)")
 	_message_label.text = _message
 
 

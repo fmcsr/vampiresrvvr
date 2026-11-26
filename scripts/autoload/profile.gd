@@ -4,6 +4,9 @@ extends Node
 ## Saved to user://profile.json.
 ## A run marks run_in_progress when it starts; if the game closes mid-run, the next launch
 ## counts that run as a failure and the equipped gear is lost (the Tarkov rule).
+## Dev mode (temporary): while Settings.dev_mode is on, the camp and runs use a dev save instead,
+## a copy of the real one with unlimited gold, cores and skill points (user://profile_dev.json).
+## Turning it off brings the real save back untouched.
 
 signal changed
 
@@ -15,10 +18,19 @@ const SHOP_STOCK_SIZE := 3
 const MAX_CHAR_LEVEL := 40
 ## Skill points at level 1; every level after that adds one.
 const STARTING_SKILL_POINTS := 4
-const STARTER_LOADOUT: Array[String] = ["fire_wave", "shadow_dash", "frost_nova", "whirlwind"]
+## A new hero knows these powers (rank 1) and has them on keys 1–3; the fourth starting point is
+## free to spend (Shadow Dash, which becomes the dash on Space, is one choice).
+const STARTER_SKILLS: Array[String] = ["fire_wave", "frost_nova", "whirlwind"]
+const STARTER_LOADOUT: Array[String] = ["fire_wave", "frost_nova", "whirlwind", ""]
 ## Gold cost of refunding a skill point: a base plus an increase per level.
 const REFUND_BASE_COST := 10
 const REFUND_COST_PER_LEVEL := 3
+## Dev mode (temporary): where the dev save lives, and the gold, cores and free skill points it
+## always has (it's topped up after every change).
+const DEV_SAVE_PATH := "user://profile_dev.json"
+const DEV_GOLD := 999999
+const DEV_CORES := 9999
+const DEV_FREE_SKILL_POINTS := 99
 
 ## When false nothing is read from or written to disk (tests run with --no-save).
 var persist := true
@@ -40,21 +52,33 @@ var skills: Dictionary[String, Dictionary] = {}
 var loadout: Array[String] = ["", "", "", ""]
 ## Summary of an abandoned run found while loading; the camp screen shows it once.
 var abandoned_summary: Dictionary = {}
+## Dev mode (temporary): true while the dev save is in use; the real save waits in _real_save.
+var in_dev_save := false
+var _real_save: Dictionary = {}
 
 
 func _ready() -> void:
 	if "--no-save" in OS.get_cmdline_user_args():
 		persist = false
 		reset()
-		return
-	load_profile()
+	else:
+		load_profile()
+	# Dev mode (temporary)
+	Settings.changed.connect(_sync_dev_save)
+	_sync_dev_save(true)
 
 
 func load_profile() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	_load_file(SAVE_PATH)
+
+
+## Reads a save file; a missing or unreadable one starts a new profile. A run still marked as in
+## progress counts as abandoned.
+func _load_file(path: String) -> void:
+	if not FileAccess.file_exists(path):
 		reset()
 		return
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (data is Dictionary):
 		push_warning("Could not read the profile; starting a new one.")
 		reset()
@@ -193,6 +217,9 @@ func add_char_xp(amount: int) -> int:
 # Functions that change the tree return "" on success, otherwise the reason it failed.
 
 func skill_points_total() -> int:
+	# Dev mode (temporary): the dev save always has points to spend.
+	if in_dev_save:
+		return skill_points_spent() + DEV_FREE_SKILL_POINTS
 	return STARTING_SKILL_POINTS + char_level - 1
 
 
@@ -336,6 +363,8 @@ func set_loadout(slot: int, skill_id: String) -> String:
 	if skill_id != "":
 		if skill_rank(skill_id) <= 0:
 			return "Learn this skill first."
+		if SkillLibrary.is_dash(skill_id):
+			return "%s needs no slot: once learned, it is your dash (Space)." % SkillLibrary.title(skill_id)
 		var previous := next.find(skill_id)
 		if previous != -1:
 			next[previous] = next[slot]
@@ -381,6 +410,8 @@ func apply_run_result(result: Dictionary) -> Dictionary:
 	run_in_progress = false
 	shop_stock = ItemGenerator.roll_shop_stock(SHOP_STOCK_SIZE)
 	_commit()
+	# Dev mode (temporary): a switch asked for during the run happens now that it's over.
+	_sync_dev_save.call_deferred()
 	var summary := result.duplicate()
 	summary["lost_equipment"] = lost_equipment
 	summary["levels_gained"] = levels_gained
@@ -461,14 +492,15 @@ func from_dict(data: Dictionary) -> void:
 	var saved_loadout: Array = data.get("loadout", [])
 	for i in mini(saved_loadout.size(), loadout.size()):
 		var skill_id := str(saved_loadout[i])
-		if skill_rank(skill_id) > 0:
+		# Shadow Dash used to take a slot; now it is the dash on Space.
+		if skill_rank(skill_id) > 0 and not SkillLibrary.is_dash(skill_id):
 			loadout[i] = skill_id
 
 
 func save() -> void:
 	if not persist:
 		return
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var file := FileAccess.open(DEV_SAVE_PATH if in_dev_save else SAVE_PATH, FileAccess.WRITE)
 	if file == null:
 		push_error("Could not save the profile: %s" % error_string(FileAccess.get_open_error()))
 		return
@@ -477,7 +509,7 @@ func save() -> void:
 
 func _reset_skills() -> void:
 	skills.clear()
-	for skill_id in STARTER_LOADOUT:
+	for skill_id in STARTER_SKILLS:
 		skills[skill_id] = {"rank": 1, "enhanced": false, "choice": ""}
 	loadout.assign(STARTER_LOADOUT)
 
@@ -511,8 +543,34 @@ func _all_items() -> Array[Item]:
 
 
 func _commit() -> void:
+	# Dev mode (temporary): the dev save never runs out of gold or cores.
+	if in_dev_save:
+		gold = DEV_GOLD
+		cores = DEV_CORES
 	changed.emit()
 	save()
+
+
+## Dev mode (temporary): switches between the real save and the dev save to match the setting.
+## Turned on, the dev save starts as a fresh copy of the real one; at launch (resume) the dev
+## save from last time is picked up again. During a run the switch waits until the run is over,
+## so its result lands in the save it started from.
+func _sync_dev_save(resume := false) -> void:
+	if Settings.dev_mode == in_dev_save or run_in_progress:
+		return
+	if Settings.dev_mode:
+		# A deep copy: to_dict() hands out the profile's own arrays, which the dev save then changes.
+		_real_save = to_dict().duplicate(true)
+		in_dev_save = true
+		if resume and persist and FileAccess.file_exists(DEV_SAVE_PATH):
+			_load_file(DEV_SAVE_PATH)
+		else:
+			from_dict(_real_save)
+	else:
+		in_dev_save = false
+		from_dict(_real_save)
+		_real_save = {}
+	_commit()
 
 
 static func _state_points(state: Dictionary) -> int:

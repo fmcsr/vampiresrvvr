@@ -17,7 +17,7 @@ const SKILLS := {
 	"fire_wave": {
 		"title": "Fire Wave", "icon": "fire-wave", "tier": 0, "color": Color(1.0, 0.45, 0.15),
 		"script": "res://scripts/abilities/fire_wave.gd",
-		"cast": ["Spellcast_Shoot", 0.5],
+		"cast": ["Cast_Shoot", 0.5],
 		"text": "Sprays a cone of flame in the aim direction, knocking enemies back.",
 		"enhanced": "Range increases by 25%.",
 		"a": ["Embers", "Enemies hit burn for 3 s."],
@@ -43,7 +43,7 @@ const SKILLS := {
 	"frost_nova": {
 		"title": "Frost Nova", "icon": "frozen-orb", "tier": 1, "color": Color(0.45, 0.85, 1.0),
 		"script": "res://scripts/abilities/frost_nova.gd",
-		"cast": ["Spellcast_Raise", 0.6],
+		"cast": ["Cast_Raise", 0.6],
 		"text": "Freezes enemies around you and deals light damage.",
 		"enhanced": "Freeze lasts 1 s longer.",
 		"a": ["Shatter", "Frozen enemies take 25% more damage."],
@@ -52,7 +52,8 @@ const SKILLS := {
 	"shadow_dash": {
 		"title": "Shadow Dash", "icon": "shadow-follower", "tier": 1, "color": Color(0.6, 0.4, 1.0),
 		"script": "res://scripts/abilities/shadow_dash.gd",
-		"text": "Dashes in your move direction; you take no damage while dashing and hit enemies in your path.",
+		"text": "Once learned, it is your dash (Space) instead of the dodge, and needs no slot: a longer dash in your move direction; you take no damage while dashing and hit enemies in your path.",
+		"dash": true,
 		"enhanced": "Cooldown is 1 s shorter.",
 		"a": ["Shadow Trail", "Damage increases by 30% for 2 s after the dash."],
 		"b": ["Shadow Burst", "Explodes where the dash ends, damaging nearby enemies."],
@@ -77,7 +78,7 @@ const SKILLS := {
 	"war_cry": {
 		"title": "War Cry", "icon": "shouting", "tier": 2, "color": Color(1.0, 0.3, 0.3),
 		"script": "res://scripts/abilities/war_cry.gd",
-		"cast": ["Cheer", 0.8],
+		"cast": ["Roar", 0.8],
 		"text": "Your damage and attack speed increase by 25% for 6 s; nearby enemies are knocked back.",
 		"enhanced": "The effect lasts 2 s longer.",
 		"a": ["Terror", "Enemies are knocked back twice as far and freeze for 1 s."],
@@ -86,7 +87,7 @@ const SKILLS := {
 	"heavens_wrath": {
 		"title": "Heaven's Wrath", "icon": "lightning-storm", "tier": 3, "color": Color(1.0, 0.85, 0.35), "ultimate": true,
 		"script": "res://scripts/abilities/heavens_wrath.gd",
-		"cast": ["Spellcast_Raise", 0.7],
+		"cast": ["Cast_Raise", 0.7],
 		"text": "After a short warning, calls down a huge blast of light on the aim point.",
 		"enhanced": "Blast area increases by 20%.",
 		"a": ["Triple Strike", "Three blasts land one after another; higher total damage."],
@@ -95,13 +96,30 @@ const SKILLS := {
 	"sword_rain": {
 		"title": "Sword Rain", "icon": "sword-array", "tier": 3, "color": Color(0.7, 0.85, 1.0), "ultimate": true,
 		"script": "res://scripts/abilities/sword_rain.gd",
-		"cast": ["Spellcast_Long", 0.9],
+		"cast": ["Cast_Raise", 0.9],
 		"text": "For 4 s, swords rain down from the sky on enemies around you.",
 		"enhanced": "The rain lasts 2 s longer.",
 		"a": ["Blade Storm", "Swords fall twice as often."],
 		"b": ["Razor Rain", "Each sword hits a small area where it lands."],
 	},
+	"skyfall": {
+		"title": "Skyfall", "icon": "meteor-impact", "tier": 3, "color": Color(1.0, 0.4, 0.78), "ultimate": true,
+		"script": "res://scripts/abilities/skyfall.gd",
+		"text": "Leaps high into the air and crashes down on the aim point like a meteor: heavy damage, knockback and a short stun. You take no damage in the air.",
+		"enhanced": "Impact area increases by 25%.",
+		"a": ["Molten Crater", "The crater burns for 4 s, damaging enemies standing in it."],
+		"b": ["Second Impact", "A second, smaller shockwave hits the same spot 0.6 s later."],
+	},
 }
+
+
+## The skill that, once learned, becomes the dash on Space instead of the plain Dodge.
+const DASH_SKILL := "shadow_dash"
+
+
+## True for the dash skill: it needs no loadout slot.
+static func is_dash(skill_id: String) -> bool:
+	return SKILLS.get(skill_id, {}).get("dash", false)
 
 
 static func info(skill_id: String) -> Dictionary:
@@ -109,7 +127,7 @@ static func info(skill_id: String) -> Dictionary:
 
 
 ## Upper-body animation played when the power fires: [animation, seconds], or [] when the
-## power animates itself (Whirlwind, Shadow Dash, Earthquake Leap).
+## power animates itself (Whirlwind, Shadow Dash, Earthquake Leap, Skyfall).
 static func cast_animation(skill_id: String) -> Array:
 	return info(skill_id).get("cast", [])
 

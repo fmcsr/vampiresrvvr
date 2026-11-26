@@ -2,11 +2,12 @@ class_name ModelTools
 extends RefCounted
 ## Helpers for the KayKit models.
 
-## Weapon and prop meshes that come attached to the KayKit adventurers; a character shows only
-## the ones it uses (see keep_props).
+## Weapon, prop and hat meshes that come attached to the KayKit adventurers; a character shows
+## only the ones it uses (see keep_props).
 const PROPS: Array[String] = ["1H_Sword", "1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Rectangle_Shield",
 		"Round_Shield", "Spike_Shield", "Knife", "Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Throwable", "1H_Axe",
-		"1H_Axe_Offhand", "2H_Axe", "Barbarian_Round_Shield", "Mug", "Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff"]
+		"1H_Axe_Offhand", "2H_Axe", "Barbarian_Round_Shield", "Mug", "Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff",
+		"Barbarian_Hat", "Mage_Hat"]
 ## How a weapon sits in a hand slot, the way the adventurers' own props are attached: turned
 ## around in the right hand, as is in the left. Shields stand a little off the hand.
 const GRIPS := {
@@ -146,7 +147,13 @@ static func _append(target: Array, source: Array) -> void:
 	normals.append_array(source[Mesh.ARRAY_NORMAL])
 	target[Mesh.ARRAY_NORMAL] = normals
 	var uvs: PackedVector2Array = target[Mesh.ARRAY_TEX_UV]
-	uvs.append_array(source[Mesh.ARRAY_TEX_UV])
+	if source[Mesh.ARRAY_TEX_UV] == null:
+		# A part without UVs (glowing eyes have no texture): zeros keep the arrays in step.
+		var blank := PackedVector2Array()
+		blank.resize(added.size())
+		uvs.append_array(blank)
+	else:
+		uvs.append_array(source[Mesh.ARRAY_TEX_UV])
 	target[Mesh.ARRAY_TEX_UV] = uvs
 	var bones: PackedInt32Array = target[Mesh.ARRAY_BONES]
 	bones.append_array(source[Mesh.ARRAY_BONES])

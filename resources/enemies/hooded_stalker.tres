@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="EliteType" format=3]
+
+[ext_resource type="Script" path="res://scripts/enemies/elite_type.gd" id="1_type"]
+[ext_resource type="PackedScene" path="res://models/elites/hooded_stalker.gltf" id="2_model"]
+
+[resource]
+script = ExtResource("1_type")
+display_name = "Hooded Stalker"
+color = Color(0.2, 0.18, 0.22, 1)
+size = 1.25
+max_health = 800.0
+move_speed = 5.6
+contact_damage = 12.0
+attack_interval = 0.9
+attack_windup = 0.32
+knockback_resistance = 0.8
+xp_value = 20
+prewarm_count = 0
+model = ExtResource("2_model")
+model_scale = 1.0
+casts_shadow = true
+walk_animation = &"Walk"
+walk_cycle_speed = 5.36
+attack_animation = &"Cut"
+attack_hit_time = 0.25
+death_animation = &"Death"
+rise_animation = &"Rise"
+guard_animation = &"Guard"
+death_burst = &"wisps"
+death_color = Color(0.9, 0.14, 0.3, 1)
+death_sound = "kill_flesh"

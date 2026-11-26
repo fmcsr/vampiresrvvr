@@ -1,6 +1,7 @@
 extends Node3D
 ## Art pass benchmark: many animated KayKit skeletons walking on screen under the game's camera
-## and lighting. Prints frame, process (animation) and render times, then quits.
+## and lighting. Prints frame times (average, percentiles, worst), the worst process time each
+## second (animation and scripts) and render times, then quits.
 ## Run it windowed, since rendering is part of what it measures (G = Godot.app/Contents/MacOS/Godot):
 ##   G --path . res://tests/perf_test.tscn -- --count=300 [--merge] [--no-shadows] [--throttle=2]
 ## --merge      draws each skeleton as one mesh instead of nine parts
@@ -104,10 +105,12 @@ func _process(delta: float) -> void:
 		return
 	if _elapsed >= WARMUP_SECONDS + MEASURE_SECONDS:
 		var setup := "enemies" if _enemies else "merge=%s shadows=%s throttle=%d" % [_merge, _shadows, _throttle]
-		print("count=%d %s | frame %.2f ms (p95 %.2f, %d fps) | process %.2f ms | render cpu %.2f gpu %.2f ms | draw calls %d" % [
-				_count, setup, _average(_frame_ms), _percentile(_frame_ms, 0.95),
-				roundi(1000.0 / _average(_frame_ms)), _average(_process_ms), _average(_render_cpu_ms),
-				_average(_render_gpu_ms), _draw_calls])
+		# Godot reports process time as the slowest frame's over the last second, so that column is the
+		# typical worst frame, not an average.
+		print("count=%d %s | frame %.2f ms (p95 %.2f, p99 %.2f, max %.2f, %d fps) | worst process each second %.2f ms | render cpu %.2f gpu %.2f ms | draw calls %d" % [
+				_count, setup, _average(_frame_ms), _percentile(_frame_ms, 0.95), _percentile(_frame_ms, 0.99),
+				_percentile(_frame_ms, 1.0), roundi(1000.0 / _average(_frame_ms)), _average(_process_ms),
+				_average(_render_cpu_ms), _average(_render_gpu_ms), _draw_calls])
 		if _screenshot != "":
 			get_viewport().get_texture().get_image().save_png(_screenshot)
 			print("saved %s" % _screenshot)
@@ -180,7 +183,7 @@ func _build_stage() -> void:
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 60.0
 	add_child(moon)
-	add_child((load("res://scenes/world/arena.tscn") as PackedScene).instantiate())
+	add_child((load("res://scenes/world/ash_fortress.tscn") as PackedScene).instantiate())
 	# The player's torch.
 	var torch := OmniLight3D.new()
 	torch.position = Vector3(0.0, 3.0, 2.0 if _lineup else 0.0)
@@ -191,7 +194,7 @@ func _build_stage() -> void:
 	var camera := Camera3D.new()
 	camera.fov = 45.0
 	var pitch := deg_to_rad(55.0)
-	camera.position = Vector3(0.0, sin(pitch), cos(pitch)) * 24.0
+	camera.position = Vector3(0.0, sin(pitch), cos(pitch)) * 20.0
 	camera.rotation = Vector3(-pitch, 0.0, 0.0)
 	add_child(camera)
 

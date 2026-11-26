@@ -88,7 +88,8 @@ func _open(chest: Node3D) -> void:
 	Game.director.add_gold(amount, chest.global_position)
 	if randf() < item_chance * (1.0 + Game.player.meta_value("item_find_pct")):
 		Game.director.add_item(ItemGenerator.roll_drop(ItemGenerator.Source.CHEST), chest.global_position)
-	Fx.ring(chest.global_position, 1.6, RunDirector.GOLD_COLOR)
+	PowerFx.node().shockwave(chest.global_position, 2.2, 0.3, RunDirector.GOLD_COLOR, 0.015, 0.6)
+	PowerFx.node().emit(&"flash", chest.global_position + Vector3.UP * 0.6, Vector2.ONE * 2.0, Vector3.ZERO, 0.2, 0.0, RunDirector.GOLD_COLOR)
 	Fx.burst(&"glints", chest.global_position + Vector3.UP * 0.6, RunDirector.GOLD_COLOR)
 	Audio.play("chest")
 	chest.queue_free()

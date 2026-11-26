@@ -1,6 +1,6 @@
 class_name PreparePanel
 extends HubPanel
-## Camp home: everything you take into the next run on one screen. The Knight stands in the
+## Camp home: everything you take into the next run on one screen. The hero stands in the
 ## middle (drag to turn it), the three gear slots are on the left, the total bonuses on the
 ## right and the four powers on keys 1–4 below. Slots and powers open their tabs when clicked.
 
@@ -8,13 +8,21 @@ const GEAR_SLOT_SIZE := 64.0
 const POWER_SLOT_SIZE := 76.0
 
 
-## The Knight on a stone disc in its own little 3D world, lit by the campfire from the front.
-class KnightPreview extends SubViewportContainer:
-	const MODEL := preload("res://models/kaykit/adventurers/Knight.glb")
-	const PROPS: Array[String] = ["1H_Sword", "Badge_Shield"]
+## The hero in its own little 3D world: standing on a platform of volcanic paving among scanned rocks,
+## lit by a burning fire pit in front of it and a cold moon behind, like the fortress at night.
+class HeroPreview extends SubViewportContainer:
 	const TURN_PER_PIXEL := 0.01
+	const FLOOR := preload("res://materials/fortress/flagstone.tres")
+	const FIRE_PIT := preload("res://models/polyhaven/stone_fire_pit/stone_fire_pit_1k.gltf")
+	const ROCK := preload("res://models/polyhaven/rock_07/rock_07_scatter.gltf")
+	## Everything stands on the platform (1.55 m across): the fire pit at the front left, rocks at the edge.
+	const FIRE_AT := Vector3(-0.95, 0.0, 0.72)
+	const ROCKS := [[Vector3(1.2, 0.0, -0.55), 0.45], [Vector3(-1.2, 0.0, -0.75), 0.55], [Vector3(1.05, 0.0, 0.9), 0.3],
+			[Vector3(-0.2, 0.0, -1.35), 0.35]]
 
 	var _pivot: Node3D
+	var _fire: OmniLight3D
+	var _time := 0.0
 
 	func _ready() -> void:
 		stretch = true
@@ -30,43 +38,63 @@ class KnightPreview extends SubViewportContainer:
 		var environment := Environment.new()
 		environment.background_mode = Environment.BG_CLEAR_COLOR
 		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		environment.ambient_light_color = Color(0.35, 0.33, 0.42)
-		environment.ambient_light_energy = 0.6
-		environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		environment.ambient_light_color = Color(0.42, 0.44, 0.52)
+		environment.ambient_light_energy = 0.45
+		environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+		environment.tonemap_exposure = 1.25
+		environment.glow_enabled = true
+		environment.glow_intensity = 0.7
 		var world := WorldEnvironment.new()
 		world.environment = environment
 		viewport.add_child(world)
 
-		var fire := OmniLight3D.new()
-		fire.position = Vector3(-1.2, 1.2, 2.6)
-		fire.light_color = Color(1.0, 0.62, 0.32)
-		fire.light_energy = 2.4
-		fire.omni_range = 9.0
-		viewport.add_child(fire)
+		_fire = OmniLight3D.new()
+		_fire.position = FIRE_AT + Vector3.UP * 0.9
+		_fire.light_color = Color(1.0, 0.58, 0.28)
+		_fire.light_energy = 3.0
+		_fire.omni_range = 7.0
+		viewport.add_child(_fire)
 		var moon := DirectionalLight3D.new()
 		moon.rotation_degrees = Vector3(-35.0, 150.0, 0.0)
-		moon.light_color = Color(0.5, 0.6, 0.95)
-		moon.light_energy = 0.9
+		moon.light_color = Color(0.55, 0.63, 0.9)
+		moon.light_energy = 1.0
+		moon.shadow_enabled = true
 		viewport.add_child(moon)
 
-		var disc := MeshInstance3D.new()
-		var stone := CylinderMesh.new()
-		stone.top_radius = 1.25
-		stone.bottom_radius = 1.35
-		stone.height = 0.16
-		stone.radial_segments = 10
-		var stone_material := StandardMaterial3D.new()
-		stone_material.albedo_color = Color(0.2, 0.18, 0.17)
-		stone_material.roughness = 0.95
-		stone.material = stone_material
-		disc.mesh = stone
-		disc.position.y = -0.08
-		viewport.add_child(disc)
+		var platform := CylinderMesh.new()
+		platform.top_radius = 1.55
+		platform.bottom_radius = 1.7
+		platform.height = 0.24
+		platform.radial_segments = 24
+		platform.material = FLOOR
+		var stage := MeshInstance3D.new()
+		stage.mesh = platform
+		stage.position.y = -0.12
+		viewport.add_child(stage)
+		var rock_scene := ROCK.instantiate()
+		var rock_mesh := (rock_scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		rock_scene.free()
+		var rock_material := rock_mesh.surface_get_material(0).duplicate() as BaseMaterial3D
+		rock_material.albedo_color = Color(0.6, 0.57, 0.54)
+		for entry: Array in ROCKS:
+			var rock := MeshInstance3D.new()
+			rock.mesh = rock_mesh
+			rock.material_override = rock_material
+			rock.position = entry[0] - Vector3.UP * 0.05
+			rock.rotation.y = entry[0].x * 2.3
+			rock.scale = Vector3.ONE * float(entry[1])
+			viewport.add_child(rock)
+		var pit := FIRE_PIT.instantiate() as Node3D
+		pit.position = FIRE_AT
+		pit.scale = Vector3.ONE * 0.5
+		viewport.add_child(pit)
+		viewport.add_child(_flames())
+		viewport.add_child(_embers())
 
 		_pivot = Node3D.new()
 		viewport.add_child(_pivot)
-		var model := MODEL.instantiate() as Node3D
-		ModelTools.keep_props(model, PROPS)
+		var model := Player.MODEL_SCENE.instantiate() as Node3D
+		model.scale = Vector3.ONE * Player.MODEL_SCALE
 		_pivot.add_child(model)
 		_pivot.rotation.y = deg_to_rad(-18.0)
 		var player := model.get_node("AnimationPlayer") as AnimationPlayer
@@ -77,6 +105,62 @@ class KnightPreview extends SubViewportContainer:
 		camera.fov = 30.0
 		viewport.add_child(camera)
 		camera.look_at_from_position(Vector3(0.0, 1.9, 6.4), Vector3(0.0, 1.05, 0.0))
+
+	func _process(delta: float) -> void:
+		_time += delta
+		_fire.light_energy = 3.0 * (0.85 + 0.1 * sin(_time * 9.0) + 0.06 * sin(_time * 23.0 + 1.3))
+
+	## The fire in the pit: the effects' fire, fed by a plain particle emitter.
+	func _flames() -> GPUParticles3D:
+		var process := ParticleProcessMaterial.new()
+		process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		process.emission_sphere_radius = 0.18
+		process.direction = Vector3.UP
+		process.spread = 12.0
+		process.initial_velocity_min = 0.4
+		process.initial_velocity_max = 0.8
+		process.gravity = Vector3(0.0, 1.2, 0.0)
+		process.scale_min = 0.55
+		process.scale_max = 0.85
+		var look := ShaderMaterial.new()
+		look.shader = PowerFx.FIRE
+		look.set_shader_parameter("noise", PowerFx.noise_texture())
+		look.set_shader_parameter("intensity", 1.5)
+		return _emitter(process, look, 28, 0.75)
+
+	## Embers drifting up from the fire.
+	func _embers() -> GPUParticles3D:
+		var process := ParticleProcessMaterial.new()
+		process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		process.emission_sphere_radius = 0.25
+		process.direction = Vector3.UP
+		process.spread = 25.0
+		process.initial_velocity_min = 0.6
+		process.initial_velocity_max = 1.4
+		process.gravity = Vector3(0.0, 0.4, 0.0)
+		process.turbulence_enabled = true
+		process.turbulence_noise_strength = 0.6
+		process.scale_min = 0.05
+		process.scale_max = 0.09
+		process.color = Color(1.0, 0.55, 0.2)
+		var look := ShaderMaterial.new()
+		look.shader = PowerFx.GLOW
+		look.set_shader_parameter("intensity", 3.0)
+		look.set_shader_parameter("flicker", 0.6)
+		look.set_shader_parameter("flash", 0.0)
+		return _emitter(process, look, 14, 1.6)
+
+	func _emitter(process: ParticleProcessMaterial, look: ShaderMaterial, amount: int, lifetime: float) -> GPUParticles3D:
+		var particles := GPUParticles3D.new()
+		particles.amount = amount
+		particles.lifetime = lifetime
+		particles.process_material = process
+		var quad := QuadMesh.new()
+		quad.material = look
+		particles.draw_pass_1 = quad
+		particles.position = FIRE_AT + Vector3.UP * 0.1
+		particles.visibility_aabb = AABB(Vector3(-2.0, -1.0, -2.0), Vector3(4.0, 5.0, 4.0))
+		return particles
 
 	func _gui_input(event: InputEvent) -> void:
 		var motion := event as InputEventMouseMotion
@@ -108,7 +192,7 @@ func _ready() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", 10)
 	row.add_child(middle)
-	var preview := KnightPreview.new()
+	var preview := HeroPreview.new()
 	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview.custom_minimum_size = Vector2(300, 300)
 	middle.add_child(preview)
@@ -135,6 +219,7 @@ func refresh() -> void:
 	UiKit.clear(_power_row)
 	for i in Profile.loadout.size():
 		_power_row.add_child(_power_slot(i, Profile.loadout[i]))
+	_power_row.add_child(_dash_slot())
 	UiKit.clear(_bonus_box)
 	var totals := Profile.bonuses()
 	if totals.is_empty():
@@ -178,11 +263,31 @@ func _gear_slot(slot: String) -> Button:
 	return button
 
 
-## A loadout slot: key, icon, name and rank; opens the power in the Skills tab.
-func _power_slot(index: int, skill_id: String) -> Button:
+## The dash on Space: Shadow Dash once it's learned, else the plain dodge; opens Shadow Dash in
+## the Skills tab.
+func _dash_slot() -> Button:
+	var skill_id := SkillLibrary.DASH_SKILL
+	var learned := Profile.skill_rank(skill_id) > 0
+	var button := _power_slot(-1, skill_id if learned else "", skill_id)
+	var frame := button.get_child(0).get_child(0) as PanelContainer
+	if not learned:
+		# The plain dodge: a boot in a pale frame, named, without ranks.
+		frame.add_theme_stylebox_override("panel", UiTheme.slot(Color(0.82, 0.78, 0.7), true))
+		frame.add_child(UiKit.icon(UiKit.icon_texture(Dodge.ICON), POWER_SLOT_SIZE - 16.0, Color(0.88, 0.85, 0.78)))
+		frame.move_child(frame.get_child(frame.get_child_count() - 1), 0)
+		var title := button.get_child(0).get_child(1) as Label
+		title.text = "Dodge"
+		title.add_theme_color_override("font_color", Color(0.88, 0.85, 0.78))
+	return button
+
+
+## A loadout slot (index -1: the dash on Space); clicking opens the power in the Skills tab (opens,
+## when given, instead of the slot's own).
+func _power_slot(index: int, skill_id: String, opens := "") -> Button:
 	var button := UiKit.button("", UiTheme.Kind.QUIET)
 	button.custom_minimum_size = Vector2(132, POWER_SLOT_SIZE + 64.0)
-	button.pressed.connect(func() -> void: navigate_requested.emit(2, skill_id))
+	var target := opens if opens != "" else skill_id
+	button.pressed.connect(func() -> void: navigate_requested.emit(2, target))
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -198,7 +303,8 @@ func _power_slot(index: int, skill_id: String) -> Button:
 	var corner := Control.new()
 	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(corner)
-	var key := UiKit.title(UiKit.key_name(Player.ABILITY_ACTIONS[index]), 15, UiTheme.GOLD, true, 700)
+	var key_name := UiKit.key_name(Player.ABILITY_ACTIONS[index]) if index >= 0 else "SPC"
+	var key := UiKit.title(key_name, 15, UiTheme.GOLD, true, 700)
 	UiKit.place(key, Vector4(0, 0, 0, 0), Vector4(-1, -4, 24, 18))
 	corner.add_child(key)
 	var title := UiKit.title(SkillLibrary.title(skill_id) if learned else "Empty", 15, accent if learned else UiTheme.TEXT_MUTED, false, 600)

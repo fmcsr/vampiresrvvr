@@ -1,0 +1,32 @@
+shader_type spatial;
+// A soft, bright glow on a particle quad that faces the camera, in the particle's COLOR: a flash of
+// light that swells and fades, or a small mote of light that twinkles. Additive, so it blooms.
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
+
+uniform float intensity = 4.0;
+uniform float flicker = 0.0;
+// 1: swells and fades like a flash; 0: holds its size and fades only at the end, like a mote.
+uniform float flash = 1.0;
+
+varying float v_life;
+varying float v_seed;
+
+void vertex() {
+	v_life = INSTANCE_CUSTOM.y;
+	v_seed = INSTANCE_CUSTOM.x;
+	float grow = mix(1.0, mix(0.6, 1.3, sqrt(v_life)), flash);
+	vec2 size = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz)) * grow;
+	vec2 corner = VERTEX.xy * size;
+	vec3 world = MODEL_MATRIX[3].xyz + INV_VIEW_MATRIX[0].xyz * corner.x + INV_VIEW_MATRIX[1].xyz * corner.y;
+	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
+	NORMAL = vec3(0.0, 0.0, 1.0);
+}
+
+void fragment() {
+	float r = length(UV * 2.0 - 1.0);
+	float glow = pow(1.0 - smoothstep(0.0, 1.0, r), 2.4);
+	float twinkle = 1.0 - flicker * (0.5 + 0.5 * sin(TIME * 17.0 + v_seed * 70.0));
+	float life_fade = mix(1.0 - smoothstep(0.6, 1.0, v_life), pow(1.0 - v_life, 2.0), flash);
+	ALBEDO = COLOR.rgb * intensity * twinkle;
+	ALPHA = glow * life_fade * smoothstep(0.0, 0.05, v_life + flash) * COLOR.a;
+}

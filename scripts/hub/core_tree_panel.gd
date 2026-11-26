@@ -223,7 +223,8 @@ func _update_info() -> void:
 		_info_cost.add_theme_color_override("font_color", UiTheme.GOOD)
 		_unlock_button.hide()
 		return
-	_info_cost.text = "Cost: %d cores  ·  you have %d" % [node["cost"], Profile.cores]
+	# Dev mode (temporary): the dev save's cores never run out.
+	_info_cost.text = "Cost: %d cores  ·  you have %s" % [node["cost"], "∞" if Profile.in_dev_save else str(Profile.cores)]
 	_info_cost.add_theme_color_override("font_color", UiTheme.CORE)
 	_unlock_button.show()
 	_unlock_button.disabled = not CoreTree.can_unlock(_selected, Profile.unlocked, Profile.cores)

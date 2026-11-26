@@ -1,6 +1,7 @@
 class_name ExitPortal
 extends Node3D
-## Exit gate: a glowing ring on the ground, a beam reaching into the sky and a light source.
+## Exit gate: a sigil on the ground that turns and burns brighter while you channel, a fill that
+## grows with the channel, a column of light reaching into the sky, rising motes and a light.
 ## Staying inside for channel_time wins the run. Taking damage resets the progress;
 ## stepping outside quickly drains it.
 
@@ -20,22 +21,26 @@ var is_final := false
 var progress := 0.0
 
 var _is_open := true
-var _fill: MeshInstance3D
+var _sigil: ShaderMaterial
+var _fill: ShaderMaterial
+var _mote_left := 0.0
 
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var tint := color()
-	var glow := Color(tint.r * 2.5, tint.g * 2.5, tint.b * 2.5)
-	_add_mesh(Fx.flat_mesh(RADIUS - 0.5, RADIUS, PI, 48), Fx.energy(tint, 0.5, 1.6, true, true), 0.08)
-	_fill = _add_mesh(Fx.flat_mesh(0.0, RADIUS - 0.3, PI, 48), Fx.energy(Color(tint, 0.8), 0.45, 0.6), 0.07)
-	_fill.scale = Vector3(0.01, 1.0, 0.01)
-	# The beam starts above the character so the character stays visible inside the gate.
+	_sigil = _material(PowerFx.SIGIL, {"color": tint, "radius": RADIUS + 0.4, "charge": 0.3, "fade": 0.0})
+	_add_mesh(Fx.flat_mesh(0.0, RADIUS + 0.4, PI, 48), _sigil, 0.08)
+	_fill = _material(PowerFx.WARNING, {"color": tint, "radius": RADIUS - 0.2, "progress": 0.0, "intensity": 0.9})
+	_add_mesh(Fx.flat_mesh(0.0, RADIUS - 0.2, PI, 48), _fill, 0.07)
+	# The column starts above the character so the character stays visible inside the gate.
 	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = 0.4
-	beam_mesh.bottom_radius = 0.7
+	beam_mesh.top_radius = 0.6
+	beam_mesh.bottom_radius = 0.9
 	beam_mesh.height = 40.0
-	_add_mesh(beam_mesh, Fx.unshaded_material(Color(glow, 0.22), true), BEAM_START_HEIGHT + 20.0)
+	beam_mesh.cap_top = false
+	beam_mesh.cap_bottom = false
+	_add_mesh(beam_mesh, _material(PowerFx.BEAM, {"color": tint, "intensity": 1.2, "fade": 0.0}), BEAM_START_HEIGHT + 20.0)
 	var light := OmniLight3D.new()
 	light.light_color = tint
 	light.light_energy = 3.0
@@ -64,8 +69,14 @@ func _physics_process(delta: float) -> void:
 			return
 	else:
 		progress = maxf(progress - delta * 2.0 / channel_time, 0.0)
-	var fill := maxf(progress, 0.01)
-	_fill.scale = Vector3(fill, 1.0, fill)
+	_fill.set_shader_parameter("progress", progress)
+	_sigil.set_shader_parameter("charge", 0.3 + 0.7 * progress)
+	_mote_left -= delta
+	if _mote_left <= 0.0:
+		_mote_left = 0.08 - 0.05 * progress
+		var at := global_position + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * RADIUS * sqrt(randf())
+		PowerFx.node().emit(&"motes", at + Vector3.UP * 0.1, Vector2.ONE * randf_range(0.12, 0.22), Vector3.UP * randf_range(1.5, 3.5),
+				randf_range(0.6, 1.1), 0.0, color())
 	# The hum rises in pitch and volume as the channel fills.
 	Audio.set_loop(HUM_KEY, "gate_hum", progress > 0.0, 0.75 + 0.6 * progress, -6.0 + 6.0 * progress)
 
@@ -100,6 +111,16 @@ func _on_player_damaged(_amount: float) -> void:
 
 func _stop_hum() -> void:
 	Audio.set_loop(HUM_KEY, "gate_hum", false)
+
+
+func _material(shader: Shader, params: Dictionary) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.render_priority = 1
+	material.set_shader_parameter("noise", PowerFx.noise_texture())
+	for key: String in params:
+		material.set_shader_parameter(key, params[key])
+	return material
 
 
 func _add_mesh(mesh: Mesh, material: Material, height: float) -> MeshInstance3D:

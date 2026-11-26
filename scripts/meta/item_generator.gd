@@ -3,7 +3,7 @@ extends RefCounted
 ## Generates random items. Each slot has an implicit stat; higher rarity means bigger values
 ## plus random extra affixes (Magic 1, Rare 2, Legendary 3).
 
-enum Source { CHEST, MINI_BOSS, FINAL_BOSS, SHOP }
+enum Source { CHEST, MINI_BOSS, FINAL_BOSS, SHOP, ELITE }
 
 const BASES := {
 	"weapon": ["Sword", "Axe", "Staff", "Dagger"],
@@ -38,6 +38,7 @@ const DROP_WEIGHTS := {
 	Source.MINI_BOSS: [0.0, 30.0, 60.0, 10.0],
 	Source.FINAL_BOSS: [0.0, 0.0, 60.0, 40.0],
 	Source.SHOP: [0.0, 65.0, 30.0, 5.0],
+	Source.ELITE: [0.0, 45.0, 45.0, 10.0],
 }
 ## The adjective in an item's name is chosen by its first extra affix.
 const ADJECTIVES := {

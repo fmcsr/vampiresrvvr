@@ -29,11 +29,14 @@ func _ready() -> void:
 ## Fills the control list with the player's ability names and keys.
 func setup(player: Player) -> void:
 	_player = player
-	_add_line("WASD", "Move; your character faces the mouse")
+	_add_line("WASD", "Move; your character faces where it runs and turns to swing and aim")
 	_add_line("AUTO", "Sword Swing: a quarter-circle slash at the nearest enemy")
+	# Dev mode (temporary): every power has a slot then, so the list runs past 4.
 	for i in player.abilities.size():
 		var ability := player.abilities[i]
-		_add_line(UiKit.key_name(Player.ABILITY_ACTIONS[i]), ability.display_name if ability else "Empty slot")
+		_add_line(UiKit.key_name(Player.action_for(i)), ability.display_name if ability else "Empty slot")
+	_add_line(UiKit.key_name(Player.DASH_ACTION), "%s: slip through enemies; nothing hurts you while it lasts"
+			% player.dash.display_name)
 	_add_line("GATE", "Stand inside for 3 s without taking damage to escape")
 	_add_line(UiKit.key_name("pause"), "Pause and resume")
 	if OS.is_debug_build():

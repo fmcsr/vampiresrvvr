@@ -1,10 +1,17 @@
 class_name Hud
 extends CanvasLayer
-## In-run HUD: XP, time, kills, gold, health, ability cooldowns, boss health,
-## exit compass, gate countdown and announcements. Main calls setup() once the player is ready.
+## In-run HUD: XP, time, kills, gold, health, ability cooldowns, boss health (or a hunting
+## elite's), exit compass, gate countdown and announcements. Main calls setup() once the player is ready.
 
 const SLOT_SIZE := 78.0
+## Dev mode (temporary): every power on the number keys, in one row of smaller slots.
+const DEV_SLOT_SIZE := 56.0
+## Width of the health bar; the power row below it is at least this wide (pixels).
+const BOTTOM_WIDTH := 500.0
 const ALERT_COLOR := Color(1.0, 0.32, 0.26)
+## Health bar fill: a boss's, and a hunting elite's (shown when no boss is fighting).
+const BOSS_FILL := Color(0.72, 0.1, 0.12)
+const ELITE_FILL := Color(0.55, 0.08, 0.3)
 ## Distance of the compass arrow from the character (pixels).
 const COMPASS_DISTANCE := 90.0
 ## Below this share of health the screen edges pulse red and a heartbeat plays.
@@ -80,6 +87,8 @@ var _countdown_label: Label
 var _boss_panel: PanelContainer
 var _boss_name: Label
 var _boss_bar: ProgressBar
+var _boss_icon: TextureRect
+var _boss_icon_name := ""
 var _channel_panel: VBoxContainer
 var _channel_bar: ProgressBar
 var _health_bar: ProgressBar
@@ -146,12 +155,26 @@ func _update_danger(delta: float) -> void:
 	Audio.set_loop("heartbeat", "heartbeat", low, 1.0, -6.0 + 6.0 * severity)
 
 
+## A boss's health, else a hunting elite's (not during the escape: the countdown takes that place).
 func _update_boss_bar(director: RunDirector) -> void:
 	var boss: Boss = director.bosses[0] if not director.bosses.is_empty() else null
-	_boss_panel.visible = boss != null
+	var elite: Elite = Game.spawner.elite if Game.spawner else null
+	var elite_shown := boss == null and is_instance_valid(elite) and elite.is_alive and director.countdown_left <= 0.0
+	_boss_panel.visible = boss != null or elite_shown
 	if boss:
-		_boss_name.text = boss.boss_type.display_name
-		_boss_bar.value = boss.health / boss.max_health
+		_show_foe(boss.boss_type.display_name, boss.health / boss.max_health, "crowned-skull", BOSS_FILL)
+	elif elite_shown:
+		_show_foe(elite.type.display_name, elite.health / elite.max_health, "skull-crossed-bones", ELITE_FILL)
+
+
+func _show_foe(title: String, health: float, icon: String, fill: Color) -> void:
+	_boss_name.text = title
+	_boss_bar.value = health
+	if _boss_icon_name != icon:
+		_boss_icon_name = icon
+		_boss_icon.texture = UiKit.icon_texture(icon)
+		(_boss_bar.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = fill
+		(_boss_bar.get_theme_stylebox("fill") as StyleBoxFlat).border_color = fill.lightened(0.35)
 
 
 func _update_escape(director: RunDirector) -> void:
@@ -232,7 +255,8 @@ func _build() -> void:
 	_boss_panel = UiKit.plate(Color(0.8, 0.22, 0.18), 10.0, false)
 	_boss_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_panel.visible = false
-	UiKit.place(_boss_panel, Vector4(0.5, 0, 0.5, 0), Vector4(-280, 108, 280, 178))
+	# Where the gate countdown goes: the two never show together (bosses come before the escape).
+	UiKit.place(_boss_panel, Vector4(0.5, 0, 0.5, 0), Vector4(-280, 66, 280, 136))
 	root.add_child(_boss_panel)
 	var boss_column := VBoxContainer.new()
 	boss_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -243,10 +267,12 @@ func _build() -> void:
 	boss_title.alignment = BoxContainer.ALIGNMENT_CENTER
 	boss_title.add_theme_constant_override("separation", 8)
 	boss_column.add_child(boss_title)
-	boss_title.add_child(UiKit.icon(UiKit.icon_texture("crowned-skull"), 22.0, Color(1.0, 0.72, 0.6)))
+	_boss_icon = UiKit.icon(UiKit.icon_texture("crowned-skull"), 22.0, Color(1.0, 0.72, 0.6))
+	_boss_icon_name = "crowned-skull"
+	boss_title.add_child(_boss_icon)
 	_boss_name = UiKit.title("", 19, Color(1.0, 0.8, 0.68), true)
 	boss_title.add_child(_boss_name)
-	_boss_bar = UiKit.bar(Color(0.72, 0.1, 0.12), Color(0.06, 0.02, 0.02, 0.9))
+	_boss_bar = UiKit.bar(BOSS_FILL, Color(0.06, 0.02, 0.02, 0.9))
 	_boss_bar.custom_minimum_size.y = 14
 	boss_column.add_child(_boss_bar)
 
@@ -291,14 +317,25 @@ func _build() -> void:
 	_channel_bar.custom_minimum_size.y = 12
 	_channel_panel.add_child(_channel_bar)
 
+	# Dev mode (temporary): more powers than the loadout holds means every power is on a key.
+	var dev_mode := _player.abilities.size() > Player.ABILITY_ACTIONS.size()
+	var slot_size := DEV_SLOT_SIZE if dev_mode else SLOT_SIZE
+	var slot_gap := 8.0 if dev_mode else 12.0
+	var count := _player.abilities.size()
+	# The dash's slot (Space) stands a little apart after the powers.
+	var row_width := count * slot_size + (count - 1) * slot_gap
+	if _player.dash:
+		row_width += slot_size + slot_gap * 3.0
+	var half_width := maxf(BOTTOM_WIDTH, row_width) * 0.5
 	var bottom := VBoxContainer.new()
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_constant_override("separation", 10)
-	UiKit.place(bottom, Vector4(0.5, 1, 0.5, 1), Vector4(-250, -140, 250, -16))
+	UiKit.place(bottom, Vector4(0.5, 1, 0.5, 1), Vector4(-half_width, -62.0 - slot_size, half_width, -16))
 	root.add_child(bottom)
 
 	_health_bar = UiKit.bar(Color(0.7, 0.1, 0.1), Color(0.07, 0.02, 0.02, 0.9))
-	_health_bar.custom_minimum_size.y = 24
+	_health_bar.custom_minimum_size = Vector2(BOTTOM_WIDTH, 24)
+	_health_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	bottom.add_child(_health_bar)
 	# Bone Shield: a light-colored layer over the health bar.
 	_shield_bar = ProgressBar.new()
@@ -322,14 +359,26 @@ func _build() -> void:
 	var slot_row := HBoxContainer.new()
 	slot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	slot_row.add_theme_constant_override("separation", 12)
+	slot_row.add_theme_constant_override("separation", roundi(slot_gap))
 	bottom.add_child(slot_row)
-	for i in _player.abilities.size():
-		slot_row.add_child(_make_slot(_player.abilities[i], Player.ABILITY_ACTIONS[i]))
+	for i in count:
+		slot_row.add_child(_make_slot(_player.abilities[i], _key_text(i), slot_size))
+	if _player.dash:
+		var gap := Control.new()
+		gap.custom_minimum_size.x = slot_gap * 2.0
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_row.add_child(gap)
+		slot_row.add_child(_make_slot(_player.dash, "SPC", slot_size))
 
 	var hint := UiKit.label("Esc: pause, settings, controls", 14, UiTheme.TEXT_MUTED, true)
 	UiKit.place(hint, Vector4(0, 1, 0, 1), Vector4(16, -34, 400, -12))
 	root.add_child(hint)
+
+	# Dev mode (temporary): a tag under the level, so a dev run is never mistaken for a real one.
+	if dev_mode:
+		var tag := UiKit.badge("Dev mode", UiTheme.DANGER)
+		UiKit.place(tag, Vector4(0, 0, 0, 0), Vector4(19, 56, 19, 56))
+		root.add_child(tag)
 
 
 ## An icon and a number for the top-right counters; returns the row (icon, label).
@@ -344,18 +393,26 @@ func _counter(parent: VBoxContainer, icon_name: String, color: Color, font_size:
 	return row
 
 
+## Name of the key that fires a power slot.
+static func _key_text(slot: int) -> String:
+	var key := UiKit.key_name(Player.action_for(slot))
+	# Dev mode (temporary): "MINUS" doesn't fit in a corner of the slot.
+	return "-" if key == "MINUS" else key
+
+
 ## Ability slot: the power's icon in a frame of its color, the key and a cooldown sweep; an
 ## empty frame when ability is null.
-func _make_slot(ability: Ability, action: String) -> Control:
+func _make_slot(ability: Ability, key: String, size: float) -> Control:
 	var accent := ability.color if ability else Color(0.35, 0.33, 0.31)
-	var frame := UiKit.icon_slot(SkillLibrary.icon(ability.skill_id) if ability else null, SLOT_SIZE, accent, ability != null)
+	var frame := UiKit.icon_slot(ability.icon() if ability else null, size, accent, ability != null)
 	frame.tooltip_text = ability.display_name if ability else "Empty slot"
 	# The frame lays out its children; the overlay is a plain Control so its parts can be placed.
 	var overlay := Control.new()
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.clip_contents = true
 	frame.add_child(overlay)
-	var key_label := UiKit.title(UiKit.key_name(action), 15, UiTheme.GOLD_BRIGHT, true)
+	# Text sizes follow the slot (the smaller dev mode slots get smaller text).
+	var key_label := UiKit.title(key, roundi(15.0 * size / SLOT_SIZE), UiTheme.GOLD_BRIGHT, true)
 	UiKit.place(key_label, Vector4(0, 0, 0, 0), Vector4(2, 0, 28, 20))
 	if ability == null:
 		overlay.add_child(key_label)
@@ -365,7 +422,7 @@ func _make_slot(ability: Ability, action: String) -> Control:
 	sweep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiKit.place(sweep, Vector4(0, 0, 1, 1), Vector4.ZERO)
 	overlay.add_child(sweep)
-	var time_label := UiKit.title("", 22, Color.WHITE, true)
+	var time_label := UiKit.title("", roundi(22.0 * size / SLOT_SIZE), Color.WHITE, true)
 	time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	time_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	UiKit.place(time_label, Vector4(0, 0, 1, 1), Vector4.ZERO)

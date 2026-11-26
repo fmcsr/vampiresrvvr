@@ -2,7 +2,7 @@ extends Ability
 ## Heaven's Wrath (ultimate): a large area blast at the aim point after a short warning.
 ## Enhanced: area +20%. Triple Strike: three smaller blasts in a row. Apocalypse: cooldown −15 s.
 
-@export var damage := 150.0
+@export var damage := 225.0
 @export var radius := 7.5
 @export var max_cast_range := 14.0
 ## Time between the warning circle and the blast.
@@ -18,7 +18,7 @@ var _pending: Array[Dictionary] = []
 
 
 func _init() -> void:
-	base_cooldown = 45.0
+	base_cooldown = 36.0
 
 
 func _configure() -> void:
@@ -46,7 +46,7 @@ func activate() -> void:
 
 func _queue(at: Vector3, blast_radius: float, blast_damage: float, wait: float) -> void:
 	_pending.append({"position": at, "time_left": wait, "radius": blast_radius, "damage": blast_damage})
-	Fx.telegraph(at, blast_radius, color, wait)
+	HeavensWrathFx.mark(at, blast_radius, wait)
 
 
 func _tick(delta: float) -> void:
@@ -60,9 +60,7 @@ func _tick(delta: float) -> void:
 
 func _explode(center: Vector3, blast_radius: float, blast_damage: float) -> void:
 	var hit := _blast(center, blast_radius, blast_damage * damage_scale(), knockback)
-	Fx.pillar(center, blast_radius, color)
-	Fx.burst(&"sparks", center + Vector3.UP, color)
-	Fx.burst(&"dust", center, Color(0.45, 0.4, 0.35, 0.6))
+	HeavensWrathFx.strike(center, blast_radius)
 	Audio.play_at("thunder", center)
 	Game.shake(0.7)
 	if not hit.is_empty():

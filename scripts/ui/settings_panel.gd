@@ -2,6 +2,7 @@ class_name SettingsPanel
 extends VBoxContainer
 ## Volume sliders and gameplay toggles. Used in the pause screen and the camp's Settings tab;
 ## every change goes straight to Settings, which saves it.
+## Dev mode (temporary): also the dev mode check box, a test tool.
 
 const TEXT_COLOR := UiTheme.TEXT
 const DIM_COLOR := UiTheme.TEXT_DIM
@@ -14,6 +15,8 @@ func _ready() -> void:
 	_slider("Effects", "effects_volume")
 	_toggle("Damage numbers", "damage_numbers")
 	_toggle("Screen shake", "screen_shake")
+	# Dev mode (temporary)
+	_dev_mode_toggle()
 
 
 func _slider(title: String, key: String) -> void:
@@ -43,6 +46,11 @@ func _slider(title: String, key: String) -> void:
 
 
 func _toggle(title: String, key: String) -> void:
+	add_child(_check_box(title, key))
+
+
+## A check box that switches a setting on and off.
+func _check_box(title: String, key: String) -> CheckBox:
 	var box := CheckBox.new()
 	box.text = title
 	box.button_pressed = Settings.get(key)
@@ -50,7 +58,23 @@ func _toggle(title: String, key: String) -> void:
 	box.toggled.connect(func(enabled: bool) -> void:
 		Audio.play("ui_click")
 		Settings.set_value(key, enabled))
-	add_child(box)
+	return box
+
+
+## Dev mode (temporary): the test tool's check box, set apart and tagged as one.
+func _dev_mode_toggle() -> void:
+	add_child(HSeparator.new())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	add_child(row)
+	var box := _check_box("Dev mode: every power, unlimited gold, cores and skill points", "dev_mode")
+	box.add_theme_color_override("font_color", UiTheme.DANGER.lightened(0.3))
+	row.add_child(box)
+	var tag := UiKit.badge("Test tool", UiTheme.DANGER)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag)
+	var note := UiKit.wrapped("The camp switches to a dev save: a copy of your save with unlimited gold, cores and skill points. Runs get every power at max rank and Enhanced on keys 1–9 and 0, and Shadow Dash on Space, and the hero can't die. Turn it off and your real save comes back untouched. Switched during a run, it applies once the run is over.", 15, DIM_COLOR)
+	add_child(note)
 
 
 static func _percent(value: float) -> String:

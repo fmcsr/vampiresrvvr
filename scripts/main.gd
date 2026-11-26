@@ -5,6 +5,7 @@ extends Node3D
 const HUB_SCENE := "res://scenes/hub.tscn"
 
 @onready var player: Player = $Player
+@onready var map: GameMap = $Map
 @onready var director: RunDirector = $RunDirector
 @onready var hud: Hud = $HUD
 @onready var level_up_screen: LevelUpScreen = $LevelUpScreen
@@ -24,12 +25,15 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	Profile.begin_run()
 	Game.player = player
+	Game.map = map
+	player.global_position = map.start
+	($CameraRig as CameraRig).snap_to_target()
 	Game.world = $Dynamic
 	Game.pickups = $Pickups
 	Game.spawner = $EnemySpawner
+	Game.spawner.arena_half_size = map.playable_half_size
 	Game.director = director
-	Game.particles = ParticleBursts.new()
-	add_child(Game.particles)
+	PowerFx.prepare()
 	Game.damage_numbers = DamageNumbers.new()
 	add_child(Game.damage_numbers)
 	Audio.play_music("run")
