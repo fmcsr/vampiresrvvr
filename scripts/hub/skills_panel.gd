@@ -206,7 +206,7 @@ func _status_text(skill_id: String, state: Dictionary) -> String:
 
 func _build_info() -> Control:
 	var panel := UiKit.plate(UiTheme.GOLD, 16.0)
-	panel.custom_minimum_size.x = 400
+	panel.custom_minimum_size.x = 360
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	panel.add_child(column)

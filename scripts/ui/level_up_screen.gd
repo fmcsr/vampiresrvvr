@@ -19,7 +19,8 @@ var _cards: HBoxContainer
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	layer = 10
+	# Over the inventory (12), which it's opened from, and under the pause screen (15).
+	layer = 13
 	_build()
 	hide()
 
@@ -94,12 +95,9 @@ func _make_card(index: int, boon_id: String, player: Player) -> Button:
 	var card := Button.new()
 	card.custom_minimum_size = CARD_SIZE
 	card.focus_mode = Control.FOCUS_NONE
-	var styles := UiTheme.button_styles(UiTheme.Kind.SECONDARY, accent)
+	var styles := UiTheme.card_styles(accent)
 	for state: String in styles:
-		var style := styles[state] as StyleBox
-		if style is IronFrame:
-			(style as IronFrame).corner = 18.0
-		card.add_theme_stylebox_override(state, style)
+		card.add_theme_stylebox_override(state, styles[state])
 	card.pressed.connect(_choose.bind(index))
 	card.mouse_entered.connect(Audio.play.bind("ui_hover"))
 

@@ -1,18 +1,23 @@
 class_name Hud
 extends CanvasLayer
-## In-run HUD: XP, time, kills, gold, armor and health, ability cooldowns, potions, boss health (or a
-## hunting elite's), exit compass, gate countdown and announcements. Main calls setup() once the player is ready.
+## In-run HUD: XP, time, kills, gold, the health orb and the armor orb (Diablo-style) on either side
+## of the powers' cooldowns and the potions on an iron plate, boss health (or a hunting elite's), exit
+## compass, gate countdown and announcements. Main calls setup() once the player is ready.
 
 const SLOT_SIZE := 78.0
 ## Dev mode (temporary): every power on the number keys, in one row of smaller slots.
 const DEV_SLOT_SIZE := 56.0
-## Width of the health bar; the power row below it is at least this wide (pixels).
-const BOTTOM_WIDTH := 500.0
+## The orbs reach this far (px) over the ends of the power plate.
+const ORB_OVERLAP := 2.0
+## Health orb: blood red; armor orb: steel blue.
+const HEALTH_LIQUID := Color(0.66, 0.05, 0.035)
+const HEALTH_DEEP := Color(0.14, 0.0, 0.0)
+const ARMOR_LIQUID := Color(0.16, 0.36, 0.78)
+const ARMOR_DEEP := Color(0.0, 0.02, 0.09)
 const ALERT_COLOR := Color(1.0, 0.32, 0.26)
 ## Health bar fill: a boss's, and a hunting elite's (shown when no boss is fighting).
 const BOSS_FILL := Color(0.72, 0.1, 0.12)
 const ELITE_FILL := Color(0.55, 0.08, 0.3)
-const ARMOR_FILL := Color(0.26, 0.5, 0.92)
 const POTION_ACCENT := Color(0.85, 0.2, 0.18)
 ## Distance of the compass arrow from the character (pixels).
 const COMPASS_DISTANCE := 90.0
@@ -55,12 +60,16 @@ class CooldownSweep extends Control:
 			return
 		var center := size * 0.5
 		var radius := size.length()
-		var points := PackedVector2Array([center])
 		var steps := maxi(3, ceili(48.0 * ratio))
-		for i in steps + 1:
-			var angle := -PI * 0.5 + TAU * (1.0 - ratio) + TAU * ratio * i / steps
-			points.append(center + Vector2.from_angle(angle) * radius)
-		draw_colored_polygon(points, Color(0.0, 0.0, 0.0, 0.68))
+		var shade := PackedColorArray([Color(0.0, 0.0, 0.0, 0.68)])
+		var start := -PI * 0.5 + TAU * (1.0 - ratio)
+		var last := center + Vector2.from_angle(start) * radius
+		# A fan of triangles drawn as they are: a polygon would have to be triangulated, which fails on
+		# a sliver or a whole circle.
+		for i in range(1, steps + 1):
+			var next := center + Vector2.from_angle(start + TAU * ratio * i / steps) * radius
+			draw_primitive(PackedVector2Array([center, last, next]), shade, PackedVector2Array())
+			last = next
 
 
 ## Arrow that circles the character and points roughly toward the exit gate (8 directions).
@@ -96,13 +105,10 @@ var _boss_icon: TextureRect
 var _boss_icon_name := ""
 var _channel_panel: VBoxContainer
 var _channel_bar: ProgressBar
-var _health_bar: ProgressBar
-var _armor_bar: ProgressBar
-var _armor_label: Label
+var _health_orb: Orb
+var _armor_orb: Orb
 var _potion_icon: TextureRect
 var _potion_label: Label
-var _shield_bar: ProgressBar
-var _health_label: Label
 var _compass: CompassArrow
 var _compass_label: Label
 var _announcement: Label
@@ -360,56 +366,20 @@ func _build() -> void:
 	if _player.dash:
 		row_width += slot_size + slot_gap
 	row_width += slot_size + slot_gap * 3.0
-	var half_width := maxf(BOTTOM_WIDTH, row_width) * 0.5
-	var bottom := VBoxContainer.new()
-	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom.add_theme_constant_override("separation", 10)
-	UiKit.place(bottom, Vector4(0.5, 1, 0.5, 1), Vector4(-half_width, -80.0 - slot_size, half_width, -16))
-	root.add_child(bottom)
-
-	var bars := VBoxContainer.new()
-	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bars.add_theme_constant_override("separation", 4)
-	bottom.add_child(bars)
-	# Armor: a thin blue bar over health, with the piece's name and what's left of it.
-	_armor_bar = UiKit.bar(ARMOR_FILL, Color(0.02, 0.03, 0.07, 0.9))
-	_armor_bar.custom_minimum_size = Vector2(BOTTOM_WIDTH, 14)
-	_armor_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	bars.add_child(_armor_bar)
-	_armor_label = UiKit.title("", 11, Color(0.88, 0.94, 1.0), true)
-	_armor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_armor_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	UiKit.place(_armor_label, Vector4(0, 0, 1, 1), Vector4(0, -2, 0, 2))
-	_armor_bar.add_child(_armor_label)
-
-	_health_bar = UiKit.bar(Color(0.7, 0.1, 0.1), Color(0.07, 0.02, 0.02, 0.9))
-	_health_bar.custom_minimum_size = Vector2(BOTTOM_WIDTH, 24)
-	_health_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	bars.add_child(_health_bar)
-	# Bone Shield: a light-colored layer over the health bar.
-	_shield_bar = ProgressBar.new()
-	_shield_bar.show_percentage = false
-	_shield_bar.max_value = 1.0
-	_shield_bar.step = 0.0
-	_shield_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_shield_bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
-	var shield_fill := StyleBoxFlat.new()
-	shield_fill.bg_color = Color(0.95, 0.92, 0.8, 0.55)
-	shield_fill.set_corner_radius_all(2)
-	_shield_bar.add_theme_stylebox_override("fill", shield_fill)
-	UiKit.place(_shield_bar, Vector4(0, 0, 1, 1), Vector4.ZERO)
-	_health_bar.add_child(_shield_bar)
-	_health_label = UiKit.title("", 15, Color.WHITE, true, 600)
-	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_health_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	UiKit.place(_health_label, Vector4(0, 0, 1, 1), Vector4.ZERO)
-	_health_bar.add_child(_health_label)
+	# The powers on an iron plate at the bottom; the health orb on its left, the armor orb on its right.
+	var plate := UiKit.plate(UiTheme.GOLD, 8.0, false)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var padding := plate.get_theme_stylebox("panel").content_margin_left
+	var plate_width := row_width + 2.0 * padding
+	var plate_height := slot_size + 2.0 * padding
+	UiKit.place(plate, Vector4(0.5, 1, 0.5, 1), Vector4(-plate_width * 0.5, -plate_height - 12.0, plate_width * 0.5, -12.0))
+	root.add_child(plate)
 
 	var slot_row := HBoxContainer.new()
 	slot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	slot_row.add_theme_constant_override("separation", roundi(slot_gap))
-	bottom.add_child(slot_row)
+	plate.add_child(slot_row)
 	for i in count:
 		slot_row.add_child(_make_slot(_player.abilities[i], _key_text(i), slot_size))
 	var gap := Control.new()
@@ -425,15 +395,28 @@ func _build() -> void:
 	slot_row.add_child(potion_gap)
 	slot_row.add_child(_make_potion_slot(slot_size))
 
+	_health_orb = Orb.new(HEALTH_LIQUID, HEALTH_DEEP, 0.0)
+	_armor_orb = Orb.new(ARMOR_LIQUID, ARMOR_DEEP, 0.37)
+	var orb := _health_orb.custom_minimum_size
+	var orb_bottom := -4.0
+	UiKit.place(_health_orb, Vector4(0.5, 1, 0.5, 1), Vector4(-plate_width * 0.5 - orb.x + ORB_OVERLAP, orb_bottom - orb.y,
+			-plate_width * 0.5 + ORB_OVERLAP, orb_bottom))
+	root.add_child(_health_orb)
+	UiKit.place(_armor_orb, Vector4(0.5, 1, 0.5, 1), Vector4(plate_width * 0.5 - ORB_OVERLAP, orb_bottom - orb.y,
+			plate_width * 0.5 - ORB_OVERLAP + orb.x, orb_bottom))
+	root.add_child(_armor_orb)
+
 	var hint := UiKit.label("Esc: pause, settings, controls", 14, UiTheme.TEXT_MUTED, true)
 	UiKit.place(hint, Vector4(0, 1, 0, 1), Vector4(16, -34, 400, -12))
 	root.add_child(hint)
 
-	# Dev mode (temporary): a tag under the level, so a dev run is never mistaken for a real one.
+	# Dev mode (temporary): a tag under the level, so a dev run is never mistaken for a real one, and
+	# its mute key in the hint.
 	if dev_mode:
 		var tag := UiKit.badge("Dev mode", UiTheme.DANGER)
 		UiKit.place(tag, Vector4(0, 0, 0, 0), Vector4(19, 56, 19, 56))
 		root.add_child(tag)
+		hint.text += "  ·  M: sound off and on"
 
 
 ## An icon and a number for the top-right counters; returns the row (icon, label).
@@ -506,11 +489,11 @@ func _make_potion_slot(size: float) -> Control:
 
 
 func _refresh_armor() -> void:
-	_armor_bar.value = _player.armor / maxf(_player.max_armor, 1.0)
-	if _player.armor > 0.0:
-		_armor_label.text = "Armor   %d / %d" % [ceili(_player.armor), roundi(_player.max_armor)]
-	else:
-		_armor_label.text = "No armor" if _player.max_armor <= 0.0 else "Armor broken"
+	var share := _player.armor / maxf(_player.max_armor, 1.0)
+	var text := "%d / %d" % [ceili(_player.armor), roundi(_player.max_armor)]
+	if _player.armor <= 0.0:
+		text = "No armor" if _player.max_armor <= 0.0 else "Broken"
+	_armor_orb.set_value(share, text)
 
 
 func _refresh_potions() -> void:
@@ -528,11 +511,10 @@ func _on_player_damaged(amount: float) -> void:
 
 func _refresh_health() -> void:
 	var maximum := maxf(_player.max_health, 1.0)
-	_health_bar.value = _player.health / maximum
-	_shield_bar.value = _player.shield / maximum
-	_health_label.text = "%d / %d" % [ceili(_player.health), roundi(_player.max_health)]
+	var text := "%d / %d" % [ceili(_player.health), roundi(_player.max_health)]
 	if _player.shield > 0.0:
-		_health_label.text += "   +%d shield" % ceili(_player.shield)
+		text += "  +%d" % ceili(_player.shield)
+	_health_orb.set_value(_player.health / maximum, text, _player.shield / maximum)
 
 
 func _on_xp_changed(current: int, required: int, level: int) -> void:

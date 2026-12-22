@@ -6,7 +6,8 @@ extends Node3D
 ## - gold: small heaps of coins that hop out and lie glinting on the ground;
 ## - health globes: blood-red orbs that heal; they come to the hero only while it is hurt;
 ## - healing potions (red flasks): they come to the hero while it has room for one (Player.MAX_POTIONS);
-## - items (a helm, a breastplate, boots, a sword or an amulet, under a beam in their rarity's color):
+## - items (their base's model: a sword or an axe, a hood or a helm, a robe, boots, a ring..., under a
+##   beam in their rarity's color):
 ##   they come to the hero if it can take them (RunDirector.can_take: worn at once in an empty or
 ##   broken slot, else into the bag while it has room).
 ## Souls and gold fly to the hero once it comes within its pickup radius.
@@ -17,18 +18,16 @@ const SOUL_SHADER := preload("res://shaders/fx/soul.gdshader")
 const GLOBE_SHADER := preload("res://shaders/fx/health_globe.gdshader")
 const POTION_MODEL := preload("res://models/props/potion.gltf")
 const BEAM_SHADER := preload("res://shaders/fx/light_beam.gdshader")
-## Each slot's model, lying where the item dropped.
-const ITEM_MODELS := {
-	"helmet": preload("res://models/props/helm.gltf"),
-	"chest": preload("res://models/props/breastplate.gltf"),
-	"boots": preload("res://models/props/boots.gltf"),
-	"weapon": preload("res://models/props/sword.gltf"),
-	"trinket": preload("res://models/props/amulet.gltf"),
-}
+## Each base's model (art/blender/items.py), lying where the item dropped; a weapon lies on its side.
 ## Where each kind hovers once it has settled (m above the ground), by Kind.
 const HOVER := [0.6, 0.0, 0.42, 0.0, 0.0]
 const POTION_SIZE := 2.0
+## Items lie on the ground ITEM_SIZE times their size, kept between ITEM_GROUND_SIZE.x and .y m long
+## (a ring grows to be seen, a staff is cut down).
 const ITEM_SIZE := 1.5
+const ITEM_GROUND_SIZE := Vector2(0.6, 1.6)
+## How far a helmet or boots on the ground are tipped back, to show the camera their face or side (rad).
+const GROUND_TIP := 0.6
 const POTION_COLOR := Color(1.0, 0.25, 0.2)
 ## The beam over an item lying on the ground (Magic and better): how tall and wide (m).
 const BEAM_HEIGHT := 2.6
@@ -36,6 +35,8 @@ const BEAM_RADIUS := 0.07
 const COLLECT_DISTANCE := 0.8
 const MAGNET_ACCELERATION := 45.0
 const GRAVITY := 16.0
+## A dropped item comes back only once the hero has been this much (m) beyond its pickup reach.
+const HELD_OFF_SLACK := 1.0
 ## How one with no room left for it hops off the hero (m/s, sideways and up).
 const DROP_BACK_SPEED := 1.6
 const DROP_BACK_HOP := 3.5
@@ -76,7 +77,6 @@ var _heap_mesh: ArrayMesh
 var _globe_mesh := SphereMesh.new()
 var _globe_material := ShaderMaterial.new()
 var _potion_mesh: Mesh
-var _item_meshes := {}
 var _beam_mesh := CylinderMesh.new()
 
 
@@ -92,9 +92,11 @@ func _ready() -> void:
 	_globe_mesh.rings = 10
 	_globe_mesh.material = _globe_material
 	_heap_mesh = _make_heap()
-	_potion_mesh = _dressed_mesh(POTION_MODEL)
-	for slot: String in ITEM_MODELS:
-		_item_meshes[slot] = _dressed_mesh(ITEM_MODELS[slot])
+	_potion_mesh = PropLook.dressed_mesh(POTION_MODEL)
+	# Every item model dressed now, not when the first one drops.
+	for slot: String in ItemGenerator.BASES:
+		for base: String in ItemGenerator.BASES[slot]:
+			PropLook.item_mesh(base)
 	_beam_mesh.top_radius = BEAM_RADIUS
 	_beam_mesh.bottom_radius = BEAM_RADIUS * 1.6
 	_beam_mesh.height = BEAM_HEIGHT
@@ -147,17 +149,41 @@ func spawn_potion(at: Vector3) -> void:
 
 
 ## An item hops out of `at` and lies there under a beam in its rarity's color until it's taken.
-func spawn_item(at: Vector3, item: Item) -> void:
+## dropped: the hero put it down to make room; it isn't pulled in until the hero has walked off.
+func spawn_item(at: Vector3, item: Item, dropped := false) -> void:
 	var pickup := _take(Kind.ITEM)
 	pickup.item = item
-	pickup.mesh = _item_meshes[item.slot]
-	pickup.scale = Vector3.ONE * ITEM_SIZE
-	pickup.rotation = Vector3(0.0, randf() * TAU, 0.0)
+	pickup.held_off = dropped
+	var mesh := PropLook.item_mesh(item.base)
+	pickup.mesh = mesh
+	pickup.basis = _ground_basis(item.slot)
+	var length := mesh.get_aabb().get_longest_axis_size()
+	pickup.scale = Vector3.ONE * clampf(length * ITEM_SIZE, ITEM_GROUND_SIZE.x, ITEM_GROUND_SIZE.y) / length
+	# It comes to rest on its lowest point.
+	pickup.hover = -(Transform3D(pickup.basis, Vector3.ZERO) * mesh.get_aabb()).position.y
+	# The beam rises straight up from the ground and keeps its size however the item lies.
 	var beam := pickup.get_child(0) as MeshInstance3D
+	var undo := pickup.basis.inverse()
+	beam.transform = Transform3D(undo, undo * Vector3.UP * (BEAM_HEIGHT * 0.5 - pickup.hover))
 	beam.visible = item.rarity >= Item.Rarity.MAGIC
 	(beam.material_override as ShaderMaterial).set_shader_parameter("color", item.color())
 	var out := Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(0.8, 1.8)
 	_place(pickup, at + Vector3.UP * 0.5, out + Vector3.UP * randf_range(3.5, 4.5))
+
+
+## How an item lies on the ground, turned to the camera (which looks north, down from the south):
+## a weapon flat on its side, any way round; a helmet tipped back to show its face; boots side on,
+## toes east or west, tipped back to show it; body armor and charms on their backs, tops to the north.
+static func _ground_basis(slot: String) -> Basis:
+	var turn := randf_range(-0.35, 0.35)
+	match slot:
+		"weapon":
+			return Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.RIGHT, PI * 0.5)
+		"helmet":
+			return Basis(Vector3.RIGHT, -GROUND_TIP) * Basis(Vector3.UP, turn)
+		"boots":
+			return Basis(Vector3.RIGHT, -GROUND_TIP) * Basis(Vector3.UP, PI * (0.5 if randf() < 0.5 else -0.5) + turn)
+	return Basis(Vector3.UP, turn) * Basis(Vector3.RIGHT, -PI * 0.5)
 
 
 ## What a dead enemy leaves: its soul and, by its type's chances, a heap of gold, a health globe and
@@ -202,7 +228,9 @@ func _physics_process(delta: float) -> void:
 			_settle(pickup, delta)
 		var to_player := target - pickup.position
 		var distance_squared := to_player.length_squared()
-		if not pickup.is_magnetized and _can_pull(pickup, hurt) and distance_squared <= magnet_squared:
+		if pickup.held_off and distance_squared > (player.pickup_radius + HELD_OFF_SLACK) ** 2:
+			pickup.held_off = false
+		if not pickup.is_magnetized and not pickup.held_off and _can_pull(pickup, hurt) and distance_squared <= magnet_squared:
 			pickup.is_magnetized = true
 		if pickup.is_magnetized:
 			pickup.speed += MAGNET_ACCELERATION * delta
@@ -323,8 +351,8 @@ func _trail(pickup: Pickup) -> void:
 		fx.emit(&"motes", pickup.position, Vector2.ONE * 0.12, Vector3.UP * 0.3, 0.3, 0.0, RunDirector.GOLD_COLOR)
 
 
-## Now and then a soul lying in wait sends up a thread of grey smoke, a heap of gold or a helm catches
-## the light and a potion glows; potions and helms turn slowly where they lie.
+## Now and then a soul lying in wait sends up a thread of grey smoke, a heap of gold or an item
+## catches the light and a potion glows; potions turn slowly where they lie.
 func _idle(pickup: Pickup) -> void:
 	if pickup.kind == Kind.POTION:
 		pickup.rotation.y += 0.01
@@ -366,6 +394,7 @@ func _take(kind: Kind) -> Pickup:
 	pickup.settled = false
 	pickup.is_magnetized = false
 	pickup.speed = 0.0
+	pickup.held_off = false
 	return pickup
 
 
@@ -395,8 +424,6 @@ func _create(kind: Kind) -> Pickup:
 			# Its beam: a faint column of light in the item's rarity color.
 			var beam := MeshInstance3D.new()
 			beam.mesh = _beam_mesh
-			beam.position.y = BEAM_HEIGHT * 0.5 / ITEM_SIZE
-			beam.scale = Vector3.ONE / ITEM_SIZE
 			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var glow := ShaderMaterial.new()
 			glow.shader = BEAM_SHADER
@@ -414,18 +441,6 @@ func _release(index: int) -> void:
 	_active.pop_back()
 	pickup.visible = false
 	_pools[pickup.kind].append(pickup)
-
-
-## The mesh of a prop model (art/blender/props.py) wearing the game's materials (PropLook).
-static func _dressed_mesh(model: PackedScene) -> Mesh:
-	var scene := model.instantiate()
-	var source := (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
-	var mesh := source.duplicate() as Mesh
-	for surface in mesh.get_surface_count():
-		var material := source.surface_get_material(surface)
-		mesh.surface_set_material(surface, PropLook.MATERIALS.get(material.resource_name if material else "", material))
-	scene.free()
-	return mesh
 
 
 ## A small heap of gold coins, a few of them tilted against the others.

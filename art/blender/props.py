@@ -1,10 +1,9 @@
 """Props the hero breaks, opens or picks up in the Ash Fortress: a treasure chest whose lid swings
 open on its hinge (separate Body and Lid objects, the lid's origin on the hinge) with a heap of gold
-inside, three clay urns (a tall amphora, a squat pot and a jar), a healing potion (a red flask with
-a cork), and the items that lie where they dropped: a helm, a breastplate, a pair of boots, a
-sword and an amulet. Shapes only: each part carries a material name (wood, iron, gold, clay,
-clay_dark, glass_red, leather) that the game swaps for its own materials
-(scripts/world/prop_look.gd), so the props match the fortress.
+inside, three clay urns (a tall amphora, a squat pot and a jar) and a healing potion (a red flask
+with a cork). (The items that drop are built by items.py.) Shapes only: each part carries a
+material name (wood, iron, gold, clay, clay_dark, glass_red, leather) that the game swaps for its
+own materials (scripts/world/prop_look.gd), so the props match the fortress.
 
 blender --background --factory-startup --python art/blender/props.py -- [--export] [--render <folder>]
 --export writes models/props/<prop>.gltf; --render draws them side by side, the chest open beside a
@@ -156,64 +155,6 @@ def build_potion():
     return [potion]
 
 
-def build_helm():
-    """A kettle helm: a rounded iron dome over a wide brim, with a band of rivets."""
-    dome = P.lathe("helm_dome", rng, [(0.0, 0.17), (0.06, 0.172), (0.14, 0.158), (0.21, 0.122), (0.26, 0.07), (0.285, 0.022),
-                                      (0.29, 0.0)], sides=20, jitter=0.0)
-    brim = P.lathe("helm_brim", rng, [(0.0, 0.17), (0.0, 0.27), (0.016, 0.27), (0.03, 0.17)], sides=20, jitter=0.0)
-    band = P.lathe("helm_band", rng, [(0.05, 0.176), (0.075, 0.176)], sides=20, jitter=0.0, cap_top=False)
-    rivets = [P.block(f"rivet_{k}", (0.012, 0.012, 0.012), rng, jitter=0.0, bevel_width=0.004,
-                      location=(math.cos(k * math.tau / 10) * 0.178, math.sin(k * math.tau / 10) * 0.178, 0.062)) for k in range(10)]
-    helm = P.join([paint(dome, "iron"), paint(brim, "iron"), paint(band, "iron")] + [paint(r, "iron") for r in rivets], "Helm")
-    for polygon in helm.data.polygons:
-        polygon.use_smooth = True
-    return [helm]
-
-
-def build_breastplate():
-    """A breastplate lying on its back: a curved plate with a rolled collar, shoulder guards and a belt."""
-    plate = paint(half_cylinder("plate", 0.2, 0.46, location=(0.0, 0.0, 0.0)), "iron")
-    plate.rotation_euler = Euler((0.0, 0.0, math.pi * 0.5))
-    collar = paint(P.block("collar", (0.13, 0.035, 0.025), rng, jitter=0.0, bevel_width=0.012, location=(0.0, 0.24, 0.16)), "iron")
-    shoulders = [paint(half_cylinder(f"shoulder_{side}", 0.09, 0.16, location=(side * 0.25, 0.14, 0.02)), "iron") for side in (-1, 1)]
-    belt = paint(P.block("belt", (0.2, 0.03, 0.02), rng, jitter=0.0, bevel_width=0.008, location=(0.0, -0.21, 0.12)), "leather")
-    breastplate = P.join([plate, collar, belt] + shoulders, "Breastplate")
-    P.bake_transform(breastplate)
-    return [breastplate]
-
-
-def build_boots():
-    """A pair of leather boots, one standing, one fallen on its side."""
-    parts = []
-    for side, tilt in ((-1, 0.0), (1, 1.35)):
-        foot = P.block(f"boot_foot_{side}", (0.06, 0.13, 0.045), rng, jitter=0.0, bevel_width=0.025,
-                       location=(side * 0.1, 0.03, 0.045), rotation=(0.0, tilt, 0.0))
-        shaft = P.block(f"boot_shaft_{side}", (0.06, 0.06, 0.12), rng, jitter=0.0, bevel_width=0.02,
-                        location=(side * 0.1 + (0.12 if tilt else 0.0), -0.06, 0.15 if not tilt else 0.06),
-                        rotation=(0.0, tilt, 0.0))
-        cuff = P.block(f"boot_cuff_{side}", (0.07, 0.07, 0.02), rng, jitter=0.0, bevel_width=0.01,
-                       location=(side * 0.1 + (0.24 if tilt else 0.0), -0.06, 0.27 if not tilt else 0.06), rotation=(0.0, tilt, 0.0))
-        parts += [paint(foot, "leather"), paint(shaft, "leather"), paint(cuff, "iron")]
-    return [P.join(parts, "Boots")]
-
-
-def build_sword():
-    """A sword lying flat: steel blade, iron guard, leather grip and a gold pommel."""
-    parts = [paint(P.block("blade", (0.42, 0.032, 0.007), rng, jitter=0.0, bevel_width=0.004, location=(0.18, 0.0, 0.03)), "iron"),
-             paint(P.block("guard", (0.025, 0.12, 0.02), rng, jitter=0.0, bevel_width=0.008, location=(-0.26, 0.0, 0.03)), "iron"),
-             paint(P.block("grip", (0.09, 0.02, 0.02), rng, jitter=0.0, bevel_width=0.006, location=(-0.37, 0.0, 0.03)), "leather"),
-             paint(P.block("pommel", (0.03, 0.03, 0.03), rng, jitter=0.0, bevel_width=0.01, location=(-0.48, 0.0, 0.03)), "gold")]
-    return [P.join(parts, "Sword")]
-
-
-def build_amulet():
-    """An amulet: a gold ring of chain around a setting with a red stone."""
-    chain = paint(P.lathe("chain", rng, [(0.0, 0.15), (0.0, 0.17), (0.015, 0.17), (0.015, 0.15)], sides=20, jitter=0.0), "gold")
-    setting = paint(P.lathe("setting", rng, [(0.0, 0.07), (0.03, 0.065)], sides=12, jitter=0.0, location=(0.0, -0.2, 0.0)), "gold")
-    gem = paint(P.lathe("gem", rng, [(0.02, 0.05), (0.05, 0.03), (0.06, 0.0)], sides=8, jitter=0.0, location=(0.0, -0.2, 0.0)), "glass_red")
-    return [P.join([chain, setting, gem], "Amulet")]
-
-
 def export(name, objects):
     path = EXPORT % name
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -227,11 +168,6 @@ def build_all():
     for name in URNS:
         built[name] = build_urn(name)
     built["potion"] = build_potion()
-    built["helm"] = build_helm()
-    built["breastplate"] = build_breastplate()
-    built["boots"] = build_boots()
-    built["sword"] = build_sword()
-    built["amulet"] = build_amulet()
     return built
 
 
@@ -250,7 +186,7 @@ def render(folder, built):
     open_lid.rotation_euler = Euler((math.radians(-105.0), 0.0, 0.0))
     for index, name in enumerate(URNS):
         built[name][0].location = (2.9 + index * 0.75, 0.0, 0.0)
-    for index, name in enumerate(["potion", "helm", "breastplate", "boots", "sword", "amulet"]):
+    for index, name in enumerate(["potion"]):
         built[name][0].location = (5.1 + index * 0.7, 0.0, 0.0)
     scene = bpy.context.scene
     world = bpy.data.worlds.new("studio")
@@ -281,7 +217,7 @@ def main():
     built = build_all()
     if "--export" in sys.argv:
         export("chest", built["chest"])
-        for name in list(URNS) + ["potion", "helm", "breastplate", "boots", "sword", "amulet"]:
+        for name in list(URNS) + ["potion"]:
             export(name, built[name])
     if "--render" in sys.argv:
         render(sys.argv[sys.argv.index("--render") + 1], built)

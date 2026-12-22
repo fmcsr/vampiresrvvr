@@ -133,6 +133,18 @@ static func icon_slot(texture: Texture2D, size: float, accent: Color, lit := fal
 	return frame
 
 
+## An item's icon, size × size: its render in its own colors (or its slot's glyph in its rarity color).
+static func item_icon(item: Item, size: float) -> TextureRect:
+	return icon(item.icon(), size, item.icon_tint())
+
+
+## An item's icon in a small iron frame trimmed in its rarity color (lit: glowing).
+static func item_slot(item: Item, size: float, lit := false) -> PanelContainer:
+	var frame := icon_slot(null, size, item.color(), lit)
+	frame.add_child(item_icon(item, size - 16.0))
+	return frame
+
+
 ## A PanelContainer with an iron plate (accent tints the trim).
 static func plate(accent := UiTheme.GOLD, padding := 16.0, ornate := true) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -177,8 +189,8 @@ static func badge(text: String, color: Color) -> PanelContainer:
 	return panel
 
 
-## A bar for values from 0 to 1, with no percentage text: a dark iron groove and a fill that is
-## lighter at the top.
+## A bar for values from 0 to 1, with no percentage text: a dark groove, a fill that is lighter at
+## the top, and the kit's slim iron frame over both.
 static func bar(fill: Color, background := Color(0.03, 0.025, 0.02, 0.9)) -> ProgressBar:
 	var node := ProgressBar.new()
 	node.show_percentage = false
@@ -197,16 +209,26 @@ static func bar(fill: Color, background := Color(0.03, 0.025, 0.02, 0.9)) -> Pro
 	groove.set_corner_radius_all(2)
 	node.add_theme_stylebox_override("fill", fill_style)
 	node.add_theme_stylebox_override("background", groove)
+	var rim := Panel.new()
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rim_style := KitFrame.new()
+	rim_style.piece = "bar_frame"
+	rim_style.backing = false
+	rim_style.vignette = 0.0
+	rim.add_theme_stylebox_override("panel", rim_style)
+	place(rim, Vector4(0, 0, 1, 1), Vector4.ZERO)
+	node.add_child(rim)
 	return node
 
 
 ## An item: its icon in a frame of its rarity color, the name, rarity and slot, and the bonus
 ## lines with their stat icons.
-static func item_card(item: Item, icon_size := 52.0) -> HBoxContainer:
+## show_free: "· free kit" after the rarity (left out where the heading already says so).
+static func item_card(item: Item, icon_size := 52.0, show_free := true) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 12)
-	var frame := icon_slot(item.icon(), icon_size, item.color(), item.rarity >= Item.Rarity.RARE)
+	var frame := item_slot(item, icon_size, item.rarity >= Item.Rarity.RARE)
 	frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(frame)
 	var column := VBoxContainer.new()
@@ -216,13 +238,51 @@ static func item_card(item: Item, icon_size := 52.0) -> HBoxContainer:
 	row.add_child(column)
 	column.add_child(title(item.title, 17, item.color(), false, 700))
 	var kind := "%s %s" % [item.rarity_name(), item.slot_name().to_lower()]
-	column.add_child(label(kind + ("  ·  free kit" if item.free else ""), 14, UiTheme.TEXT_MUTED))
+	column.add_child(label(kind + ("  ·  free kit" if item.free and show_free else ""), 14, UiTheme.TEXT_MUTED))
+	var handling := item.handling()
+	if not handling.is_empty():
+		column.add_child(label("%s: %s" % [item.base, handling["note"]], 14, Color(0.78, 0.72, 0.6)))
 	for affix in item.affixes:
 		column.add_child(stat_line(affix["stat"], affix["value"]))
 	if item.is_armor():
 		var durability := "Durability %d / %d" % [ceili(item.durability), roundi(item.max_durability)]
 		column.add_child(label(durability + ("  ·  broken" if item.is_broken() else ""), 15, Color(0.72, 0.84, 1.0)))
 	return row
+
+
+## How item compares with worn, the one in its slot: "Compared with <worn>" and every stat either
+## has, with its value on item and the difference (green when it goes up, red when it goes down,
+## "lost" for one only worn has).
+static func comparison(item: Item, worn: Item, font_size := 16) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 2)
+	box.add_child(label("Compared with %s" % worn.title, font_size - 1, UiTheme.TEXT_MUTED))
+	var gains := item.totals()
+	var current := worn.totals()
+	for stat: String in Stats.DEFS:
+		if gains.has(stat) or current.has(stat):
+			box.add_child(_compare_line(stat, gains.get(stat, 0.0), current.get(stat, 0.0), gains.has(stat), font_size))
+	return box
+
+
+static func _compare_line(stat: String, value: float, worn_value: float, on_item: bool, font_size: int) -> HBoxContainer:
+	var line := stat_line(stat, value if on_item else worn_value, UiTheme.TEXT if on_item else UiTheme.TEXT_MUTED, font_size)
+	var delta := value - worn_value
+	var text := "same"
+	var color := UiTheme.TEXT_MUTED
+	if not on_item:
+		text = "lost"
+		color = UiTheme.DANGER
+	elif absf(delta) > 0.0001:
+		text = "%s%s" % ["+" if delta > 0.0 else "−", Stats.amount(stat, delta)]
+		color = UiTheme.GOOD if delta > 0.0 else UiTheme.DANGER
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(gap)
+	line.add_child(bold(text, font_size - 1, color))
+	return line
 
 
 ## One bonus: the stat's icon and its text ("Damage +8%").

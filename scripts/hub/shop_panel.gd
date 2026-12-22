@@ -3,7 +3,9 @@ extends HubPanel
 ## Shop tab: the free basic kit (one free basic item per slot, so a player who lost everything can
 ## always gear up) and today's wares, refreshed after every run. Bought items go to the stash.
 
-const CARD_SIZE := Vector2(330, 230)
+const CARD_SIZE := Vector2(290, 230)
+## The free kit's cards: five of them (one per slot) fit the camp's width at 1600 px.
+const BASIC_CARD_SIZE := Vector2(228, 176)
 
 var _basic_row: HBoxContainer
 var _stock_row: HBoxContainer
@@ -54,17 +56,19 @@ func _free_offer(slot: String) -> Control:
 	take.disabled = owned
 	take.pressed.connect(Profile.take_free_basic.bind(slot))
 	take.pressed.connect(func() -> void: Audio.play("equip"))
-	return _card(ItemGenerator.free_basic(slot), take)
+	return _card(ItemGenerator.free_basic(slot), take, BASIC_CARD_SIZE)
 
 
-## Item card on a plate trimmed in its rarity color, with its button underneath.
-func _card(item: Item, button: Button) -> PanelContainer:
-	var panel := UiKit.plate(item.color(), 14.0, item.rarity >= Item.Rarity.RARE)
-	panel.custom_minimum_size = CARD_SIZE
+## Item card on a plate lined in its rarity color, with its button underneath.
+func _card(item: Item, button: Button, size := CARD_SIZE) -> PanelContainer:
+	var panel := UiKit.plate(item.color(), 14.0, false)
+	panel.custom_minimum_size = size
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
 	panel.add_child(column)
-	var card := UiKit.item_card(item, 56.0)
+	# The free kit's own heading says it's free; its narrower cards leave that out and take a smaller icon.
+	var basic := item.free
+	var card := UiKit.item_card(item, 44.0 if basic else 56.0, not basic)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(card)
 	column.add_child(button)

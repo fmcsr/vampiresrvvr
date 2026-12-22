@@ -214,6 +214,7 @@ func _build_ruin() -> void:
 	hero.scale = Vector3.ONE * Player.MODEL_SCALE
 	hero.position = Vector3(0.0, 0.0, -1.0)
 	add_child(hero)
+	Player.dress(hero)
 	var player := hero.get_node("AnimationPlayer") as AnimationPlayer
 	player.get_animation(&"Idle").loop_mode = Animation.LOOP_LINEAR
 	player.play(&"Idle")

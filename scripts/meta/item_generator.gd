@@ -54,9 +54,13 @@ const ADJECTIVES := {
 	"damage_reduction_pct": "Warded", "gold_pct": "Greedy", "item_find_pct": "Lucky",
 }
 const LEGENDARY_NAMES: Array[String] = ["Shadoweater", "Ember Heart", "Frost Claw", "Bone King's", "Eternal Night", "Cursed"]
-## Common items that are always for sale in the shop.
-const BASIC_TITLES := {"weapon": "Rusty Sword", "helmet": "Leather Cap", "chest": "Tattered Robe", "boots": "Worn Boots",
+## Common items that are always for sale in the shop, and their bases: the hooded ranger the hero is
+## drawn as (a hood, a jerkin, boots), with a sword and a charm.
+const BASIC_TITLES := {"weapon": "Rusty Sword", "helmet": "Leather Hood", "chest": "Patched Jerkin", "boots": "Worn Boots",
 		"trinket": "Bone Charm"}
+const BASIC_BASES := {"weapon": "Sword", "helmet": "Hood", "chest": "Jerkin", "boots": "Boots", "trinket": "Charm"}
+## The free kit's chest armor before it became the jerkin (older saves hold it).
+const OLD_BASIC_CHEST := "Tattered Robe"
 
 
 ## The shop's basic item: fixed name and a fixed value in the middle of the range.
@@ -65,6 +69,7 @@ static func basic(slot: String) -> Item:
 	item.id = _new_id()
 	item.slot = slot
 	item.rarity = Item.Rarity.COMMON
+	item.base = BASIC_BASES[slot]
 	item.title = BASIC_TITLES[slot]
 	var stat: String = IMPLICITS[slot][0]
 	var bounds: Array = RANGES[stat]
@@ -73,6 +78,15 @@ static func basic(slot: String) -> Item:
 		item.max_durability = base_durability(slot, item.rarity)
 		item.durability = item.max_durability
 	return item
+
+
+## The base an item's title names (its last word, "Bone King's Treads"), or the slot's first one
+## (saves from before items kept their base, and the old free "Leather Cap").
+static func base_from_title(slot: String, title: String) -> String:
+	var words := title.split(" ", false)
+	var last := words[-1] if not words.is_empty() else ""
+	var bases: Array = BASES.get(slot, ["Sword"])
+	return last if last in bases else bases[0]
 
 
 ## What a whole piece of armor of this slot and rarity holds.
@@ -113,6 +127,7 @@ static func roll(rarity: int, slot := "") -> Item:
 	item.id = _new_id()
 	item.slot = slot if slot != "" else Item.SLOTS.pick_random()
 	item.rarity = rarity
+	item.base = (BASES[item.slot] as Array).pick_random()
 	var implicit: String = (IMPLICITS[item.slot] as Array).pick_random()
 	item.affixes.append(_roll_affix(implicit, rarity))
 	var pool: Array = RANGES.keys().filter(func(stat: String) -> bool: return stat != implicit)
@@ -147,11 +162,10 @@ static func _round(stat: String, value: float) -> float:
 
 
 static func _make_title(item: Item) -> String:
-	var base: String = (BASES[item.slot] as Array).pick_random()
 	if item.rarity == Item.Rarity.LEGENDARY:
-		return "%s %s" % [LEGENDARY_NAMES.pick_random(), base]
+		return "%s %s" % [LEGENDARY_NAMES.pick_random(), item.base]
 	var key: String = item.affixes[1]["stat"] if item.affixes.size() > 1 else item.affixes[0]["stat"]
-	return "%s %s" % [ADJECTIVES[key], base]
+	return "%s %s" % [ADJECTIVES[key], item.base]
 
 
 static func _pick_rarity(weights: Array) -> int:

@@ -21,7 +21,7 @@ const FINAL_BOSS_ITEMS := 2
 ## Healing potions every boss leaves when it dies.
 const BOSS_POTIONS := 3
 ## How many found items the run's bag holds.
-const BAG_SIZE := 8
+const BAG_SIZE := 12
 ## The clock ticks every second for the last this many seconds before the gate closes.
 const TICK_SECONDS := 10
 
@@ -168,6 +168,22 @@ func take_off(slot: String) -> bool:
 	Game.player.refresh_equipment()
 	loot_changed.emit()
 	Audio.play("unequip")
+	return true
+
+
+## Inventory: puts an item from the bag, or one worn, on the ground by the hero, to make room. It
+## lies there (and doesn't fly back) until the hero has walked off and come back for it.
+func drop(item: Item) -> bool:
+	if items.has(item):
+		items.erase(item)
+	elif Profile.equipped.get(item.slot) == item:
+		Profile.wear(item.slot, null)
+		Game.player.refresh_equipment()
+	else:
+		return false
+	loot_changed.emit()
+	Game.pickups.spawn_item(Game.player.global_position, item, true)
+	Audio.play("unequip", 0.85)
 	return true
 
 

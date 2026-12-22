@@ -58,6 +58,23 @@ const BURN_COLOR := Color(1.0, 0.5, 0.15)
 ## Quiet damage (lava) grunts at most this often (s).
 const QUIET_HURT_SOUND_GAP := 0.7
 const MODEL_SCENE := preload("res://models/hero/hero.gltf")
+## Which of the hero model's meshes each worn base shows, by slot ("" for none worn): the rest of a
+## slot's meshes are hidden, and those no slot names (the arms, head and eyes) always show. Under the
+## robe only the legs below its hem show, so the thighs can't push through its skirt. Built by
+## art/blender/hero_gear.py (keep in step with its LOOKS).
+const WORN_LOOKS := {
+	"helmet": {"": ["Hair", "Beard"], "Hood": ["Male_Ranger_Head_Hood", "Beard"], "Coif": ["Coif"], "Helm": ["Coif", "Helm"],
+		"Sallet": ["Sallet"]},
+	"chest": {"": ["Shirt", "Male_Ranger_Arms_Bracer", "Male_Ranger_Legs"],
+		"Jerkin": ["Male_Ranger_Body", "Male_Ranger_Body_Belt_1", "Male_Ranger_Body_Belt_2", "Male_Ranger_Acc_Pauldron",
+			"Male_Ranger_Arms_Bracer", "Male_Ranger_Legs"],
+		"Robe": ["Robe", "Robe_Legs"],
+		"Hauberk": ["Hauberk", "Male_Ranger_Arms_Bracer", "Male_Ranger_Legs"],
+		"Cloak": ["Male_Ranger_Body", "Male_Ranger_Body_Belt_1", "Male_Ranger_Body_Belt_2", "Male_Ranger_Arms_Bracer",
+			"Male_Ranger_Legs", "Cloak"]},
+	"boots": {"": ["Wraps"], "Boots": ["Male_Ranger_Feet_Boots"], "Greaves": ["Male_Ranger_Feet_Boots", "Greaves"],
+		"Treads": ["Treads"], "Sabatons": ["Sabatons"]},
+}
 ## The hero is 1.82 m tall at scale 1; this brings it to the 2 m of the collision capsule.
 const MODEL_SCALE := 2.0 / 1.82
 ## Sword Swing animations, used in turn.
@@ -158,8 +175,12 @@ var _is_spinning := false
 ## Permanent bonuses read from the profile at the start of the run: {stat: value}.
 var _meta: Dictionary = {}
 var _swing_index := 0
-## The model's visible meshes, for the red hurt overlay.
+## How the worn weapon handles (Item.WEAPON_HANDLING; a sword's with none).
+var _handling: Dictionary = Item.WEAPON_HANDLING["Sword"]
+## The model's meshes, for the red hurt overlay.
 var _meshes: Array[MeshInstance3D] = []
+## The hero model (MODEL_SCENE) under _model.
+var _body: Node3D
 
 static var _hurt_material: StandardMaterial3D
 
@@ -325,11 +346,39 @@ func take_damage(amount: float, quiet := false) -> void:
 		animator.play_upper(&"Hit", 0.35)
 
 
-## The gear worn changed (during a run, from the inventory): bonuses and armor follow it.
+## The gear worn changed (during a run, from the inventory): bonuses, armor and the hero's look follow
+## it.
 func refresh_equipment() -> void:
 	_meta = Profile.bonuses()
 	_recalculate_stats()
 	_sum_armor()
+	if _body:
+		dress(_body)
+
+
+## Dresses a hero model (MODEL_SCENE) in the gear worn: the pieces of the worn helmet, chest armor and
+## boots show and the rest hide (WORN_LOOKS), and the weapon in hand takes the worn one's shape.
+static func dress(model: Node3D) -> void:
+	for slot: String in WORN_LOOKS:
+		var worn: Item = Profile.equipped.get(slot)
+		var looks: Dictionary = WORN_LOOKS[slot]
+		var shown: Array = looks.get(worn.base if worn else "", looks[""])
+		for base: String in looks:
+			for mesh_name: String in looks[base]:
+				var mesh := model.find_child(mesh_name, true, false) as Node3D
+				if mesh:
+					mesh.visible = mesh_name in shown
+	hold_weapon(model)
+
+
+## The weapon in the hand of a hero model (MODEL_SCENE: the "Sword" on its right hand's bone,
+## hero.py) takes the shape of the one worn, a sword when none is: every weapon model is built the
+## way the hand holds it (art/blender/items.py).
+static func hold_weapon(model: Node3D) -> void:
+	var weapon: Item = Profile.equipped.get("weapon")
+	var held := model.find_child("Sword", true, false) as MeshInstance3D
+	if held:
+		held.mesh = PropLook.item_mesh(weapon.base if weapon else "Sword")
 
 
 ## Armor pieces worn.
@@ -355,6 +404,7 @@ func _sum_armor() -> void:
 ## and the rest takes its share. Returns how much the armor took.
 func _wear_down_armor(amount: float) -> float:
 	var left := amount
+	var broken: Array[Item] = []
 	while left > 0.001:
 		var whole := armor_pieces().filter(func(piece: Item) -> bool: return piece.durability > 0.0)
 		if whole.is_empty():
@@ -366,7 +416,9 @@ func _wear_down_armor(amount: float) -> float:
 			left -= taken
 			if piece.durability <= 0.0:
 				piece.durability = 0.0
-				_break_armor(piece)
+				broken.append(piece)
+	if not broken.is_empty():
+		_break_armor(broken)
 	_sum_armor()
 	return amount - left
 
@@ -504,9 +556,11 @@ func _build_model() -> void:
 	model.rotation.y = PI
 	model.scale = Vector3.ONE * MODEL_SCALE
 	_model.add_child(model)
+	_body = model
+	dress(model)
+	# Every mesh, shown or not: gear put on later takes the hurt overlay too.
 	for mesh in model.find_children("*", "MeshInstance3D", true, false):
-		if mesh.visible:
-			_meshes.append(mesh)
+		_meshes.append(mesh)
 	animator = CharacterAnimator.new()
 	model.add_child(animator)
 	animator.setup(MODEL_SCALE)
@@ -638,9 +692,14 @@ func _tick_drink(delta: float) -> void:
 		clear_modifier(Modifier.MOVE_SPEED, "drink")
 
 
-## A piece of armor is used up: it falls apart in a clatter (repaired in the camp, or replaced).
-func _break_armor(piece: Item) -> void:
-	Fx.floating_text(global_position + Vector3.UP * 2.4, "%s broke" % piece.title, ARMOR_COLOR)
+## Armor used up by one hit: it falls apart in a clatter (repaired in the camp, or replaced), told
+## in one line however many pieces broke.
+func _break_armor(pieces: Array[Item]) -> void:
+	var names: Array[String] = []
+	for piece in pieces:
+		names.append(piece.title)
+	var listed := names[0] if names.size() == 1 else "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
+	Fx.floating_text(global_position + Vector3.UP * 2.4, "%s broke" % listed, ARMOR_COLOR)
 	PowerFx.node().debris(global_position + Vector3.UP, 8, Vector2(0.05, 0.12), Vector2(1.5, 3.5), Vector2(2.0, 4.0),
 			Color(0.45, 0.45, 0.5), 1.0)
 	Audio.play("gate_break", 1.6, -6.0)
@@ -696,6 +755,11 @@ func _camera_relative(input: Vector2) -> Vector3:
 	return right.normalized() * input.x - forward.normalized() * input.y
 
 
+## How far a swing reaches now (m): boons and the worn weapon's handling included.
+func swing_reach() -> float:
+	return attack_reach * (1.0 + BoonLibrary.total(self, "reach")) * float(_handling["reach"])
+
+
 ## Sword Swing while the attack (left click) is held: one swing toward the mouse each attack
 ## interval; none while rolling, dashing or spinning.
 func _update_swing(delta: float) -> void:
@@ -709,11 +773,11 @@ func _update_swing(delta: float) -> void:
 ## One Sword Swing: a quarter ring toward direction; everyone in the arc is hit and everything
 ## breakable in it smashed.
 func swing(direction: Vector3) -> void:
-	_attack_timer = attack_interval / modifier(Modifier.ATTACK_SPEED)
-	var reach := attack_reach * (1.0 + BoonLibrary.total(self, "reach"))
-	var arc_degrees := minf(attack_arc_degrees + BoonLibrary.total(self, "arc"), 360.0)
+	_attack_timer = attack_interval / modifier(Modifier.ATTACK_SPEED) / float(_handling["speed"])
+	var reach := swing_reach()
+	var arc_degrees := minf((attack_arc_degrees + BoonLibrary.total(self, "arc")) * float(_handling["arc"]), 360.0)
 	var half_angle := deg_to_rad(arc_degrees * 0.5)
-	var damage := attack_damage * damage_multiplier()
+	var damage := attack_damage * damage_multiplier() * float(_handling["damage"])
 	var hit := Game.enemies_in_cone(global_position, direction, reach, half_angle)
 	for i in hit.size():
 		var enemy := hit[i]
@@ -741,6 +805,8 @@ func _recalculate_stats() -> void:
 	health_regen = BoonLibrary.total(self, "regen") + meta_value("regen")
 	cooldown_multiplier = pow(1.0 - BoonLibrary.value("haste"), rank("haste")) * (1.0 - meta_value("cooldown_pct"))
 	damage_reduction = meta_value("damage_reduction_pct")
+	var weapon: Item = Profile.equipped.get("weapon")
+	_handling = weapon.handling() if weapon else Item.WEAPON_HANDLING["Sword"]
 	area_multiplier = 1.0 + meta_value("area_pct")
 	health = minf(health, max_health)
 	health_changed.emit(health, max_health)

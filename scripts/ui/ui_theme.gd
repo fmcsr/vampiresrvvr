@@ -1,8 +1,9 @@
 class_name UiTheme
 extends RefCounted
-## The game's look: dark iron plates with gold trim (IronFrame), Cinzel for titles and buttons,
-## Alegreya Sans for text. Builds the Theme that every screen uses (set on the root window) and
-## hands out the fonts and plate styles the code-built screens ask for.
+## The game's look: frames of blackened iron over dark leather from the interface kit (KitFrame,
+## rendered in Blender), Cinzel for titles and buttons, Alegreya Sans for text. Builds the Theme
+## that every screen uses (set on the root window) and hands out the fonts and frame styles the
+## code-built screens ask for.
 
 const GOLD := Color(0.86, 0.68, 0.38)
 const GOLD_BRIGHT := Color(1.0, 0.86, 0.56)
@@ -73,97 +74,89 @@ static func bold_font() -> Font:
 	return _font("bold", BOLD_FONT)
 
 
-## A plate for panels and cards. accent tints the trim (gold by default).
-static func plate(accent := GOLD, ornate := true, padding := 16.0) -> IronFrame:
-	var style := IronFrame.new()
-	style.trim = Color(accent, 0.75)
-	style.corner = 18.0 if ornate else 0.0
-	style.set_content_margin_all(padding)
+## A plate for panels and cards: the kit's iron frame (ornate: the big one with a corner piece on
+## each corner; else the slim card frame) over dark leather. An accent other than gold lights it
+## from inside and runs a thin line of it along the frame (an item's rarity, a warning).
+static func plate(accent := GOLD, ornate := true, padding := 16.0) -> KitFrame:
+	var style := KitFrame.new()
+	style.piece = "panel_frame" if ornate else "card_frame"
+	if not accent.is_equal_approx(GOLD):
+		style.glow = Color(accent, 0.14)
+		style.line = Color(accent, 0.5)
+	style.set_content_margin_all(maxf(padding, style.border() + 8.0))
 	return style
 
 
-## A small square frame for an icon (power, item or stat), with its trim in the given color.
-static func slot(accent: Color, lit := false) -> IronFrame:
-	var style := IronFrame.new()
-	style.fill_top = Color(0.08, 0.07, 0.065, 0.95)
-	style.fill_bottom = Color(0.03, 0.028, 0.026, 0.95)
-	style.trim = accent if lit else Color(accent.darkened(0.35), 0.85)
-	style.trim_inset = 3.0
-	style.corner = 6.0
-	style.glow = Color(accent, 0.28) if lit else Color(0.0, 0.0, 0.0, 0.0)
-	style.set_content_margin_all(6.0)
+## A small square frame for an icon (power, item or stat): an iron rim around a sunken floor, a thin
+## line in the given color inside it, glowing when lit (the active or selected one).
+static func slot(accent: Color, lit := false) -> KitFrame:
+	var style := KitFrame.new()
+	style.piece = "slot_frame"
+	style.backing = false
+	style.vignette = 0.0
+	style.line = Color(accent, 0.95 if lit else 0.42)
+	style.line_width = 1.5 if lit else 1.0
+	style.glow = Color(accent, 0.34 if lit else 0.07)
+	style.glow_width = 18.0
+	style.set_content_margin_all(maxf(6.0, style.border() + 1.0))
 	return style
 
 
-## Styles for every state of a button of the given kind; accent tints secondary buttons.
+## Styles for every state of a button of the given kind: an iron rim around a face of blood red
+## (primary, danger: a diamond stud on each end) or dark iron (secondary); quiet buttons
+## (navigation and list rows) have none until hovered, then a faint plate lined in accent.
 static func button_styles(kind: Kind, accent := GOLD) -> Dictionary:
-	var normal := IronFrame.new()
-	var hover := IronFrame.new()
-	var pressed := IronFrame.new()
-	var disabled := IronFrame.new()
-	for style: IronFrame in [normal, hover, pressed, disabled]:
-		style.corner = 6.0
-		style.trim_inset = 3.0
-		style.content_margin_left = 16.0
-		style.content_margin_right = 16.0
+	var styles := {}
+	var family := "primary" if kind == Kind.PRIMARY or kind == Kind.DANGER else "secondary"
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var style := KitFrame.new()
+		style.backing = false
+		style.vignette = 0.0
+		if kind == Kind.QUIET:
+			style.piece = ""
+			style.content_margin_left = 10.0
+			style.content_margin_right = 10.0
+		else:
+			style.piece = "button_%s_%s" % [family, state]
+			style.studs = family == "primary"
+			style.content_margin_left = 22.0
+			style.content_margin_right = 22.0
 		style.content_margin_top = 7.0
 		style.content_margin_bottom = 7.0
-	match kind:
-		Kind.PRIMARY:
-			normal.fill_top = Color(0.42, 0.09, 0.06, 0.98)
-			normal.fill_bottom = Color(0.2, 0.04, 0.03, 0.98)
-			normal.trim = GOLD
-			hover.fill_top = Color(0.55, 0.13, 0.08, 1.0)
-			hover.fill_bottom = Color(0.27, 0.06, 0.04, 1.0)
-			hover.trim = GOLD_BRIGHT
-			hover.glow = Color(1.0, 0.6, 0.3, 0.3)
-			pressed.fill_top = Color(0.22, 0.05, 0.03, 1.0)
-			pressed.fill_bottom = Color(0.34, 0.08, 0.05, 1.0)
-			pressed.trim = GOLD_BRIGHT
-		Kind.DANGER:
-			normal.fill_top = Color(0.2, 0.06, 0.05, 0.97)
-			normal.fill_bottom = Color(0.1, 0.03, 0.03, 0.97)
-			normal.trim = Color(0.75, 0.28, 0.22)
-			hover.fill_top = Color(0.32, 0.08, 0.06, 1.0)
-			hover.fill_bottom = Color(0.15, 0.04, 0.03, 1.0)
-			hover.trim = DANGER
-			hover.glow = Color(1.0, 0.3, 0.2, 0.25)
-			pressed.fill_top = Color(0.12, 0.03, 0.03, 1.0)
-			pressed.fill_bottom = Color(0.22, 0.06, 0.05, 1.0)
-			pressed.trim = DANGER
-		Kind.QUIET:
-			for style: IronFrame in [normal, hover, pressed, disabled]:
-				style.content_margin_left = 10.0
-				style.content_margin_right = 10.0
-			for style: IronFrame in [normal, disabled]:
-				style.fill_top = Color(0.0, 0.0, 0.0, 0.0)
-				style.fill_bottom = Color(0.0, 0.0, 0.0, 0.0)
-				style.edge = Color(0.0, 0.0, 0.0, 0.0)
-				style.trim = Color(0.0, 0.0, 0.0, 0.0)
-				style.grain = 0.0
-			hover.fill_top = Color(0.14, 0.12, 0.1, 0.8)
-			hover.fill_bottom = Color(0.08, 0.07, 0.06, 0.8)
-			hover.trim = Color(accent, 0.5)
-			hover.corner = 0.0
-			pressed.trim = accent
-			pressed.glow = Color(accent, 0.2)
-		_:
-			normal.trim = Color(accent.darkened(0.3), 0.9)
-			hover.fill_top = Color(0.15, 0.13, 0.11, 0.98)
-			hover.fill_bottom = Color(0.08, 0.07, 0.06, 0.98)
-			hover.trim = accent.lightened(0.15)
-			hover.glow = Color(accent, 0.18)
-			pressed.fill_top = Color(0.05, 0.045, 0.04, 1.0)
-			pressed.fill_bottom = Color(0.11, 0.1, 0.09, 1.0)
-			pressed.trim = accent.lightened(0.2)
-			pressed.glow = Color(accent, 0.25)
-	disabled.fill_top = Color(0.07, 0.065, 0.06, 0.85)
-	disabled.fill_bottom = Color(0.04, 0.038, 0.035, 0.85)
-	disabled.trim = Color(0.32, 0.3, 0.28, 0.7)
-	disabled.corner = 0.0
-	disabled.grain = 0.0
-	return {"normal": normal, "hover": hover, "pressed": pressed, "hover_pressed": pressed,
-			"disabled": disabled, "focus": StyleBoxEmpty.new()}
+		styles[state] = style
+	if kind == Kind.QUIET:
+		var hover: KitFrame = styles["hover"]
+		hover.fill = Color(0.06, 0.05, 0.045, 0.75)
+		hover.glow = Color(accent, 0.1)
+		hover.line = Color(accent, 0.35)
+		var pressed: KitFrame = styles["pressed"]
+		pressed.fill = Color(0.07, 0.055, 0.045, 0.85)
+		pressed.glow = Color(accent, 0.22)
+		pressed.line = Color(accent, 0.8)
+	elif kind == Kind.DANGER:
+		for state: String in ["normal", "hover", "pressed"]:
+			(styles[state] as KitFrame).glow = Color(DANGER, 0.12)
+	return {"normal": styles["normal"], "hover": styles["hover"], "pressed": styles["pressed"],
+			"hover_pressed": styles["pressed"], "disabled": styles["disabled"], "focus": StyleBoxEmpty.new()}
+
+
+## Styles for a big clickable card (a boon on level-up): the card frame over leather, lit from
+## inside in accent when hovered and more when pressed.
+static func card_styles(accent: Color) -> Dictionary:
+	var styles := {}
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var style := KitFrame.new()
+		style.piece = "card_frame"
+		style.line = Color(accent, 0.3)
+		style.set_content_margin_all(style.border() + 8.0)
+		styles[state] = style
+	(styles["hover"] as KitFrame).glow = Color(accent, 0.22)
+	(styles["hover"] as KitFrame).line = Color(accent, 0.75)
+	(styles["pressed"] as KitFrame).glow = Color(accent, 0.35)
+	(styles["pressed"] as KitFrame).line = accent
+	(styles["disabled"] as KitFrame).line = Color(0.0, 0.0, 0.0, 0.0)
+	return {"normal": styles["normal"], "hover": styles["hover"], "pressed": styles["pressed"],
+			"hover_pressed": styles["pressed"], "disabled": styles["disabled"], "focus": StyleBoxEmpty.new()}
 
 
 static func _font(key: String, path: String) -> Font:
@@ -199,10 +192,13 @@ static func _build() -> Theme:
 	built.set_font("font", "TooltipLabel", body_font())
 	built.set_font_size("font_size", "TooltipLabel", 16)
 
-	var line := StyleBoxLine.new()
-	line.color = Color(GOLD_DIM, 0.7)
-	line.grow_begin = -6.0
-	line.grow_end = -6.0
+	# The kit's thin iron rule.
+	var line := KitFrame.new()
+	line.piece = "divider_line"
+	line.backing = false
+	line.vignette = 0.0
+	line.content_margin_top = 4.0
+	line.content_margin_bottom = 4.0
 	built.set_stylebox("separator", "HSeparator", line)
 	built.set_constant("separation", "HSeparator", 12)
 

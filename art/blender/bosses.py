@@ -235,6 +235,9 @@ def render(folder):
     for path, clip, x, scale in lineup:
         before = set(bpy.data.actions)
         rig = next(obj for obj in K.import_gltf(path) if obj.type == 'ARMATURE')
+        if path == H.EXPORT:
+            # The hero holds every piece of gear it can wear: show the free kit's.
+            H.G.show(rig, H.KIT)
         rig.location.x = x
         rig.scale = (scale, scale, scale)
         action = next(a for a in bpy.data.actions if a not in before and a.name.split(".")[0] == clip)

@@ -6,10 +6,13 @@ extends HubPanel
 
 const GEAR_SLOT_SIZE := 64.0
 const POWER_SLOT_SIZE := 76.0
+## A power slot's button, its name under the icon; five of them fit the camp at 1600 px.
+const POWER_SLOT_WIDTH := 112.0
 
 
-## The hero in its own little 3D world: standing on a platform of volcanic paving among scanned rocks,
-## lit by a burning fire pit in front of it and a cold moon behind, like the fortress at night.
+## The hero in its own little 3D world, dressed in the gear worn: standing on a platform of volcanic
+## paving among scanned rocks, lit by a burning fire pit in front of it and a cold moon behind, like
+## the fortress at night.
 class HeroPreview extends SubViewportContainer:
 	const TURN_PER_PIXEL := 0.01
 	const FLOOR := preload("res://materials/fortress/flagstone.tres")
@@ -21,6 +24,7 @@ class HeroPreview extends SubViewportContainer:
 			[Vector3(-0.2, 0.0, -1.35), 0.35]]
 
 	var _pivot: Node3D
+	var _model: Node3D
 	var _fire: OmniLight3D
 	var _time := 0.0
 
@@ -93,11 +97,12 @@ class HeroPreview extends SubViewportContainer:
 
 		_pivot = Node3D.new()
 		viewport.add_child(_pivot)
-		var model := Player.MODEL_SCENE.instantiate() as Node3D
-		model.scale = Vector3.ONE * Player.MODEL_SCALE
-		_pivot.add_child(model)
+		_model = Player.MODEL_SCENE.instantiate() as Node3D
+		_model.scale = Vector3.ONE * Player.MODEL_SCALE
+		_pivot.add_child(_model)
 		_pivot.rotation.y = deg_to_rad(-18.0)
-		var player := model.get_node("AnimationPlayer") as AnimationPlayer
+		Player.dress(_model)
+		var player := _model.get_node("AnimationPlayer") as AnimationPlayer
 		player.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
 		player.play("Idle")
 
@@ -105,6 +110,11 @@ class HeroPreview extends SubViewportContainer:
 		camera.fov = 30.0
 		viewport.add_child(camera)
 		camera.look_at_from_position(Vector3(0.0, 1.9, 6.4), Vector3(0.0, 1.05, 0.0))
+
+	## The gear worn changed: the hero's look follows it.
+	func refresh() -> void:
+		if _model:
+			Player.dress(_model)
 
 	func _process(delta: float) -> void:
 		_time += delta
@@ -170,6 +180,7 @@ class HeroPreview extends SubViewportContainer:
 			accept_event()
 
 
+var _preview: HeroPreview
 var _gear_box: VBoxContainer
 var _bonus_box: VBoxContainer
 var _power_row: HBoxContainer
@@ -181,7 +192,7 @@ func _ready() -> void:
 	add_child(row)
 
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 310
+	left.custom_minimum_size.x = 300
 	left.add_theme_constant_override("separation", 10)
 	row.add_child(left)
 	left.add_child(heading("Gear you take in"))
@@ -193,10 +204,10 @@ func _ready() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle.add_theme_constant_override("separation", 10)
 	row.add_child(middle)
-	var preview := HeroPreview.new()
-	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	preview.custom_minimum_size = Vector2(300, 300)
-	middle.add_child(preview)
+	_preview = HeroPreview.new()
+	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview.custom_minimum_size = Vector2(300, 300)
+	middle.add_child(_preview)
 	middle.add_child(heading("Powers"))
 	_power_row = HBoxContainer.new()
 	_power_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -204,7 +215,7 @@ func _ready() -> void:
 	middle.add_child(_power_row)
 
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 280
+	right.custom_minimum_size.x = 250
 	right.add_theme_constant_override("separation", 10)
 	row.add_child(right)
 	right.add_child(heading("Bonuses"))
@@ -214,6 +225,7 @@ func _ready() -> void:
 
 
 func refresh() -> void:
+	_preview.refresh()
 	UiKit.clear(_gear_box)
 	for slot in Item.SLOTS:
 		_gear_box.add_child(_gear_slot(slot))
@@ -241,12 +253,13 @@ func _gear_slot(slot: String) -> Button:
 	row.add_theme_constant_override("separation", 12)
 	UiKit.place(row, Vector4(0, 0, 1, 1), Vector4(8, 0, -8, 0))
 	button.add_child(row)
-	var accent := item.color() if item else UiTheme.TEXT_MUTED
-	var frame := UiKit.icon_slot(UiKit.icon_texture(Item.SLOT_ICONS[slot]), GEAR_SLOT_SIZE, accent,
-			item != null and item.rarity >= Item.Rarity.RARE)
-	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if item == null:
+	var frame: PanelContainer
+	if item:
+		frame = UiKit.item_slot(item, GEAR_SLOT_SIZE, item.rarity >= Item.Rarity.RARE)
+	else:
+		frame = UiKit.icon_slot(UiKit.icon_texture(Item.SLOT_ICONS[slot]), GEAR_SLOT_SIZE, UiTheme.TEXT_MUTED)
 		frame.modulate.a = 0.55
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(frame)
 	var text := VBoxContainer.new()
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -275,7 +288,10 @@ func _dash_slot() -> Button:
 		frame.add_child(UiKit.icon(SkillLibrary.icon(skill_id), POWER_SLOT_SIZE - 16.0, Color(UiTheme.TEXT_MUTED, 0.45)))
 		frame.move_child(frame.get_child(frame.get_child_count() - 1), 0)
 		var title := button.get_child(0).get_child(1) as Label
-		title.text = "%s: not learned" % SkillLibrary.title(skill_id)
+		title.text = SkillLibrary.title(skill_id)
+		var note := UiKit.label("not learned", 13, UiTheme.TEXT_MUTED)
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.get_child(0).add_child(note)
 	return button
 
 
@@ -283,7 +299,7 @@ func _dash_slot() -> Button:
 ## when given, instead of the slot's own).
 func _power_slot(index: int, skill_id: String, opens := "") -> Button:
 	var button := UiKit.button("", UiTheme.Kind.QUIET)
-	button.custom_minimum_size = Vector2(132, POWER_SLOT_SIZE + 64.0)
+	button.custom_minimum_size = Vector2(POWER_SLOT_WIDTH, POWER_SLOT_SIZE + 64.0)
 	var target := opens if opens != "" else skill_id
 	button.pressed.connect(func() -> void: navigate_requested.emit(2, target))
 	var column := VBoxContainer.new()

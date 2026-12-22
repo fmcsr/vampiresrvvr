@@ -15,3 +15,5 @@ var age := 0.0
 var hover := 0.0
 var is_magnetized := false
 var speed := 0.0
+## Dropped by the hero: it isn't pulled in until the hero has been out of its reach once.
+var held_off := false

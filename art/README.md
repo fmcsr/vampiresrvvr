@@ -42,6 +42,26 @@ The model's materials are named (`stone`, `stone_dark`, `ground`, `flagstone`, `
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/scan_props.py
 ```
 
+## Rebuilding the interface kit
+
+The menus' frames, slots and buttons and the HUD's orb ring are modelled and lit in Blender by `blender/ui_kit.py`: a frame is its cross-section (a molding with beads and a groove) swept around a rectangle, with corner pieces (a diamond boss holding a garnet, thorns running off it), dressed in blackened iron worn silver at the edges, and rendered from straight above at twice the size the game draws it. `--kit` writes every piece (or the ones named) into `ui/kit/` and `ui/kit/kit.json`, their sizes and nine-patch margins, which `KitFrame` (`scripts/ui/kit_frame.gd`) reads to draw them; `--mockup <folder>` renders a sample of each style in `STYLES` (iron, gold, stone), from which the user picked iron.
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/ui_kit.py -- --kit
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/ui_kit.py -- --kit panel_frame orb_frame
+```
+
+The pieces: `panel_frame` (big panels), `card_frame` (cards, rows, tooltips), `slot_frame`, buttons (`button_<primary|secondary>_<normal|hover|pressed|disabled>`, their end studs a piece of their own, `stud`, so they keep their shape at any height), `banner` (a title's plate), `divider` and `divider_line`, `bar_frame`, `orb_frame` (the HUD orbs' ring; its hole's radius is in the manifest) and `backing` (a seamless tile of dark leather; its noise runs around a torus in 4D so it tiles).
+
+## Rebuilding the items
+
+Every kind of item (`ItemGenerator.BASES`: four weapons, helmets, chest armors, boots and charms) is built in Blender by `blender/items.py` from turned profiles (`lathe`), tubes swept along a path (`sweep`), plates cut to an outline (`outline`), ridged blades (`blade`) and plain solids, each part painted with a material named for what it's made of (steel, iron, mail, gold, leather, cloth, wood, bone, stone, gems). `--export` writes `models/items/<base>.gltf` with plain materials of those names, which the game swaps for its own (`PropLook`); `--icons` renders `ui/items/<base>.png` (256 px, transparent) in Cycles with richer versions of the same materials: steel and iron worn bright at the edges, mail with rings, grained leather, woven wool, glowing stones, lit warm from the upper left with a cold rim light. A weapon is built the way the hero holds it, the middle of its grip at the origin and its blade up +Z with its flat sides to -Y and +Y, like the sword in `hero.py`, so the game can put any weapon in the hand.
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/items.py -- --export --icons
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/items.py -- --icons Sword Hood
+```
+
 ## Rebuilding the fire flipbooks
 
 Every fire in the game plays flipbooks of real fire (`shaders/fx/fire.gdshader`): `blender/fire_flipbook.py` simulates small fires with Mantaflow, renders them from the side in Cycles as glowing gas on black and packs the frames into atlases in `textures/fx/`. The flame (`fire_flipbook.png`, 40 frames of 256×352 px) is fuel from a burner that catches, licks upward in tongues and burns out; the burst (`fire_burst.png`, 28 frames of 256×256 px), for the fireballs, is fuel flung out in every direction that blooms into a ragged fireball and burns away. An atlas holds its fire's heat as seen from the front (red) and from the side (green); the shader colors it. Rebuild both, or the ones you name:
@@ -70,7 +90,10 @@ Then export the model with the clips the game plays (`CLIPS` in the script, plus
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --export
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --sheet /absolute/folder Sword_Regular_A Roll
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --gear /absolute/folder
 ```
+
+The export also carries every piece of gear the hero can wear, built onto its rig by `blender/hero_gear.py`; the game shows the pieces of what's worn and hides the rest (`Player.dress()`, from `Player.WORN_LOOKS`, which follows `LOOKS` in the script). The ranger's hood, jerkin and boots and the peasant's shirt and foot wraps (`Modular Parts`) are used as they are; the hair and beard come from the base characters' hairstyles, held by the head bone, their grey texture tinted brown (the eyebrows too). The coif is the hood pulled in onto the head, the robe and hauberk the shirt swelled out, the greaves and sabatons made on the boots; helmet shells, skirts and the cloak are built around the body from rays cast at it. Weights come along with the pieces made from the packs' parts and are set by where they sit for the built ones (helmets on the head, skirts from the hips toward the thighs, the cloak down the spine). Built and reshaped pieces are painted procedurally and baked into a texture each (`art/build/hero_gear/`, not committed; the export copies them beside the model). `--gear` renders every look standing and running, from the front and the back, to check the fit.
 
 ## Motion-captured walks
 
@@ -102,12 +125,15 @@ They use the same packs (see above), and the bosses and the horde's walks need t
 | `blender/desert_crypt_kit.py` | The desert crypt pieces, with each piece's palette and texture size |
 | `blender/ash_fortress.py` | The Ash Fortress map: its layout tables, the model (walls with battlements and broken tops, torches), the scattered rocks and props, and the export of its model and layout |
 | `blender/scan_props.py` | Lighter copies of the Poly Haven scans the fortress scatters |
+| `blender/ui_kit.py` | The interface kit: frames, slots, buttons, the orb ring and the leather backing, modelled and rendered into `ui/kit/` with their nine-patch margins |
 | `blender/fire_flipbook.py` | The fire flipbooks: a flame and a burst simulated with Mantaflow, rendered in Cycles and packed into atlases for the fire shader |
 | `blender/hero.py` | The hero: outfit, head and sword on the animation library's rig, the clip table, contact sheets and the export |
+| `blender/hero_gear.py` | What the hero can wear: every kind of helmet, chest armor and boots, hair and a beard, built onto its rig, painted and baked, and `LOOKS`, which pieces each shows |
 | `blender/skeleton.py` | The skeleton horde: the parts bound to the rig, the three types' gear, the clip table and the export |
 | `blender/bosses.py` | The three bosses and the elites: outfits or a skeleton, weapons, glowing eyes, the clip tables and the export |
 | `blender/mocap.py` | Motion capture onto the rig: BVH reading, gait cycles, retargeting into seamless loops (100STYLE) |
-| `blender/props.py` | The chest (its lid on a hinge, gold inside), three clay urns, the healing potion and the armor helm; their parts only name their material, which the game swaps for its own (`--export`, `--render <folder>`) |
+| `blender/props.py` | The chest (its lid on a hinge, gold inside), three clay urns, and the healing potion; their parts only name their material, which the game swaps for its own (`--export`, `--render <folder>`) |
+| `blender/items.py` | The twenty kinds of item: models for the game (`--export`) and icons rendered from them (`--icons`) |
 | `sources/` | Downloaded source packs the scripts build from (not committed) |
 | `build/` | Baked textures before export (not committed) |
 

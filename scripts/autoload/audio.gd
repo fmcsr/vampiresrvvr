@@ -99,6 +99,8 @@ var _music_index := 0
 var _music_track := ""
 ## Set by quit_quietly(): nothing new starts while the game shuts down.
 var _quitting := false
+## Set by silence(): nothing is heard (the tests), whatever the settings say.
+var _silenced := false
 
 
 func _ready() -> void:
@@ -297,10 +299,38 @@ func _fade(index: int, target_db: float, stop_after: bool) -> void:
 	_music_tweens[index] = tween
 
 
+## Nothing is heard while on (the tests): sounds still play, into a muted master bus.
+func silence(on: bool) -> void:
+	_silenced = on
+	_apply_volumes()
+
+
+## True when nothing can be heard: silenced, muted in dev mode or the master volume at nothing.
+func is_muted() -> bool:
+	return AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Master"))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Dev mode (temporary): M turns all sound off and on.
+	var key := event as InputEventKey
+	if Settings.dev_mode and key and key.pressed and not key.echo and key.physical_keycode == KEY_M:
+		toggle_dev_mute()
+		get_viewport().set_input_as_handled()
+
+
+## Dev mode (temporary): the sound off if it was on, on if it was off (saved).
+func toggle_dev_mute() -> void:
+	Settings.set_value("dev_muted", not Settings.dev_muted)
+	Game.announce("Sound off" if Settings.dev_muted else "Sound on")
+
+
 func _apply_volumes() -> void:
 	_set_bus_volume(&"Master", Settings.master_volume)
 	_set_bus_volume(MUSIC_BUS, Settings.music_volume)
 	_set_bus_volume(EFFECTS_BUS, Settings.effects_volume)
+	# Dev mode (temporary): its mute.
+	if _silenced or (Settings.dev_mode and Settings.dev_muted):
+		AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Master"), true)
 
 
 static func _set_bus_volume(bus: StringName, linear: float) -> void:

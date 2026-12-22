@@ -15,6 +15,7 @@ const SECTIONS := {
 	"screen_shake": "gameplay",
 	# Dev mode (temporary)
 	"dev_mode": "dev",
+	"dev_muted": "dev",
 }
 
 ## Volumes are linear, 0..1.
@@ -27,6 +28,9 @@ var screen_shake := true
 ## with unlimited gold, cores and skill points; see Profile), and runs start with every power at
 ## max rank and Enhanced on the number keys instead of the loadout.
 var dev_mode := false
+## Dev mode (temporary): no sound at all while dev mode is on (M turns it back on and off); the
+## sounds will be replaced anyway, so testing starts silent.
+var dev_muted := true
 
 var _persist := true
 

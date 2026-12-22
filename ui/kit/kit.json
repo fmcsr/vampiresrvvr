@@ -1,0 +1,225 @@
+{
+ "pieces": {
+  "backing": {
+   "size": [
+    512,
+    512
+   ],
+   "tile": true
+  },
+  "banner": {
+   "margins": [
+    110,
+    0,
+    110,
+    0
+   ],
+   "outset": 6,
+   "size": [
+    640,
+    112
+   ]
+  },
+  "bar_frame": {
+   "border": 9,
+   "margins": [
+    20,
+    20,
+    20,
+    20
+   ],
+   "outset": 4,
+   "size": [
+    256,
+    48
+   ]
+  },
+  "button_primary_disabled": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "button_primary_hover": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "button_primary_normal": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "button_primary_pressed": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "button_secondary_disabled": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "button_secondary_hover": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "button_secondary_normal": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "button_secondary_pressed": {
+   "border": 14,
+   "margins": [
+    48,
+    30,
+    48,
+    30
+   ],
+   "outset": 6,
+   "size": [
+    360,
+    96
+   ]
+  },
+  "card_frame": {
+   "border": 21,
+   "margins": [
+    40,
+    40,
+    40,
+    40
+   ],
+   "outset": 10,
+   "size": [
+    256,
+    256
+   ]
+  },
+  "divider": {
+   "size": [
+    224,
+    64
+   ]
+  },
+  "divider_line": {
+   "margins": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "size": [
+    64,
+    16
+   ]
+  },
+  "orb_frame": {
+   "hole": 120,
+   "size": [
+    360,
+    360
+   ]
+  },
+  "panel_frame": {
+   "border": 47,
+   "margins": [
+    144,
+    144,
+    144,
+    144
+   ],
+   "outset": 24,
+   "size": [
+    512,
+    512
+   ]
+  },
+  "slot_frame": {
+   "border": 15,
+   "margins": [
+    28,
+    28,
+    28,
+    28
+   ],
+   "outset": 4,
+   "size": [
+    160,
+    160
+   ]
+  },
+  "stud": {
+   "size": [
+    48,
+    48
+   ]
+  }
+ },
+ "scale": 0.5,
+ "style": "iron"
+}

@@ -6,9 +6,14 @@ The packs aren't in the repo: download the free [Standard] versions of Universal
 Modular Character Outfits - Fantasy and Universal Animation Library 1 and 2 from quaternius.itch.io
 into art/sources/quaternius/ (see art/README.md for the layout).
 
-blender --background --factory-startup --python art/blender/hero.py -- [--export] [--sheet <folder>]
---export writes models/hero/hero.gltf (with its .bin and textures) holding the model and the clips the
-game plays (CLIPS). --sheet renders contact sheets of candidate clips (a few moments of each).
+The gear the hero can wear (every kind of helmet, chest armor and boots, and hair and a beard for a
+bare head) is built onto the same rig by hero_gear.py and exported with it; the game shows the pieces
+of what's worn and hides the rest (Player.dress).
+
+blender --background --factory-startup --python art/blender/hero.py -- [--export] [--sheet <folder>] [--gear <folder>]
+--export writes models/hero/hero.gltf (with its .bin and textures) holding the model, its gear and the
+clips the game plays (CLIPS). --sheet renders contact sheets of candidate clips (a few moments of each).
+--gear renders the hero in every look, standing and running, from the front and the back.
 """
 import math
 import os
@@ -21,6 +26,7 @@ from mathutils import Euler, Vector
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import painted as P  # noqa: E402
+import hero_gear as G  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCES = os.path.join(ROOT, "art", "sources", "quaternius")
@@ -330,7 +336,8 @@ def simplify_materials(objects):
     for obj in objects:
         for slot in obj.material_slots:
             material = slot.material
-            if material is None or material.node_tree is None:
+            # The gear's baked materials keep their own finish (steel and mail some shine).
+            if material is None or material.node_tree is None or material.name.startswith("Gear_"):
                 continue
             principled = next((n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
             if principled is None:
@@ -340,15 +347,18 @@ def simplify_materials(objects):
                     material.node_tree.links.remove(link)
             principled.inputs['Metallic'].default_value = 0.0
             principled.inputs['Roughness'].default_value = 0.8
-            for link in principled.inputs['Base Color'].links:
-                image = getattr(link.from_node, "image", None)
-                if image and max(image.size) > TEXTURE_SIZE:
+            # Every texture, even one reaching the color through a node in between (the peasant
+            # parts' color is multiplied by a tint on import).
+            for node in material.node_tree.nodes:
+                image = getattr(node, "image", None)
+                if node.type == 'TEX_IMAGE' and image and max(image.size) > TEXTURE_SIZE:
                     image.scale(TEXTURE_SIZE, TEXTURE_SIZE)
 
 
 def export_hero():
     actions = load_libraries()
     hero = build_hero()
+    G.add_gear(hero)
     keep = {}
     for game_name, clip in CLIPS.items():
         action = actions[clip]
@@ -385,9 +395,65 @@ def export_hero():
     print("EXPORTED", EXPORT)
 
 
+# Looks for --gear: the free kit's, then each kind of helmet, chest armor and boots in turn ("" for
+# nothing worn) with the rest of the kit.
+KIT = {"helmet": "Hood", "chest": "Jerkin", "boots": "Boots"}
+GEAR_LOOKS = [("kit", KIT)] + [(f"{slot}_{base or 'none'}", {**KIT, slot: base}) for slot, bases in
+                                (("helmet", ["", "Coif", "Helm", "Sallet"]), ("chest", ["", "Robe", "Hauberk", "Cloak"]),
+                                 ("boots", ["", "Greaves", "Treads", "Sabatons"])) for base in bases]
+
+
+def gear_sheet(folder):
+    """Renders the hero in every look (GEAR_LOOKS), standing and mid-stride, from the front and the
+    back: <look>_<pose>_<view>.png."""
+    os.makedirs(folder, exist_ok=True)
+    actions = load_libraries()
+    hero = build_hero()
+    G.add_gear(hero)
+    scene = bpy.context.scene
+    scene.render.engine = 'BLENDER_EEVEE'
+    scene.eevee.taa_render_samples = 16
+    scene.view_settings.view_transform = 'Standard'
+    world = bpy.data.worlds.new("studio")
+    world.use_nodes = True
+    world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.45, 0.45, 0.46, 1.0)
+    world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.8
+    scene.world = world
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", 'SUN'))
+    sun.data.energy = 3.0
+    sun.rotation_euler = Euler((math.radians(50), 0, math.radians(-30)))
+    scene.collection.objects.link(sun)
+    camera = bpy.data.objects.new("gear_cam", bpy.data.cameras.new("gear_cam"))
+    camera.data.type = 'ORTHO'
+    camera.data.ortho_scale = 2.3
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    scene.render.resolution_x = 420
+    scene.render.resolution_y = 600
+    for pose, clip, phase in (("idle", "Sword_Idle", 0.0), ("run", "Jog_Fwd_Loop", 0.3)):
+        if hero.animation_data:
+            for track in list(hero.animation_data.nla_tracks):
+                hero.animation_data.nla_tracks.remove(track)
+        action = actions[clip]
+        start, end = action.frame_range
+        play(hero, action, start + (end - start) * phase, 1)
+        scene.frame_set(1)
+        for look, worn in GEAR_LOOKS:
+            G.show(hero, worn)
+            for view, direction in (("front", Vector((-0.5, -1.0, 0.25))), ("back", Vector((0.4, 1.0, 0.3)))):
+                middle = Vector((0.0, 0.0, 0.95))
+                camera.location = middle + direction.normalized() * 10.0
+                camera.rotation_euler = (middle - camera.location).to_track_quat('-Z', 'Y').to_euler()
+                scene.render.filepath = os.path.join(folder, f"{look}_{pose}_{view}.png")
+                bpy.ops.render.render(write_still=True)
+    print("GEAR SHEET", folder)
+
+
 def main():
     P.reset_scene()
-    if "--sheet" in sys.argv:
+    if "--gear" in sys.argv:
+        gear_sheet(sys.argv[sys.argv.index("--gear") + 1])
+    elif "--sheet" in sys.argv:
         folder = sys.argv[sys.argv.index("--sheet") + 1]
         clips = [arg for arg in sys.argv[sys.argv.index("--sheet") + 2:] if not arg.startswith("--")] or CANDIDATES
         sheet(folder, clips)

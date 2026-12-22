@@ -13,7 +13,9 @@ https://www.patreon.com/quaternius
 
 The hero is assembled by art/blender/hero.py from these CC0 packs by Quaternius
 (https://quaternius.com), the free [Standard] versions from quaternius.itch.io:
-- Universal Base Characters (the superhero head, eyes and eyebrows)
-- Modular Character Outfits - Fantasy (the ranger outfit, its third color set)
+- Universal Base Characters (the superhero head, eyes and eyebrows; the parted hair and the beard)
+- Modular Character Outfits - Fantasy (the ranger outfit, its third color set; the peasant's shirt and
+  foot wraps, in both its color sets)
 - Universal Animation Library and Universal Animation Library 2 (the rig and the animation clips)
-The sword is made by the same script.
+The sword is made by the same script; the rest of the gear (coif, helm, sallet, robe, hauberk, cloak,
+greaves, sabatons) is made from these parts or built, painted and baked by art/blender/hero_gear.py.

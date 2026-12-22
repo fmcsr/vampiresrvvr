@@ -190,7 +190,7 @@ func _tile(item: Item) -> Button:
 	button.custom_minimum_size = Vector2(TILE_SIZE, TILE_SIZE)
 	button.tooltip_text = "%s\n%s %s" % [item.title, item.rarity_name(), item.slot_name().to_lower()]
 	button.pressed.connect(_select.bind(item))
-	var frame := UiKit.icon_slot(item.icon(), TILE_SIZE - 8.0, item.color(), item == _selected)
+	var frame := UiKit.item_slot(item, TILE_SIZE - 8.0, item == _selected)
 	UiKit.place(frame, Vector4(0, 0, 1, 1), Vector4(4, 4, -4, -4))
 	button.add_child(frame)
 	if item.free:
@@ -214,12 +214,7 @@ func _build_details() -> void:
 	if worn == null:
 		_details.add_child(UiKit.wrapped("Nothing worn in this slot: every bonus is a gain.", 15, UiTheme.GOOD))
 	else:
-		_details.add_child(UiKit.label("Compared with %s" % worn.title, 15, UiTheme.TEXT_MUTED))
-		var gains := _totals(item)
-		var current := _totals(worn)
-		for stat: String in Stats.DEFS:
-			if gains.has(stat) or current.has(stat):
-				_details.add_child(_compare_line(stat, gains.get(stat, 0.0), current.get(stat, 0.0), gains.has(stat)))
+		_details.add_child(UiKit.comparison(item, worn))
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	_details.add_child(buttons)
@@ -239,26 +234,6 @@ func _build_details() -> void:
 	buttons.add_child(sell)
 
 
-## One stat: its value on the selected item and the difference from the worn one (green when
-## it goes up, red when it goes down).
-func _compare_line(stat: String, value: float, worn_value: float, on_item: bool) -> HBoxContainer:
-	var line := UiKit.stat_line(stat, value if on_item else worn_value, UiTheme.TEXT if on_item else UiTheme.TEXT_MUTED, 16)
-	var delta := value - worn_value
-	var text := "same"
-	var color := UiTheme.TEXT_MUTED
-	if not on_item:
-		text = "lost"
-		color = UiTheme.DANGER
-	elif absf(delta) > 0.0001:
-		text = "%s%s" % ["+" if delta > 0.0 else "−", Stats.amount(stat, delta)]
-		color = UiTheme.GOOD if delta > 0.0 else UiTheme.DANGER
-	var gap := Control.new()
-	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_child(gap)
-	line.add_child(UiKit.bold(text, 15, color))
-	return line
-
-
 func _on_sell_pressed(item: Item) -> void:
 	if item.rarity < Item.Rarity.RARE:
 		_sell(item)
@@ -270,14 +245,6 @@ func _on_sell_pressed(item: Item) -> void:
 func _sell(item: Item) -> void:
 	Profile.sell(item)
 	Audio.play("gold")
-
-
-## Each stat's total on an item.
-static func _totals(item: Item) -> Dictionary:
-	var totals := {}
-	for affix in item.affixes:
-		totals[affix["stat"]] = totals.get(affix["stat"], 0.0) + float(affix["value"])
-	return totals
 
 
 static func _by_rarity(a: Item, b: Item) -> bool:

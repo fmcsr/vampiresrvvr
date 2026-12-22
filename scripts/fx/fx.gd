@@ -8,6 +8,14 @@ const GROUND_HEIGHT := 0.06
 ## How long a Sword Rain sword (or a volley arrow) takes to reach the ground (s).
 const SWORD_DROP_TIME := 0.12
 const ARROWS_PER_CIRCLE := 4
+## Floating texts within TEXT_STACK_REACH m of each other and TEXT_STACK_TIME s apart stack up
+## TEXT_STACK_STEP m each.
+const TEXT_STACK_TIME := 0.6
+const TEXT_STACK_REACH := 1.5
+const TEXT_STACK_STEP := 0.55
+
+## The floating texts that came up a moment ago: [where, when].
+static var _recent_texts: Array = []
 
 
 ## A burst of particles of kind at `at`, in color, amount (0..1+) of a full one; the run's PowerFx
@@ -50,6 +58,16 @@ static func burst(kind: StringName, at: Vector3, color: Color, amount := 1.0) ->
 
 ## Text that rises and fades (e.g. "+25 gold").
 static func floating_text(at: Vector3, text: String, color: Color) -> void:
+	# Texts that come up close together, in place and in time, stack upward instead of overlapping.
+	var now := Time.get_ticks_msec() * 0.001
+	_recent_texts = _recent_texts.filter(func(entry: Array) -> bool: return now - float(entry[1]) < TEXT_STACK_TIME)
+	var below := 0
+	for entry: Array in _recent_texts:
+		var other: Vector3 = entry[0]
+		if Vector2(other.x - at.x, other.z - at.z).length() < TEXT_STACK_REACH:
+			below += 1
+	_recent_texts.append([at, now])
+	at += Vector3.UP * TEXT_STACK_STEP * below
 	var label := Label3D.new()
 	label.text = text
 	label.modulate = color

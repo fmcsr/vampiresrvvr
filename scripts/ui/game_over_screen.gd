@@ -116,7 +116,7 @@ func _item_lines(items: Array) -> void:
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 8)
-		row.add_child(UiKit.icon(item.icon(), 20.0, item.color()))
+		row.add_child(UiKit.item_icon(item, 26.0))
 		row.add_child(UiKit.title(item.title, 17, item.color(), false, 700))
 		row.add_child(UiKit.label(item.rarity_name(), 15, UiTheme.TEXT_MUTED))
 		_details.add_child(row)

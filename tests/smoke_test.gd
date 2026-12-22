@@ -48,7 +48,9 @@ extends Node
 ##               the armor (helmet, chest, boots) takes hits before health, shared out evenly; a found
 ##               helmet replaces a broken one, a weapon goes into the bag and can be worn from it; a
 ##               potion (H) heals after the drink, one found refills the flasks and a second one that
-##               flew in with no room left lies down again
+##               flew in with no room left lies down again; in the inventory, hovering an item compares
+##               it with the worn one, a right click wears it, one dragged out lands by the hero and
+##               stays there until the hero walks off and comes back
 ##   tour        the camera visits the fortress's spots (the start, a forge, a lava crack, a channel
 ##               bridge, a gate, the corner landmarks, a breach, a corner tower, the wall stairs, the
 ##               camp, the graveyard, the smithies, the battlefield) with no HUD; for screenshots
@@ -149,6 +151,8 @@ var _started_usec := 0
 var _screenshot_dir := ""
 var _screenshot_times: Array[float] = []
 var _took_level_up_shot := false
+## The inventory's picture shows the worn weapon's tooltip: hovered one frame, taken the next.
+var _inventory_hovered := false
 var _took_channel_shot := false
 var _portal_seen_at := -1.0
 var _pause_shot_frames := -1
@@ -204,6 +208,9 @@ var _loot_gold := 0
 var _loot_chest: Node3D
 var _loot_item: Item
 var _loot_potions := 0
+## The spare weapon in the bag, and where the hero stood before walking off from a dropped item.
+var _loot_spare: Item
+var _loot_spot := Vector3.ZERO
 var _elite_step := 0
 var _elite_mark := 0.0
 var _elite_health := 0.0
@@ -221,6 +228,8 @@ func _ready() -> void:
 		print("Run the smoke test with --no-save so it never touches the real save.")
 		get_tree().quit(2)
 		return
+	# Tests are never heard: every sound still plays, into a muted master bus.
+	Audio.silence(true)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshots="):
 			_screenshot_dir = arg.trim_prefix("--screenshots=")
@@ -373,8 +382,16 @@ func _physics_process(delta: float) -> void:
 			_main._on_inventory_toggle_requested()
 			return
 		if not _took_inventory_shot:
+			if not _inventory_hovered:
+				_inventory_hovered = true
+				# The weapon, on the doll's right: its tooltip opens over the bag and leaves the hero in view.
+				var weapon := _inventory.slot_of(Profile.equipped.get("weapon"))
+				if weapon:
+					_inventory.show_tooltip(weapon)
+				return
 			_took_inventory_shot = true
 			_screenshot("inventory")
+			_inventory.hide_tooltip()
 		_main._on_boon_requested()
 		return
 	if _inventory.visible and _player.pending_boons == 0 and not _level_up.visible:
@@ -384,6 +401,7 @@ func _physics_process(delta: float) -> void:
 		_level_up_frames += 1
 		if _level_up_frames == 3 and not _took_level_up_shot:
 			_took_level_up_shot = true
+			_expect(_level_up.layer > _inventory.layer, "the boon cards show over the inventory they're picked from")
 			_screenshot("level_up")
 		if _level_up_frames >= 4:
 			_level_up_frames = 0
@@ -847,7 +865,60 @@ func _drive_controls() -> void:
 			if since >= 1.0:
 				var taken := _controls_enemy.max_health - _controls_enemy.health
 				_expect(taken <= _controls_health + _player.attack_damage + 0.5, "letting go of the button stops the swings")
+				# A dagger swings faster than the sword and reaches less far.
+				var sword: Item = Profile.equipped.get("weapon")
+				var dagger := ItemGenerator.roll(Item.Rarity.COMMON, "weapon")
+				dagger.base = "Dagger"
+				Profile.wear("weapon", dagger)
+				_player.refresh_equipment()
+				_player._attack_timer = 0.0
+				_player.swing(north)
+				var quick := _player._attack_timer
+				var short := _player.swing_reach()
+				var held := _player._body.find_child("Sword", true, false) as MeshInstance3D
+				_expect(held != null and held.mesh == PropLook.item_mesh("Dagger"), "the hero holds the dagger it wears")
+				Profile.wear("weapon", sword)
+				_player.refresh_equipment()
+				_expect(held != null and held.mesh == PropLook.item_mesh(sword.base if sword else "Sword"),
+						"the hero holds the sword again once it's worn again")
+				_player._attack_timer = 0.0
+				_player.swing(north)
+				_expect(quick < _player._attack_timer * 0.8 and short < _player.swing_reach() * 0.9,
+						"a dagger swings faster than the sword and reaches less far")
+				_check_worn_looks()
 				_finish("Controls checks done")
+
+
+## The armor worn shows on the hero: every piece WORN_LOOKS names is in the model, and each kind of
+## helmet, chest armor and boots shows its own pieces and hides the rest of its slot's.
+func _check_worn_looks() -> void:
+	var body := _player._body
+	var missing: Array[String] = []
+	for slot: String in Player.WORN_LOOKS:
+		for base: String in Player.WORN_LOOKS[slot]:
+			for mesh_name: String in Player.WORN_LOOKS[slot][base]:
+				if body.find_child(mesh_name, true, false) == null and not mesh_name in missing:
+					missing.append(mesh_name)
+	_expect(missing.is_empty(), "every piece of every look is in the hero model (missing: %s)" % ", ".join(missing))
+	var wrong: Array[String] = []
+	for slot: String in Player.WORN_LOOKS:
+		var kept: Item = Profile.equipped.get(slot)
+		for base: String in Player.WORN_LOOKS[slot]:
+			var item: Item = null
+			if base != "":
+				item = ItemGenerator.roll(Item.Rarity.MAGIC, slot)
+				item.base = base
+			Profile.wear(slot, item)
+			_player.refresh_equipment()
+			var shown: Array = Player.WORN_LOOKS[slot][base]
+			for other: String in Player.WORN_LOOKS[slot]:
+				for mesh_name: String in Player.WORN_LOOKS[slot][other]:
+					var mesh := body.find_child(mesh_name, true, false) as Node3D
+					if mesh and mesh.visible != (mesh_name in shown):
+						wrong.append("%s %s: %s" % [slot, base if base != "" else "none", mesh_name])
+		Profile.wear(slot, kept)
+		_player.refresh_equipment()
+	_expect(wrong.is_empty(), "each worn helmet, chest armor and boots shows its own pieces (wrong: %s)" % ", ".join(wrong.slice(0, 6)))
 
 
 ## loot: one step at a time; each waits for the moment it checks.
@@ -999,14 +1070,72 @@ func _drive_loot() -> void:
 			if since >= 1.5:
 				_expect(_player.potions == Player.MAX_POTIONS and Game.pickups.count(PickupManager.Kind.POTION, here, 3.0) == _loot_potions + 1,
 						"a potion found refills the flask, and one with no room left lies down again")
+				# The inventory (Tab): the spare weapon in the bag compares itself with the worn one when
+				# hovered, and a right click wears it.
+				_main._on_inventory_toggle_requested()
+				_loot_spare = null
+				for item: Item in Game.director.items:
+					if item.slot == "weapon":
+						_loot_spare = item
+				var place := _inventory.slot_of(_loot_spare) if _loot_spare else null
+				_expect(RunDirector.BAG_SIZE == 12 and place != null, "the inventory shows the bag's items in its 12 places")
+				if place:
+					_inventory.show_tooltip(place)
+					var lines := _inventory.tooltip_text_lines()
+					_expect(lines.has(_loot_spare.title) and lines.has("Compared with %s" % _loot_item.title),
+							"hovering an item in the bag compares it with the one worn")
+					var right := InputEventMouseButton.new()
+					right.button_index = MOUSE_BUTTON_RIGHT
+					right.pressed = true
+					place._gui_input(right)
+				_loot_mark = _elapsed
+				_loot_step = 12
+		12:
+			if since >= 0.05:
+				_expect(Profile.equipped.get("weapon") == _loot_spare and Game.director.items.has(_loot_item),
+						"a right click wears an item from the bag, the worn one taking its place")
+				# The other weapon is dragged out of the window: it lands by the hero.
+				_inventory.drop(_loot_item)
+				_expect(not Game.director.items.has(_loot_item), "an item dragged out of the inventory leaves the bag")
+				if _inventory.visible:
+					_main._on_inventory_toggle_requested()
+				_loot_mark = _elapsed
+				_loot_step = 13
+		13:
+			if since >= 1.5:
+				_expect(Game.pickups.count(PickupManager.Kind.ITEM, here, 4.0) == 1 and not Game.director.items.has(_loot_item),
+						"a dropped item lies on the ground and doesn't fly back while the hero stands by it")
+				# A weapon lies flat on its side, resting on the ground, its beam standing straight up.
+				var lying: Array = Game.pickups._active.filter(func(pickup: Pickup) -> bool: return pickup.item == _loot_item)
+				var flat := false
+				if lying.size() == 1:
+					var pickup := lying[0] as Pickup
+					var lowest := (pickup.global_transform * pickup.mesh.get_aabb()).position.y
+					var beam := (pickup.get_child(0) as MeshInstance3D).global_basis
+					flat = (absf(pickup.global_basis.y.normalized().y) < 0.05 and absf(lowest) < 0.05
+							and (beam.y - Vector3.UP).length() < 0.01 and (beam.x - Vector3.RIGHT).length() < 0.01)
+				_expect(flat, "a weapon on the ground lies flat, rests on the ground and its beam stands straight up")
+				# Walk off and come back for it.
+				_loot_spot = here
+				_move_player(here + Vector3(10.0, 0.0, 0.0))
+				_loot_mark = _elapsed
+				_loot_step = 14
+		14:
+			if since >= 0.3:
+				_move_player(_loot_spot)
+				_loot_mark = _elapsed
+				_loot_step = 15
+		15:
+			if since >= 1.5:
+				_expect(Game.director.items.has(_loot_item), "walking off and coming back picks a dropped item up again")
 				# Leave one of each lying around, some still in the air, for the teardown.
 				Game.pickups.spawn_xp(here + Vector3(9.0, 0.0, 0.0), 1)
 				Game.pickups.spawn_gold(here + Vector3(9.0, 0.0, 2.0), 10, 2)
 				Game.pickups.spawn_health(here + Vector3(9.0, 0.0, -2.0))
 				Game.pickups.spawn_potion(here + Vector3(9.0, 0.0, 4.0))
 				_loot_mark = _elapsed
-				_loot_step = 12
-		12:
+				_loot_step = 16
+		16:
 			if since >= 0.1:
 				_finish("Loot checks done")
 
@@ -1546,6 +1675,18 @@ func _start_hub_scenario() -> void:
 	var migrated: Item = Profile.equipped.get("chest")
 	_expect(migrated != null and migrated.title == "Sturdy Hauberk" and migrated.max_durability > 0.0
 			and migrated.durability == migrated.max_durability, "an older save's armor becomes chest armor")
+	# Items saved before they kept their base take it from their title; the old free cap is a hood.
+	_expect(migrated.base == "Hauberk" and Item.from_dict({"slot": "helmet", "title": "Leather Cap"}).base == "Hood"
+			and Item.from_dict({"slot": "boots", "title": "Bone King's Treads"}).base == "Treads",
+			"an older save's items take their base from their title")
+	# The free kit's old robe becomes the jerkin the hero is drawn in; a robe found or bought stays one.
+	var old_kit := Item.from_dict({"slot": "chest", "title": "Tattered Robe", "free": true})
+	var found := Item.from_dict({"slot": "chest", "title": "Tattered Robe"})
+	_expect(old_kit.base == "Jerkin" and old_kit.title == ItemGenerator.BASIC_TITLES["chest"] and found.base == "Robe",
+			"an older save's free robe becomes the free jerkin")
+	var rolled := ItemGenerator.roll(Item.Rarity.RARE, "weapon")
+	_expect(rolled.title.ends_with(rolled.base) and Item.from_dict(rolled.to_dict()).base == rolled.base,
+			"an item keeps its base (its title names it) through a save")
 	_check_skill_tree()
 
 	# A filled profile for the screenshots.
@@ -1674,6 +1815,15 @@ func _check_dev_abilities() -> void:
 	_expect(Profile.loadout == _dev_loadout and Profile.skills == _dev_skills, "dev mode leaves the profile's loadout and skills alone")
 	_expect(_player.dash != null and _player.dash.skill_id == SkillLibrary.DASH_SKILL and _player.dash.rank == SkillLibrary.MAX_RANK
 			and _player.dash.enhanced, "dev mode's Shadow Dash on Shift is at max rank")
+	# Dev mode starts silent and M turns the sound on and off (the test is silenced again at once).
+	Audio.silence(false)
+	var silent_at_start := Audio.is_muted()
+	Audio.toggle_dev_mute()
+	var heard := not Audio.is_muted()
+	Audio.toggle_dev_mute()
+	var silent_again := Audio.is_muted()
+	Audio.silence(true)
+	_expect(silent_at_start and heard and silent_again, "dev mode starts silent and M turns the sound on and off")
 	_expect(_main.hud._slots.size() == expected.size() + 2, "the HUD shows every dev mode power, the roll and Shadow Dash")
 	_player.take_damage(_player.max_health * 10.0, true)
 	_expect(not _player._is_dead and is_equal_approx(_player.health, 1.0), "a dev mode hero takes damage but can't die")
@@ -1703,8 +1853,8 @@ func _drive_dev() -> void:
 	elif _elapsed >= DEV_SECONDS:
 		_main._on_pause_toggle_requested()
 		_main.pause_screen._show_page(_main.pause_screen._controls_page)
-		_expect(_main.pause_screen._controls.get_child_count() == _player.abilities.size() + 8 + int(OS.is_debug_build()),
-				"the pause screen lists every power's key")
+		_expect(_main.pause_screen._controls.get_child_count() == _player.abilities.size() + 9 + int(OS.is_debug_build()),
+				"the pause screen lists every power's key and the mute key")
 		_pause_shot_frames = 0
 
 
@@ -1716,10 +1866,9 @@ func _drive_hub() -> void:
 			# opens Shadow Dash in the Skills tab.
 			var powers := (_hub._panels[0] as PreparePanel)._power_row
 			var dash_slot := powers.get_child(powers.get_child_count() - 1) as Button
-			_expect(powers.get_child_count() == Player.ABILITY_ACTIONS.size() + 1
-					and dash_slot.find_children("*", "Label", true, false).any(func(label: Label) -> bool:
-							return label.text == "Shadow Dash: not learned"),
-					"the camp shows Shadow Dash's key (not learned yet) after the four power slots")
+			var dash_texts := dash_slot.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)
+			_expect(powers.get_child_count() == Player.ABILITY_ACTIONS.size() + 1 and dash_texts.has("Shadow Dash")
+					and dash_texts.has("not learned"), "the camp shows Shadow Dash's key (not learned yet) after the four power slots")
 			dash_slot.pressed.emit()
 			_expect(_hub._current_tab == 2 and (_hub._panels[2] as SkillsPanel)._selected == SkillLibrary.DASH_SKILL,
 					"the camp's dash slot opens Shadow Dash in the Skills tab")
@@ -1772,7 +1921,7 @@ func _expect(condition: bool, message: String) -> bool:
 ## nearest enemy farther off (so aimed powers go its way) and lets go.
 func _autofight() -> void:
 	var here := _player.global_position
-	var reach := _player.attack_reach * (1.0 + BoonLibrary.total(_player, "reach"))
+	var reach := _player.swing_reach()
 	var target := Game.nearest_enemy(here, reach + 0.5)
 	var aim_at := target.global_position if target else Vector3.INF
 	if target == null and Game.breakables:

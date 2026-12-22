@@ -44,6 +44,9 @@ func setup(player: Player) -> void:
 	_add_line(UiKit.key_name("pause"), "Pause and resume")
 	if OS.is_debug_build():
 		_add_line("SHIFT+T", "Test: skip ahead 1 minute")
+	# Dev mode (temporary)
+	if Settings.dev_mode:
+		_add_line("M", "Dev mode: sound off and on")
 
 
 func _unhandled_input(event: InputEvent) -> void:
