@@ -31,7 +31,7 @@ static func burst(kind: StringName, at: Vector3, color: Color, amount := 1.0) ->
 			fx.spray(&"sparks", at, count.call(10), Vector2(3.0, 8.0), Vector2(1.0, 4.0), 0.045, 0.3, Vector2(0.2, 0.35),
 					color.lerp(Color.WHITE, 0.4))
 		&"bones":
-			fx.debris(at, count.call(9), Vector2(0.08, 0.2), Vector2(2.0, 5.0), Vector2(2.0, 5.0), color, 1.1)
+			fx.debris(at, count.call(9), Vector2(0.14, 0.36), Vector2(2.0, 5.0), Vector2(2.0, 5.0), color, 1.4, &"chips")
 		&"gore":
 			fx.debris(at, count.call(10), Vector2(0.08, 0.2), Vector2(2.0, 5.0), Vector2(2.0, 5.0), color, 1.0)
 			fx.emit(&"mist", at, Vector2.ONE * 1.4, Vector3.UP * 0.4, 0.8, randf_range(-1.0, 1.0), Color(color, 0.8))

@@ -17,14 +17,27 @@ extends Node
 ##   boss_arena  the boss ring: the horde gathers, the ring closes, guards can't be hurt and strike
 ##               when touched, the wall stops a dash, nothing spawns, and the ring crumbles into XP
 ##   hub         exercises profile and skill tree operations and shows every camp tab
-##   powers      plays 30 s with loadout --set=A..F; the six sets cover all 22 options of the 11 powers
+##   powers      plays 30 s with loadout --set=A..F; the six sets cover all 24 options of the 12 powers
 ##   horde       one skeleton at a time: its swing can be stepped out of and lands after the
-##               windup, ring spawns climb out of the ground first, corpses return to the pool
+##               windup, ring spawns climb out of the ground first; a blow makes one flinch, a heavy one
+##               makes it reel, a giant hardly feels a light one; each thing that kills them (steel, a
+##               heavy blow, fire, ice, spirits, lightning) leaves its own kind of body, no more than
+##               there's room for when sixty die at once, and all of it returns to the pools
 ##   controls    the keys and the mouse: the hero faces the mouse while it walks sideways, Shift does
 ##               nothing until Shadow Dash is learned, a roll to the side (Space) turns the hero into it
 ##               and slips through a skeleton without pushing or hurting it, no damage lands meanwhile,
 ##               the cooldown holds the next one, standing still it rolls back still facing the mouse,
-##               and a held left click keeps swinging toward the mouse, hitting what's in front only
+##               running round a circle its sword arm hangs down whichever way it goes,
+##               and a held left click goes through the chain of three strikes toward the mouse, the
+##               third the hardest, hitting what's in front only; no weapon's strike goes behind the
+##               hero, and the HUD's bar is the same on both sides
+##   whirl       Whirlwind with each of the weapons: whatever the keys and the mouse do, the hero stands on
+##               feet that neither slide nor turn while the weapon is gone from his hand and its blade goes
+##               round him on a chain; all those around him are struck and thrown back, at most once a turn,
+##               nobody out of its reach is, and then the weapon is whole again. Asked for in the middle of
+##               a roll, it starts right after it; a roll breaks it off, a weapon worn meanwhile is in his
+##               hand after it, Relentless March walks, a pause holds the chain still, and a hero who dies
+##               whirling has his weapon back
 ##   map         the Ash Fortress as the game builds it from its layout: the start, exit sites,
 ##               colliders and lava; lava burns the character and the horde but not on a bridge;
 ##               spawns stay out of walls and lava; an enemy finds its way around the inner wall
@@ -35,7 +48,8 @@ extends Node
 ##   fx          a power's look: one power (--power=<skill id>, fire_wave by default, or swing for
 ##               the Sword Swing alone, the left click held; --choice=a|b
 ##               for an option, --enhanced) used at a group of skeletons; checks that it was used,
-##               hit and cleaned up after itself. With --frames=/absolute/folder (windowed, best with
+##               hit and cleaned up after itself (Piercing Arrow at a line of them: it goes through
+##               all of it). With --frames=/absolute/folder (windowed, best with
 ##               --fixed-fps 30) it saves every frame around it, for an animation
 ##   elite       the Hooded Stalker: it comes on time, steps through the shadows (unhurt and unseen
 ##               while hidden) and strikes the hero where the warning was, misses one who leaves the
@@ -67,22 +81,34 @@ const BOSS_VIEW_SECONDS := 26.0
 ## Enemies placed around the character before the boss_arena fight, more than the ring has places for.
 const ARENA_HORDE := 120
 const POWERS_SECONDS := 30.0
-const HORDE_SECONDS := 20.0
+const HORDE_SECONDS := 40.0
+## horde: what kills a skeleton (element, heavy), and whether its body then holds together.
+const HORDE_DEATHS := [
+	["steel", Enemy.Element.STEEL, false, true], ["heavy", Enemy.Element.STEEL, true, false],
+	["fire", Enemy.Element.FIRE, false, true], ["ice", Enemy.Element.ICE, false, false],
+	["spirit", Enemy.Element.SPIRIT, false, false], ["storm", Enemy.Element.STORM, false, false],
+]
+const HORDE_MASSACRE := 60
+## controls: how long the hero takes to run once round its circle.
+const CONTROLS_CIRCLE_SECONDS := 2.4
+## whirl: how far its feet may slide (m) and turn (radians) while the hero whirls the chain.
+const WHIRL_SLIDE := 0.05
+const WHIRL_TURN := 0.12
 const TIMEOUT_SECONDS := 1200.0
-const STARTING_EQUIPMENT := 5
+const STARTING_EQUIPMENT := 7
 ## The systems scenario opens the pause screen once at this time, for a screenshot of it.
 const PAUSE_SHOT_TIME := 30.0
 ## XP that should reach the character level on an escape (the first level needs 400).
 const TEST_RUN_XP := 450
 ## Loadouts for the powers scenario: {skill: option}; every power at rank 3 and enhanced.
-## The six sets cover all 22 options of the 11 powers.
+## The six sets cover all 24 options of the 12 powers.
 const POWER_SETS := {
 	"A": {"whirlwind": "a", "soul_chain": "a", "earthquake_leap": "a", "sword_rain": "a"},
 	"B": {"whirlwind": "b", "soul_chain": "b", "earthquake_leap": "b", "sword_rain": "b"},
 	"C": {"fire_wave": "a", "shadow_dash": "a", "bone_shield": "a", "heavens_wrath": "a"},
 	"D": {"fire_wave": "b", "shadow_dash": "b", "bone_shield": "b", "heavens_wrath": "b"},
-	"E": {"frost_nova": "a", "war_cry": "a", "whirlwind": "", "skyfall": "a"},
-	"F": {"frost_nova": "b", "war_cry": "b", "bone_shield": "", "skyfall": "b"},
+	"E": {"frost_nova": "a", "war_cry": "a", "piercing_arrow": "a", "skyfall": "a"},
+	"F": {"frost_nova": "b", "war_cry": "b", "piercing_arrow": "b", "skyfall": "b"},
 }
 ## Dev mode (temporary): how long the dev scenario holds every key.
 const DEV_SECONDS := 6.0
@@ -98,9 +124,9 @@ const FX_AIM := 6.5
 const FX_CAST_TIME := 1.0
 const FX_FRAMES_FROM := 0.9
 const FX_CLEANUP := 1.5
-const FX_LENGTHS := {"swing": 3.0, "fire_wave": 3.6, "whirlwind": 4.0, "soul_chain": 2.5, "frost_nova": 4.5, "shadow_dash": 2.5,
+const FX_LENGTHS := {"swing": 3.0, "fire_wave": 3.6, "whirlwind": 4.5, "soul_chain": 2.5, "frost_nova": 4.5, "shadow_dash": 2.5,
 		"bone_shield": 7.5, "earthquake_leap": 3.5, "war_cry": 7.5, "heavens_wrath": 3.5, "sword_rain": 5.5,
-		"skyfall": 5.5}
+		"skyfall": 5.5, "piercing_arrow": 2.5}
 ## Powers that deal no damage of their own.
 const FX_HARMLESS: Array[String] = ["war_cry", "bone_shield"]
 ## tour: where the hero stands for each picture (Godot coordinates), and how many frames it waits
@@ -163,6 +189,8 @@ var _horde_mark := 0.0
 var _horde_health := 0.0
 var _horde_enemy: Enemy
 var _horde_ring: Array[Enemy] = []
+var _horde_death := 0
+var _horde_at := Vector3.ZERO
 var _arena_step := 0
 var _arena_mark := 0.0
 var _arena_health := 0.0
@@ -174,11 +202,33 @@ var _controls_step := 0
 var _controls_mark := 0.0
 var _controls_start := Vector3.ZERO
 var _controls_health := 0.0
+## What each strike of the held left click dealt, in shares of the attack damage.
+var _controls_blows: Array[float] = []
 var _controls_enemy: Enemy
 var _controls_enemy_at := Vector3.ZERO
 var _controls_behind: Enemy
+## The highest the sword hand came next to its shoulder (m), running every way.
+var _controls_hand := -9.0
 ## The left click the test holds down.
 var _attack_held := false
+var _whirl_step := 0
+var _whirl_mark := 0.0
+## Which weapon it's on, those around the hero, and those too far away.
+var _whirl_weapon := 0
+var _whirl_near: Array[Enemy] = []
+var _whirl_far: Array[Enemy] = []
+## Where the hero was when he was told to, where he stood, how he faced and how his feet stood once the chain
+## went round, and how far he, his facing and his feet have strayed since (m, radians; x: how far he slid to
+## a stand); frames with the weapon where it shouldn't be.
+var _whirl_start := Vector3.ZERO
+var _whirl_stand := Vector3.ZERO
+var _whirl_yaw := 0.0
+var _whirl_feet: Array[Transform3D] = []
+var _whirl_slid := 0.0
+var _whirl_strayed := Vector4.ZERO
+var _whirl_wrong := 0
+var _whirl_turned := 0.0
+var _whirl_seen := 0
 var _map_step := 0
 var _map_mark := 0.0
 var _map_health := 0.0
@@ -266,6 +316,10 @@ func _ready() -> void:
 		if _fx_power != "swing":
 			Profile.skills[_fx_power] = {"rank": 1, "enhanced": _fx_enhanced, "choice": _fx_choice}
 		Profile.loadout.assign(["" if SkillLibrary.is_dash(_fx_power) or _fx_power == "swing" else _fx_power, "", "", ""])
+	if _scenario == "whirl":
+		Profile.skills.clear()
+		Profile.skills["whirlwind"] = {"rank": 1, "enhanced": false, "choice": ""}
+		Profile.loadout.assign(["whirlwind", "", "", ""])
 	# Dev mode (temporary)
 	if _scenario == "dev":
 		_start_dev_mode()
@@ -297,9 +351,11 @@ func _ready() -> void:
 			# Only the test's own enemies: no spawns, and the character neither moves nor attacks.
 			Game.spawner.intensity = 0.0
 			_player.set_physics_process(false)
-		"controls":
+		"controls", "whirl":
 			# Only the test's own skeletons; the test plays the keys and the mouse.
 			Game.spawner.intensity = 0.0
+			# A pause stops the game here too (the test itself runs on).
+			_main.process_mode = Node.PROCESS_MODE_PAUSABLE
 		"tour":
 			Game.spawner.intensity = 0.0
 			_player.hold_swing(600.0)
@@ -431,6 +487,8 @@ func _physics_process(delta: float) -> void:
 			_drive_map()
 		"controls":
 			_drive_controls()
+		"whirl":
+			_drive_whirl()
 		"fx":
 			_drive_fx()
 		"tour":
@@ -517,6 +575,8 @@ func _time_limit() -> float:
 			return MAP_SECONDS
 		"controls":
 			return 15.0
+		"whirl":
+			return 40.0
 		"fx":
 			return FX_CAST_TIME + FX_LENGTHS[_fx_power] + FX_CLEANUP + 2.0
 		"tour":
@@ -612,43 +672,125 @@ func _drive_horde() -> void:
 			if since > Enemy.RISE_TIME + 0.4:
 				_expect(_horde_ring.any(func(enemy: Enemy) -> bool: return enemy.get_real_velocity().length() > 1.0),
 						"risen enemies chase the character")
-				var victim := _horde_ring[0]
-				victim.take_damage(1.0e9)
-				_expect(not Game.enemies.has(victim) and victim.visible, "a killed enemy stays as a corpse")
+				for enemy in _horde_ring:
+					enemy.vanish(false)
+				# Two that come at the hero from afar: one is struck lightly, one hard.
+				_horde_ring = [_spawn_test_enemy(soldier, _player.global_position + Vector3(-1.5, 0.0, 6.0)),
+						_spawn_test_enemy(soldier, _player.global_position + Vector3(1.5, 0.0, 6.0)),
+						_spawn_test_enemy(Game.spawner.enemy_types[2], _player.global_position + Vector3(0.0, 0.0, 8.0))]
 				_horde_mark = _elapsed
 				_horde_step = 7
 		7:
-			if since > 0.5 and since < 0.6:
-				_screenshot("corpse")
-			var victim := _horde_ring[0]
-			if since > Enemy.CORPSE_TIME + Enemy.SINK_TIME + 0.2:
-				_expect(not victim.visible and victim.process_mode == Node.PROCESS_MODE_DISABLED
-						and Game.spawner._pools[victim.type].has(victim), "the corpse sinks and returns to the pool")
-				print("Horde: a corpse is back in the pool %.1f s after the kill" % since)
-				_expect(_horde_enemy.process_mode == Node.PROCESS_MODE_DISABLED, "the first skeleton's corpse is back in the pool too")
+			if since > 0.5:
+				_horde_ring[0].take_damage(1.0, Vector3(0.0, 0.0, 1.0))
+				_horde_ring[1].take_damage(1.0, Vector3(0.0, 0.0, 4.0), true, Color.WHITE, Enemy.Element.STEEL, true)
+				_horde_ring[2].take_damage(1.0, Vector3(0.0, 0.0, 4.0))
+				_expect(_horde_ring[0]._flinch_left > 0.0 and not _horde_ring[0].is_staggered(), "a blow makes a skeleton flinch")
+				_expect(_horde_ring[1].is_staggered() and _horde_ring[1]._swing_left <= 0.0, "a heavy blow makes it reel")
+				_expect(_horde_ring[2]._flinch_strength < 0.5 * _horde_ring[0]._flinch_strength, "a bone giant hardly feels a light blow")
+				_horde_at = _horde_ring[1].global_position
+				_horde_mark = _elapsed
+				_horde_step = 8
+		8:
+			if since > 0.3 and since - 1.0 / 60.0 <= 0.3:
+				_screenshot("stagger")
+				_expect(_horde_ring[0].get_real_velocity().length() > 1.0, "one that flinches walks on")
+				_expect(_horde_ring[1].global_position.z > _horde_at.z + 0.4, "one that reels is thrown back")
+			if since > soldier.stagger_time + 0.15:
+				_expect(not _horde_ring[1].is_staggered() and _horde_ring[1].get_real_velocity().z < -1.0, "it comes on again after that")
+				for enemy in _horde_ring:
+					enemy.vanish(false)
+				_horde_step = 9
+		9:
+			# Each way to die, one after another.
+			var way: Array = HORDE_DEATHS[_horde_death]
+			_horde_enemy = _spawn_test_enemy(soldier, _player.global_position + Vector3(0.0, 0.0, 3.0))
+			_horde_at = _horde_enemy.global_position
+			_horde_enemy.take_damage(1.0e9, Vector3(0.0, 0.0, 6.0), true, Color.WHITE, way[1], way[2])
+			_expect(not Game.enemies.has(_horde_enemy) and _horde_enemy.visible, "one killed by %s stands until its body falls" % way[0])
+			_horde_mark = _elapsed
+			_horde_step = 10
+		10:
+			if since > 0.5:
+				_screenshot("death_%s" % HORDE_DEATHS[_horde_death][0])
+				_check_body(HORDE_DEATHS[_horde_death], since)
+				_horde_death += 1
+				_horde_step = 9 if _horde_death < HORDE_DEATHS.size() else 11
+		11:
+			# So many at once that there isn't a body for each: the rest play their deaths.
+			_horde_ring.clear()
+			for i in HORDE_MASSACRE:
+				var angle := TAU * i / HORDE_MASSACRE
+				var point := _player.global_position + Vector3(cos(angle), 0.0, sin(angle)) * (4.0 + i % 5)
+				_horde_ring.append(Game.spawner.spawn_one(Game.spawner.enemy_types[i % 3], point))
+			for enemy in _horde_ring:
+				enemy.take_damage(1.0e9, Vector3(3.0, 0.0, 0.0), true, Color.WHITE, Enemy.Element.STEEL, true)
+			_horde_mark = _elapsed
+			_horde_step = 12
+		12:
+			if since > 0.5 and since - 1.0 / 60.0 <= 0.5:
+				_screenshot("massacre")
+				var bodies := DeathFx.current.count()
+				var acting := _horde_ring.filter(func(enemy: Enemy) -> bool: return enemy._dying_left > 0.0).size()
+				print("Horde: %d died at once, %d bodies, %d deaths played" % [HORDE_MASSACRE, bodies, acting])
+				_expect(bodies <= DeathFx.MAX_FALLEN and bodies >= DeathFx.MAX_FALLEN - 4, "as many bodies as there's room for")
+				_expect(acting >= HORDE_MASSACRE - DeathFx.MAX_FALLEN, "the others play their deaths")
+			if since > Ragdoll.LIE_TIME * 1.2 + Ragdoll.SINK_TIME + 0.3:
+				_expect(DeathFx.current.count() == 0 and DeathFx.current._ghosts_up == 0, "the bodies sink and return to their pool")
+				_expect(_horde_ring.all(_is_pooled), "everyone who died is back in the spawner's pools")
 				_finish("Horde checks done")
 
 
-## Every horde type is drawn as one merged mesh (body and eyes) that also holds its weapons,
-## and its pool was filled up front.
+func _is_pooled(enemy: Enemy) -> bool:
+	return not enemy.visible and enemy.process_mode == Node.PROCESS_MODE_DISABLED and Game.spawner._pools[enemy.type].has(enemy)
+
+
+## The body left by one of HORDE_DEATHS, since seconds after (about half a one).
+func _check_body(way: Array, since: float) -> void:
+	_expect(_is_pooled(_horde_enemy), "one killed by %s leaves its body and returns to the pool" % way[0])
+	var body: Ragdoll
+	for ragdoll in DeathFx.current._fallen():
+		if body == null or ragdoll.age < body.age:
+			body = ragdoll
+	if not _expect(body != null and absf(body.age - since) < 0.25, "%s leaves a body" % way[0]):
+		return
+	_expect(body.is_joined == way[3], "a body killed by %s %s" % [way[0], "holds together" if way[3] else "comes apart"])
+	match way[0]:
+		"steel":
+			_expect(body.middle().z > _horde_at.z + 0.5, "steel throws the body the way of the blow")
+		"heavy":
+			var spread := 0.0
+			for piece in body._bodies:
+				spread = maxf(spread, piece.global_position.distance_to(body.middle()))
+			_expect(spread > 1.2, "a heavy blow scatters the bones (%.1f m)" % spread)
+		"fire", "storm":
+			_expect(body.mesh.get_instance_shader_parameter(&"charred") > 0.8, "%s burns it black" % way[0])
+		"ice":
+			_expect(body.mesh.get_instance_shader_parameter(&"frost") > 0.9, "ice freezes it")
+		"spirit":
+			_expect((body.mesh.get_instance_shader_parameter(&"aura") as Color).a > 0.0, "a spirit's light leaves its bones")
+			_expect(DeathFx.current._ghosts_up == 1, "its ghost rises")
+
+
+## Every horde type is drawn as one merged mesh (body and eyes) for each of its looks, the first with
+## everything it has, and its pool was filled up front.
 func _check_horde_models() -> void:
 	for enemy_type in Game.spawner.enemy_types:
-		var mesh: ArrayMesh = enemy_type._mesh
-		_expect(mesh != null and mesh.get_surface_count() == 2, "%s is one merged mesh with body and eyes" % enemy_type.display_name)
-		if mesh == null:
-			continue
-		# Its weapons are a part of the model, merged in with the bones and eyes.
 		var model := enemy_type.model.instantiate()
-		var has_weapons := model.find_child("Weapons", true, false) != null
+		_expect(model.find_child("Blades", true, false) != null, "%s holds its weapons" % enemy_type.display_name)
 		var part_vertices := 0
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 			for surface in part.mesh.get_surface_count():
 				part_vertices += part.mesh.surface_get_array_len(surface)
 		model.free()
-		var merged_vertices := 0
-		for surface in mesh.get_surface_count():
-			merged_vertices += mesh.surface_get_array_len(surface)
-		_expect(has_weapons and merged_vertices == part_vertices, "%s holds its weapons" % enemy_type.display_name)
+		for look in enemy_type.look_count():
+			var mesh := enemy_type.get_mesh([], look)
+			_expect(mesh.get_surface_count() == 2, "%s is one merged mesh with body and eyes (look %d)" % [enemy_type.display_name, look])
+			var merged_vertices := 0
+			for surface in mesh.get_surface_count():
+				merged_vertices += mesh.surface_get_array_len(surface)
+			_expect(merged_vertices == part_vertices if look == 0 else merged_vertices < part_vertices,
+					"%s wears what its look %d says" % [enemy_type.display_name, look])
 		_expect(Game.spawner._pools[enemy_type].size() >= enemy_type.prewarm_count, "%s pool was built up front" % enemy_type.display_name)
 
 
@@ -678,6 +820,15 @@ func _drive_fx() -> void:
 			# Six in front, four around (farther off for Soul Chain to pull in).
 			var forward := FX_DIRECTION.normalized()
 			var types := Game.spawner.enemy_types
+			if _fx_power == "piercing_arrow":
+				# Six in a line, frozen where they stand, and one on each side for the fan.
+				for i in 8:
+					var way := forward if i < 6 else forward.rotated(Vector3.UP, deg_to_rad(13.0 if i == 6 else -13.0))
+					var standing := _spawn_test_enemy(types[0], _player.global_position + way * (2.6 + 1.5 * i if i < 6 else 7.0))
+					standing.freeze(6.0)
+					_fx_targets.append(standing)
+				_fx_step = 1
+				return
 			for i in 10:
 				var angle := deg_to_rad(lerpf(-30.0, 30.0, i / 5.0)) if i < 6 else deg_to_rad(90.0 * (i - 5) + 15.0)
 				var distance := 3.0 + 3.2 * float((i * 5) % 8) / 7.0 if i < 6 else (6.5 if _fx_power == "soul_chain" else 3.0)
@@ -710,6 +861,8 @@ func _drive_fx() -> void:
 			var hurt := _fx_targets.filter(func(enemy: Enemy) -> bool: return enemy.health < enemy.max_health)
 			_expect(hurt.size() >= 1 or _fx_power in FX_HARMLESS, "%s hits the skeletons (%d of %d)" % [
 					_fx_power, hurt.size(), _fx_targets.size()])
+			if _fx_power == "piercing_arrow":
+				_check_arrow()
 			_fx_step = 3
 		3:
 			if _elapsed < FX_CAST_TIME + FX_LENGTHS[_fx_power] + FX_CLEANUP:
@@ -719,6 +872,21 @@ func _drive_fx() -> void:
 			_expect(leftovers.is_empty(), "%s's look cleans up after itself (left: %s)" % [_fx_power,
 					", ".join(leftovers.map(func(child: Node) -> String: return child.get_class()))])
 			_finish("%s look" % _fx_power)
+
+
+## One arrow goes through the whole line, each enemy once; the fan's go to the sides; with Momentum the last
+## one takes more than the first.
+func _check_arrow() -> void:
+	var taken := _fx_targets.map(func(enemy: Enemy) -> float: return enemy.max_health - enemy.health)
+	print("Piercing Arrow (%s): damage down the line %s, to the sides %s" % [_fx_choice, taken.slice(0, 6), taken.slice(6)])
+	_expect(taken.slice(0, 6).all(func(amount: float) -> bool: return amount > 0.0), "the arrow goes through all six in its line")
+	var sides: bool = taken[6] > 0.0 and taken[7] > 0.0
+	_expect(sides if _fx_choice == "a" else (taken[6] == 0.0 and taken[7] == 0.0),
+			"the fan's arrows go to the sides, and only the fan's")
+	if _fx_choice == "b":
+		_expect(taken[5] > taken[0] * 1.4, "each enemy it goes through makes it hit the next harder")
+	else:
+		_expect(absf(taken[5] - taken[0]) < 0.5, "it hits the last as hard as the first, once")
 
 
 ## --frames: every frame in a stretch of the scenario (fx: from FX_FRAMES_FROM until the power's look
@@ -759,8 +927,7 @@ func _drive_controls() -> void:
 						"the hero walks east and Shift doesn't dash")
 				_expect(absf(angle_difference(_player.facing_yaw(), Player._yaw_towards(north))) < 0.1,
 						"walking sideways, the hero keeps facing the mouse")
-				_expect(absf(_player.animator.leg_yaw() + PI / 2.0) < 0.2 and not _player.animator.is_backpedaling(),
-						"running sideways, the hips turn the way the hero goes")
+				_expect(_player.animator.way().x > 0.95, "running sideways, the legs step the way the hero goes")
 				# A frozen skeleton in the way, then a roll east: to the side of where the hero faces.
 				_controls_enemy = _spawn_test_enemy(Game.spawner.enemy_types[0], here + Vector3(1.8, 0.0, 0.0))
 				_controls_enemy.freeze(6.0)
@@ -838,33 +1005,61 @@ func _drive_controls() -> void:
 			if since >= 0.5:
 				_screenshot("backpedal")
 				_set_axis("move_down", "move_up", 0.0)
-				_expect((here - _controls_start).dot(-north) > 2.0 and _player.animator.is_backpedaling()
-						and absf(_player.animator.leg_yaw()) < 0.2
+				_expect((here - _controls_start).dot(-north) > 2.0 and _player.animator.way().y < -0.95
 						and absf(angle_difference(_player.facing_yaw(), Player._yaw_towards(north))) < 0.1,
 						"walking away from the mouse, the hero backpedals, still facing it")
+				_controls_mark = _elapsed
+				_controls_step = 92
+		92:
+			# Running once round a small circle, the mouse still to the north: every way it can run, the ones
+			# between two clips too.
+			var turn := TAU * since / CONTROLS_CIRCLE_SECONDS
+			_set_axis("move_right", "move_left", sin(turn))
+			_set_axis("move_down", "move_up", cos(turn))
+			if since > 0.2:
+				var skeleton := _player.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+				var shoulder := skeleton.get_bone_global_pose(skeleton.find_bone("upperarm_r")).origin
+				var hand := skeleton.get_bone_global_pose(skeleton.find_bone("hand_r")).origin
+				_controls_hand = maxf(_controls_hand, hand.y - shoulder.y)
+			if since >= CONTROLS_CIRCLE_SECONDS:
+				_set_axis("move_right", "move_left", 0.0)
+				_set_axis("move_down", "move_up", 0.0)
+				print("Controls: running every way, the sword hand stays %.2f m below the shoulder" % -_controls_hand)
+				_expect(_controls_hand < -0.2, "whichever way the hero runs, its sword arm hangs down instead of flying out to the side")
 				# A skeleton in front (toward the mouse) and one behind; the left click is held.
 				_controls_enemy = _spawn_test_enemy(Game.spawner.enemy_types[0], here + north * 1.6)
 				_controls_enemy.freeze(6.0)
 				_controls_behind = _spawn_test_enemy(Game.spawner.enemy_types[0], here - north * 1.6)
 				_controls_behind.freeze(6.0)
+				_controls_health = 0.0
 				_hold_attack(true)
 				_controls_mark = _elapsed
 				_controls_step = 10
 		10:
 			# (The roll holds the swing a moment longer while the hero gets back up.)
-			if since >= 1.4:
+			var taken := _controls_enemy.max_health - _controls_enemy.health
+			if taken > _controls_health + 0.01:
+				_controls_blows.append((taken - _controls_health) / _player.attack_damage)
+				# (Kept in reach: a finisher drives it out of it.)
+				_controls_enemy._knockback = Vector3.ZERO
+				_controls_health = taken
+			if _controls_blows.size() >= 4 or since >= 5.0:
 				_screenshot("swing")
 				_hold_attack(false)
-				var taken := _controls_enemy.max_health - _controls_enemy.health
-				_expect(taken >= 2.0 * _player.attack_damage, "a held left click keeps swinging at what's in front (%d damage)" % taken)
+				print("Controls: the strikes dealt %s of the attack damage, in %.1f s" % [
+						", ".join(_controls_blows.map(func(blow: float) -> String: return "%.2f" % blow)), since])
+				_expect(_controls_blows.size() >= 4 and is_equal_approx(_controls_blows[0], _controls_blows[1])
+						and _controls_blows[2] > _controls_blows[0] * 1.5 and is_equal_approx(_controls_blows[3], _controls_blows[0]),
+						"a held left click strikes twice, then finishes harder, and starts over")
 				_expect(_controls_behind.health == _controls_behind.max_health, "the swing goes toward the mouse, missing what's behind")
-				_controls_health = taken
 				_controls_mark = _elapsed
 				_controls_step = 11
 		11:
 			if since >= 1.0:
 				var taken := _controls_enemy.max_health - _controls_enemy.health
 				_expect(taken <= _controls_health + _player.attack_damage + 0.5, "letting go of the button stops the swings")
+				_check_strikes()
+				_check_bar()
 				# A dagger swings faster than the sword and reaches less far.
 				var sword: Item = Profile.equipped.get("weapon")
 				var dagger := ItemGenerator.roll(Item.Rarity.COMMON, "weapon")
@@ -889,36 +1084,358 @@ func _drive_controls() -> void:
 				_finish("Controls checks done")
 
 
-## The armor worn shows on the hero: every piece WORN_LOOKS names is in the model, and each kind of
-## helmet, chest armor and boots shows its own pieces and hides the rest of its slot's.
+## Every weapon strikes ahead: when a strike lands, the blade is in front of the hero, and it never swings on
+## behind it.
+func _check_strikes() -> void:
+	var behind: Array[String] = []
+	for strike: StringName in StrikeMoves.ALL:
+		var move: Dictionary = StrikeMoves.ALL[strike]
+		var tips: PackedVector3Array = move["outer"]
+		var lands := clampf(inverse_lerp(float(move["from"]), float(move["to"]), float(move["hit"])), 0.0, 1.0)
+		var landing := tips[roundi(lands * (tips.size() - 1))]
+		var last := tips[tips.size() - 1]
+		# (The model faces +Z.)
+		if absf(atan2(landing.x, landing.z)) > deg_to_rad(60.0) or absf(atan2(last.x, last.z)) > deg_to_rad(125.0):
+			behind.append(strike)
+	_expect(behind.is_empty(), "every strike lands in front of the hero and ends before going behind it (not: %s)" % ", ".join(behind))
+
+
+## whirl: one step at a time; each waits for the moment it checks.
+func _drive_whirl() -> void:
+	var since := _elapsed - _whirl_mark
+	var here := _player.global_position
+	var power := _player.abilities[0]
+	var weapons: Array = ItemGenerator.BASES.weapon
+	# The mouse runs round the hero all the while.
+	_player.aim_point = here + Vector3.FORWARD.rotated(Vector3.UP, _elapsed * 2.3) * 6.0
+	match _whirl_step:
+		0:
+			if _elapsed < 0.5:
+				return
+			# Eight around the hero, near and far, and four out of the chain's reach; ice holds them all.
+			_wear_weapon(weapons[_whirl_weapon])
+			for enemy in _whirl_near + _whirl_far:
+				enemy.vanish(false)
+			_whirl_near.clear()
+			_whirl_far.clear()
+			for i in 12:
+				var away := Vector3.RIGHT.rotated(Vector3.UP, TAU * (i / 8.0 if i < 8 else (i - 7.5) / 4.0))
+				var enemy := _spawn_test_enemy(Game.spawner.enemy_types[0], here + away * ([1.5, 3.8, 2.3, 3.1][i % 4] if i < 8 else 6.2))
+				enemy.freeze(20.0)
+				(_whirl_near if i < 8 else _whirl_far).append(enemy)
+			_start_whirl()
+			_whirl_step = 1
+		1:
+			if since > 0.05:
+				Input.action_release(Player.action_for(0))
+			if _player.is_whirling():
+				_watch_whirl()
+				if _whirl_weapon == 0 and _whirl_seen == 40:
+					_screenshot("whirl")
+				return
+			if since < 0.2:
+				return
+			_check_whirl(weapons[_whirl_weapon])
+			_whirl_weapon += 1
+			_whirl_mark = _elapsed
+			_whirl_step = 0 if _whirl_weapon < weapons.size() else 2
+		2:
+			# Asked for in the middle of a roll: it waits for the feet to be back on the ground.
+			if since < 0.5:
+				return
+			power.cooldown_left = 0.0
+			Input.action_press(Player.DODGE_ACTION)
+			_whirl_mark = _elapsed
+			_whirl_step = 3
+		3:
+			if since < 0.2:
+				return
+			Input.action_release(Player.DODGE_ACTION)
+			_expect(_player.is_dashing(), "the hero is rolling")
+			_player.abilities[0].try_activate()
+			_expect(not _player.is_whirling() and power.cooldown_left <= 0.0, "there's no whirling the chain in the middle of a roll")
+			_whirl_mark = _elapsed
+			_whirl_step = 4
+		4:
+			if _player.is_dashing():
+				return
+			if since < 0.45:
+				if _player.is_whirling():
+					_whirl_mark = _elapsed
+					_whirl_step = 5
+				return
+			_expect(false, "asked for during a roll, the whirl starts right after it")
+			_finish("Whirl: it never started after the roll")
+		5:
+			# Another weapon worn while the chain goes round, then a roll.
+			if since >= 0.7 and since - get_physics_process_delta_time() < 0.7:
+				_wear_weapon("Axe")
+			if since < 0.9:
+				return
+			_expect(_player.is_whirling() and not _held_weapon().visible, "a weapon worn while the chain goes round waits for it")
+			_player.dodge.cooldown_left = 0.0
+			Input.action_press(Player.DODGE_ACTION)
+			_whirl_mark = _elapsed
+			_whirl_step = 6
+		6:
+			if since < 0.1:
+				return
+			Input.action_release(Player.DODGE_ACTION)
+			_expect(_player.is_dashing() and not _player.is_whirling(), "a roll breaks the whirl off")
+			_expect_whole("Axe", "after the roll")
+			_whirl_mark = _elapsed
+			_whirl_step = 7
+		7:
+			# Relentless March: the hero walks while the chain goes round.
+			if since < 0.6:
+				return
+			power.choice = "a"
+			_wear_weapon("Sword")
+			_start_whirl()
+			_whirl_step = 8
+		8:
+			if since < 1.5:
+				return
+			Input.action_release(Player.action_for(0))
+			var walked := here.x - _whirl_start.x
+			print("Whirl: Relentless March walks %.1f m in 1.5 s" % walked)
+			_expect(_player.is_whirling() and walked > 2.0 and _player.animator.way().length() > 0.9, "Relentless March walks while the chain goes round")
+			_set_axis("move_right", "move_left", 0.0)
+			# Paused, the chain hangs where it is, and goes on from there.
+			_main._on_pause_toggle_requested()
+			_whirl_turned = _player._whirl.turned
+			_whirl_mark = _elapsed
+			_whirl_step = 9
+		9:
+			if since < 0.4:
+				return
+			_expect(get_tree().paused and _player.is_whirling() and is_equal_approx(_player._whirl.turned, _whirl_turned), "the chain hangs still while the game is paused")
+			_main._on_pause_toggle_requested()
+			_whirl_mark = _elapsed
+			_whirl_step = 10
+		10:
+			if since < 0.1 or (_player.is_whirling() and since < 3.0):
+				return
+			_expect_whole("Sword", "after a pause in the middle of it")
+			_expect(is_equal_approx(_player.modifier(Player.Modifier.MOVE_SPEED), 1.0), "nothing slows the hero once the chain is gone")
+			_start_whirl()
+			_whirl_step = 11
+		11:
+			if since < 0.8:
+				return
+			Input.action_release(Player.action_for(0))
+			_set_axis("move_right", "move_left", 0.0)
+			_expect(_player.is_whirling(), "the chain goes round once more")
+			# Death: the weapon is back in the hand that falls.
+			_player.immortal = false
+			_player.take_damage(1.0e9)
+			_player.take_damage(1.0e9)
+			_expect(_player.health <= 0.0 and not _player.is_whirling() and _player.animator.held_clip() == &"Death", "a hero who dies whirling falls")
+			_whirl_step = 12
+			_expect_whole("Sword", "in a dead hero's hand")
+			_finish("Whirl checks done")
+
+
+## Uses the power, moving east meanwhile (or trying to).
+func _start_whirl() -> void:
+	_player.abilities[0].cooldown_left = 0.0
+	_whirl_start = _player.global_position
+	_whirl_feet.clear()
+	_whirl_slid = 0.0
+	_whirl_strayed = Vector4.ZERO
+	_whirl_wrong = 0
+	_whirl_seen = 0
+	Input.action_press(Player.action_for(0))
+	_set_axis("move_right", "move_left", 1.0)
+	_whirl_mark = _elapsed
+
+
+func _wear_weapon(base: String) -> void:
+	var weapon := ItemGenerator.roll(Item.Rarity.COMMON, "weapon")
+	weapon.base = base
+	Profile.wear("weapon", weapon)
+	_player.refresh_equipment()
+
+
+func _held_weapon() -> MeshInstance3D:
+	return _player._body.find_child("Sword", true, false) as MeshInstance3D
+
+
+## Every frame the chain goes round: the hero's place, facing and feet, and where the weapon is.
+func _watch_whirl() -> void:
+	var chain := _player._whirl
+	var skeleton := chain._skeleton
+	var here := _player.global_position
+	_whirl_seen += 1
+	if _held_weapon().visible == chain.is_out or chain._hilt.visible != chain.is_out:
+		_whirl_wrong += 1
+	if _player.animator.held_clip() == &"Spin_Start" or chain.is_reeling:
+		_whirl_slid = maxf(_whirl_slid, _whirl_start.distance_to(here))
+		return
+	var feet: Array[Transform3D] = []
+	for bone: String in ["foot_l", "foot_r"]:
+		feet.append((skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(bone))).orthonormalized())
+	if _whirl_feet.is_empty():
+		_whirl_feet = feet
+		_whirl_stand = here
+		_whirl_yaw = _player.facing_yaw()
+	_whirl_strayed.x = maxf(_whirl_strayed.x, _whirl_stand.distance_to(here))
+	_whirl_strayed.y = maxf(_whirl_strayed.y, absf(angle_difference(_whirl_yaw, _player.facing_yaw())))
+	for i in 2:
+		_whirl_strayed.z = maxf(_whirl_strayed.z, feet[i].origin.distance_to(_whirl_feet[i].origin))
+		_whirl_strayed.w = maxf(_whirl_strayed.w, feet[i].basis.get_rotation_quaternion().angle_to(_whirl_feet[i].basis.get_rotation_quaternion()))
+
+
+## The whirl is over: he stood, everyone in reach was struck once a turn and thrown back, and the weapon is whole.
+func _check_whirl(weapon: String) -> void:
+	Input.action_release(Player.action_for(0))
+	_set_axis("move_right", "move_left", 0.0)
+	var power := _player.abilities[0]
+	var blow: float = power.damage * power.damage_scale()
+	var struck := _whirl_near.map(func(enemy: Enemy) -> float: return (enemy.max_health - enemy.health) / blow)
+	var nearest := 9.0
+	for enemy in _whirl_near:
+		nearest = minf(nearest, enemy.global_position.distance_to(_whirl_stand))
+	print("Whirl (%s): %d frames; slid %.2f m to a stand, then strayed %.3f m, facing %.3f, feet %.3f m and %.3f radians; struck %s turns' worth; nearest %.1f m" % [
+			weapon, _whirl_seen, _whirl_slid, _whirl_strayed.x, _whirl_strayed.y, _whirl_strayed.z, _whirl_strayed.w,
+			", ".join(struck.map(func(blows: float) -> String: return "%.1f" % blows)), nearest])
+	_expect(_whirl_seen > 120 and _whirl_slid < 0.5 and _whirl_strayed.x < 0.01 and _whirl_strayed.y < 0.05,
+			"the hero stands and faces one way while the chain goes round")
+	_expect(_whirl_strayed.z < WHIRL_SLIDE and _whirl_strayed.w < WHIRL_TURN, "his feet neither slide nor turn")
+	_expect(_whirl_wrong == 0, "the weapon is gone from his hand while it's a chain, and only then (%d frames wrong)" % _whirl_wrong)
+	# (Ice keeps them where the chain throws them: some are out of its reach before the last turn.)
+	# Besides the turns there's the throw before them and the lash after them.
+	_expect(struck.min() >= 2.0 and struck.max() <= power.turns + 3.01, "all those around him are struck, once a turn at most")
+	_expect(_whirl_far.all(func(enemy: Enemy) -> bool: return enemy.health == enemy.max_health), "nobody out of the chain's reach is")
+	_expect(nearest > 2.8, "the chain throws them back")
+	_expect_whole(weapon, "after the whirl")
+
+
+## The hero holds the weapon he wears, whole, and nothing is left of the chain.
+func _expect_whole(weapon: String, when: String) -> void:
+	var held := _held_weapon()
+	var left := _player.find_children("*", "ChainBlade", true, false).filter(func(chain: Node) -> bool: return not chain.is_queued_for_deletion())
+	var hilts := _player.find_children("ChainHilt*", "", true, false).filter(func(hilt: Node3D) -> bool: return hilt.visible)
+	_expect(held.visible and held.mesh == PropLook.item_mesh(weapon) and left.is_empty() and hilts.is_empty(), "%s the %s is whole in his hand" % [when, weapon])
+
+
+## The HUD's bar: both layouts are the same on either side of the middle, and it stands in the screen's middle.
+func _check_bar() -> void:
+	for piece: String in [HudBar.RUN, HudBar.DEV]:
+		var bar := HudBar.new(piece)
+		var uneven := absf(bar.health.position.x + bar.armor.position.x + bar.armor.size.x - bar.size.x) > 0.6 \
+				or bar.health.position.y != bar.armor.position.y or bar.health.size != bar.armor.size
+		for i in bar.slot_count():
+			var here := bar.slot_rect(i)
+			var there := bar.slot_rect(bar.slot_count() - 1 - i)
+			uneven = uneven or absf(here.get_center().x + there.get_center().x - bar.size.x) > 0.6 \
+					or absf(here.position.y - there.position.y) > 0.6 or here.size != there.size
+		_expect(not uneven, "the HUD's bar (%s) is the same on both sides" % piece)
+		bar.free()
+	var shown: HudBar = _main.hud._bar
+	_expect(absf(shown.get_global_rect().get_center().x - shown.get_viewport_rect().get_center().x) < 1.0,
+			"the bar stands in the middle of the screen")
+	_expect(shown.power_count() == Player.ABILITY_ACTIONS.size(), "the bar has a slot for every power key")
+
+
+## The gear worn shows on the hero: every piece HeroLook.WORN names is in the model, every kind of item
+## has a model, an icon and a look of its own, and each kind of helmet, chest armor, gloves, boots and
+## cloak shows its own pieces and hides the rest of its slot's.
 func _check_worn_looks() -> void:
 	var body := _player._body
 	var missing: Array[String] = []
-	for slot: String in Player.WORN_LOOKS:
-		for base: String in Player.WORN_LOOKS[slot]:
-			for mesh_name: String in Player.WORN_LOOKS[slot][base]:
+	for slot: String in HeroLook.WORN:
+		for base: String in HeroLook.WORN[slot]:
+			for mesh_name: String in HeroLook.WORN[slot][base]:
 				if body.find_child(mesh_name, true, false) == null and not mesh_name in missing:
 					missing.append(mesh_name)
 	_expect(missing.is_empty(), "every piece of every look is in the hero model (missing: %s)" % ", ".join(missing))
+	var plain: Array[String] = []
+	for slot: String in ItemGenerator.BASES:
+		var seen := {}
+		for base: String in ItemGenerator.BASES[slot]:
+			var named := base.to_lower()
+			if not ResourceLoader.exists(PropLook.ITEM_MODEL % named) or not ResourceLoader.exists(Item.ICON_PATH % named):
+				plain.append(base)
+			if HeroLook.WORN.has(slot):
+				var parts := str(HeroLook.WORN[slot].get(base, ""))
+				if parts == "" or seen.has(parts):
+					plain.append("%s's look" % base)
+				seen[parts] = true
+		_expect(ItemGenerator.BASIC_BASES[slot] in ItemGenerator.BASES[slot], "the free kit has a %s" % slot)
+	_expect(plain.is_empty(), "every kind of item has a model, an icon and a look of its own (not: %s)" % ", ".join(plain))
+	# With nothing else worn, so nothing covers anything.
+	var worn_before := Profile.equipped.duplicate()
+	for slot: String in HeroLook.WORN:
+		Profile.wear(slot, null)
 	var wrong: Array[String] = []
-	for slot: String in Player.WORN_LOOKS:
-		var kept: Item = Profile.equipped.get(slot)
-		for base: String in Player.WORN_LOOKS[slot]:
+	for slot: String in HeroLook.WORN:
+		for base: String in HeroLook.WORN[slot]:
 			var item: Item = null
 			if base != "":
 				item = ItemGenerator.roll(Item.Rarity.MAGIC, slot)
 				item.base = base
 			Profile.wear(slot, item)
 			_player.refresh_equipment()
-			var shown: Array = Player.WORN_LOOKS[slot][base]
-			for other: String in Player.WORN_LOOKS[slot]:
-				for mesh_name: String in Player.WORN_LOOKS[slot][other]:
+			var shown: Array = HeroLook.WORN[slot][base]
+			for other: String in HeroLook.WORN[slot]:
+				for mesh_name: String in HeroLook.WORN[slot][other]:
 					var mesh := body.find_child(mesh_name, true, false) as Node3D
 					if mesh and mesh.visible != (mesh_name in shown):
 						wrong.append("%s %s: %s" % [slot, base if base != "" else "none", mesh_name])
-		Profile.wear(slot, kept)
+		Profile.wear(slot, null)
+	_expect(wrong.is_empty(), "everything worn shows its own pieces (wrong: %s)" % ", ".join(wrong.slice(0, 6)))
+	# What's worn over something leaves no room for it.
+	var pressed: Array[String] = []
+	for cover: String in HeroLook.COVERS:
+		for slot: String in HeroLook.WORN:
+			for base: String in HeroLook.WORN[slot]:
+				if base != "" and not HeroLook.WORN[slot].has(cover):
+					for over: Array in [[_slot_of_base(cover), cover], [slot, base]]:
+						var item := ItemGenerator.roll(Item.Rarity.MAGIC, over[0])
+						item.base = over[1]
+						Profile.wear(over[0], item)
+					_player.refresh_equipment()
+					for part: String in HeroLook.WORN[slot][base]:
+						var mesh := body.find_child(part, true, false) as Node3D
+						var under := (HeroLook.COVERS[cover] as Array).any(func(ending: String) -> bool: return part.ends_with(ending))
+						if mesh and mesh.visible == under:
+							pressed.append("%s under %s" % [part, cover])
+			Profile.wear(slot, null)
+		Profile.wear(_slot_of_base(cover), null)
+	_expect(pressed.is_empty(), "what's worn over something hides it and nothing else (wrong: %s)" % ", ".join(pressed.slice(0, 6)))
+	for slot: String in worn_before:
+		Profile.wear(slot, worn_before[slot])
+	_player.refresh_equipment()
+	var scabbard := body.find_child(HeroLook.SCABBARD, true, false) as Node3D
+	var kept_weapon: Item = Profile.equipped.get("weapon")
+	var bare: Array[String] = []
+	for base: String in ItemGenerator.BASES.weapon:
+		var weapon := ItemGenerator.roll(Item.Rarity.MAGIC, "weapon")
+		weapon.base = base
+		Profile.wear("weapon", weapon)
 		_player.refresh_equipment()
-	_expect(wrong.is_empty(), "each worn helmet, chest armor and boots shows its own pieces (wrong: %s)" % ", ".join(wrong.slice(0, 6)))
+		if scabbard == null or scabbard.visible != (base == "Sword"):
+			bare.append(base)
+	Profile.wear("weapon", kept_weapon)
+	_player.refresh_equipment()
+	_expect(bare.is_empty(), "the scabbard hangs at the hip with a sword in hand and no other weapon (wrong: %s)" % ", ".join(bare))
+	var cloth := body.find_child("Cloth", true, false) as HeroCloth
+	var chains := 0
+	var skeleton := body.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	for bone in skeleton.get_bone_count():
+		if skeleton.get_bone_name(bone).begins_with(HeroCloth.PREFIX) and skeleton.get_bone_name(bone).ends_with("_0"):
+			chains += 1
+	_expect(cloth != null and chains > 0 and cloth.setting_count == chains
+			and cloth.find_children("*", "SpringBoneCollisionCapsule3D", false, false).size() == HeroCloth.BODY.size(),
+			"the coat, the sash and the cape swing as cloth and rest on the legs (%d chains)" % chains)
+
+
+func _slot_of_base(base: String) -> String:
+	for slot: String in ItemGenerator.BASES:
+		if base in ItemGenerator.BASES[slot]:
+			return slot
+	return ""
 
 
 ## loot: one step at a time; each waits for the moment it checks.
@@ -929,23 +1446,25 @@ func _drive_loot() -> void:
 		0:
 			if _elapsed < 0.5:
 				return
-			# A run starts in the kit's helmet, chest armor and boots with full potions; the armor takes
+			# A run starts in the kit's helmet, chest armor, gloves and boots with full potions; the armor takes
 			# hits before health does, shared out evenly among its pieces.
 			var pieces := _player.armor_pieces()
 			var whole := 0.0
 			for piece in pieces:
 				whole += piece.max_durability
-			_expect(pieces.size() == 3 and _player.armor == whole and _player.max_armor == whole and _player.potions == Player.MAX_POTIONS,
-					"a run starts in a helmet, chest armor and boots (%d armor) with %d potions" % [whole, Player.MAX_POTIONS])
+			_expect(pieces.size() == Item.ARMOR_SLOTS.size() and _player.armor == whole and _player.max_armor == whole
+					and _player.potions == Player.MAX_POTIONS,
+					"a run starts in a helmet, chest armor, gloves and boots (%d armor) with %d potions" % [whole, Player.MAX_POTIONS])
 			var full := _player.health
 			var kept := 1.0 - _player.damage_reduction
-			_player.take_damage(30.0)
-			_expect(_player.health == full and is_equal_approx(_player.armor, whole - 30.0 * kept), "the armor takes a hit before health does")
+			var hit := 10.0 * pieces.size()
+			_player.take_damage(hit)
+			_expect(_player.health == full and is_equal_approx(_player.armor, whole - hit * kept), "the armor takes a hit before health does")
 			_expect(pieces.all(func(piece: Item) -> bool: return is_equal_approx(piece.durability, piece.max_durability - 10.0 * kept)),
 					"a hit is shared out evenly among the armor's pieces")
 			_player.take_damage(200.0)
 			_expect(_player.armor == 0.0 and pieces.all(func(piece: Item) -> bool: return piece.is_broken())
-					and is_equal_approx(full - _player.health, 230.0 * kept - whole), "once the armor breaks, the rest of the hit goes to health")
+					and is_equal_approx(full - _player.health, (200.0 + hit) * kept - whole), "once the armor breaks, the rest of the hit goes to health")
 			_player.heal(1000.0)
 			# A soul within reach and one beyond it; gold heaps hopping out nearby.
 			_loot_xp = _player.run_xp
@@ -1017,8 +1536,11 @@ func _drive_loot() -> void:
 				_loot_step = 7
 		7:
 			if since >= 2.5:
-				# (The smashed crate's loot, if any, lies out of reach.)
-				_expect(Game.director.gold >= _loot_gold + 15, "coins hop out of the chest and are picked up")
+				# (The smashed crate's loot, if any, lies out of reach. Now and then a heap of coins hops out of
+				# reach too: it has to lie there then.)
+				var heaps := Game.pickups.count(PickupManager.Kind.GOLD, _loot_chest.global_position, 4.0)
+				_expect(Game.director.gold >= _loot_gold + 15 or (Game.director.gold > _loot_gold and heaps > 0),
+						"coins hop out of the chest and are picked up")
 				# A found helmet is worn at once in place of the broken one, which goes into the bag.
 				_loot_item = ItemGenerator.roll(Item.Rarity.RARE, "helmet")
 				Game.pickups.spawn_item(here + Vector3(1.5, 0.0, 0.0), _loot_item)
@@ -1160,6 +1682,8 @@ func _drive_elite() -> void:
 			_expect(_elite.is_alive and Game.enemies.has(_elite), "the elite hunts with the horde")
 			_expect(_elite.global_position.distance_to(_player.global_position) > 15.0, "the elite comes from out of sight")
 			_expect(_elite.max_health > 400.0, "the elite is tough")
+			_elite.take_damage(1.0, Vector3(4.0, 0.0, 0.0), true, Color.WHITE, Enemy.Element.STEEL, true)
+			_expect(_elite._flinch_left > 0.0 and not _elite.is_staggered(), "a heavy blow doesn't stop the elite")
 			_expect(_main.hud._boss_panel.visible and _main.hud._boss_name.text == "Hooded Stalker", "the HUD shows the elite's health")
 			_step_elite_near()
 		1:
@@ -1504,6 +2028,8 @@ func _drive_boss_arena() -> void:
 				boss._begin_special(_player)
 				_expect(boss._pending_attack == &"volley" and boss._volley_targets.size() == boss.boss_type.volley_count,
 						"the Grave Warden aims an arrow volley")
+				boss.take_damage(1.0, Vector3(4.0, 0.0, 0.0), true, Color.WHITE, Enemy.Element.STEEL, true)
+				_expect(boss._pending_attack == &"volley" and not boss.is_staggered(), "a heavy blow doesn't stop a boss")
 				_arena_health = _player.health
 				_arena_hits.clear()
 				_player.damaged.connect(func(amount: float) -> void: _arena_hits.append(amount))
@@ -1534,6 +2060,7 @@ func _drive_boss_arena() -> void:
 			if since >= BossArena.BREAK_TIME + 0.2:
 				_expect(arena.phase == BossArena.Phase.IDLE and arena._wall == null, "the fight is over and the wall is gone")
 				_expect(_arena_guards.all(func(guard: Enemy) -> bool: return not guard.is_alive), "the ring crumbled")
+				_expect(DeathFx.current.count() > 0 and DeathFx.current.count() <= DeathFx.MAX_FALLEN, "its guards fall to pieces, as many as there's room for")
 				_expect(Game.kills - _arena_kills >= _arena_guards.size(), "every guard counts as a kill")
 				_expect(Game.pickups._active.size() >= _arena_guards.size(), "the ring dropped its XP")
 				_expect(not Game.spawner.paused and Game.spawner.confine_radius == 0.0, "spawning picks up again")
@@ -1675,15 +2202,30 @@ func _start_hub_scenario() -> void:
 	var migrated: Item = Profile.equipped.get("chest")
 	_expect(migrated != null and migrated.title == "Sturdy Hauberk" and migrated.max_durability > 0.0
 			and migrated.durability == migrated.max_durability, "an older save's armor becomes chest armor")
-	# Items saved before they kept their base take it from their title; the old free cap is a hood.
-	_expect(migrated.base == "Hauberk" and Item.from_dict({"slot": "helmet", "title": "Leather Cap"}).base == "Hood"
+	_expect(["gloves", "cloak"].all(func(slot: String) -> bool: return Profile.equipped.has(slot) and Profile.equipped[slot].free)
+			and not Profile.equipped.has("weapon"), "an older save gets the free gloves and cloak its slots never had, and nothing else")
+	# A cloak worn as chest armor then hangs in the cloak's own slot now, with its bonuses.
+	Profile.from_dict({"version": 4, "equipped": {"chest": {"id": "old", "slot": "chest", "base": "Cloak", "rarity": 2, "title": "Vast Cloak",
+			"affixes": [{"stat": "area_pct", "value": 0.1}], "durability": 12.0, "max_durability": 60.0}}})
+	var hung: Item = Profile.equipped.get("cloak")
+	_expect(hung != null and hung.title == "Vast Cloak" and hung.base == "Cloak" and hung.affixes.size() == 1 and not hung.is_armor()
+			and Profile.equipped.get("chest") != null and Profile.equipped["chest"].free, "an older save's cloak moves to the cloak's slot")
+	# Items saved before they kept their base take it from their title.
+	_expect(migrated.base == "Hauberk" and Item.from_dict({"slot": "helmet", "title": "Leather Cap"}).base == "Cap"
 			and Item.from_dict({"slot": "boots", "title": "Bone King's Treads"}).base == "Treads",
 			"an older save's items take their base from their title")
-	# The free kit's old robe becomes the jerkin the hero is drawn in; a robe found or bought stays one.
+	# The free kit's old robe becomes the tunic the hero is drawn in; a robe found or bought stays one, and
+	# the kinds that are no more became others.
 	var old_kit := Item.from_dict({"slot": "chest", "title": "Tattered Robe", "free": true})
 	var found := Item.from_dict({"slot": "chest", "title": "Tattered Robe"})
-	_expect(old_kit.base == "Jerkin" and old_kit.title == ItemGenerator.BASIC_TITLES["chest"] and found.base == "Robe",
-			"an older save's free robe becomes the free jerkin")
+	var jerkin := Item.from_dict({"slot": "chest", "base": "Jerkin", "title": "Sturdy Jerkin"})
+	var longcoat := Item.from_dict({"slot": "chest", "base": "Longcoat", "title": "Bone King's Longcoat", "rarity": 3})
+	var hood := Item.from_dict({"slot": "helmet", "base": "Hood", "title": "Wise Hood"})
+	_expect(old_kit.base == "Tunic" and old_kit.title == ItemGenerator.BASIC_TITLES["chest"] and found.base == "Robe"
+			and jerkin.base == "Brigandine" and jerkin.title == "Sturdy Brigandine"
+			and longcoat.base == "Brigandine" and longcoat.title == "Bone King's Brigandine"
+			and hood.base == "Circlet" and hood.title == "Wise Circlet",
+			"an older save's free robe becomes the free tunic, its coats brigandines and its hoods circlets")
 	var rolled := ItemGenerator.roll(Item.Rarity.RARE, "weapon")
 	_expect(rolled.title.ends_with(rolled.base) and Item.from_dict(rolled.to_dict()).base == rolled.base,
 			"an item keeps its base (its title names it) through a save")
@@ -1784,6 +2326,9 @@ func _start_dev_mode() -> void:
 	_expect(Profile.in_dev_save and Profile.gold == Profile.DEV_GOLD and Profile.cores == Profile.DEV_CORES
 			and Profile.skill_points_free() == Profile.DEV_FREE_SKILL_POINTS,
 			"dev mode switches to a dev save with unlimited gold, cores and skill points")
+	var kinds := Profile._all_items().map(func(item: Item) -> String: return item.base if not Profile.shop_stock.has(item) else "")
+	var missing := ItemGenerator.BASES.values().map(func(bases: Array) -> Array: return bases.filter(func(base: String) -> bool: return not kinds.has(base)))
+	_expect(missing.all(func(bases: Array) -> bool: return bases.is_empty()), "and every kind of gear in its stash, to try on")
 	_expect(Profile.unlock_node("a1") and Profile.buy(Profile.shop_stock[0]) and Profile.add_skill_rank("fire_wave") == ""
 			and Profile.gold == Profile.DEV_GOLD and Profile.cores == Profile.DEV_CORES
 			and Profile.skill_points_free() == Profile.DEV_FREE_SKILL_POINTS, "spending in the dev save never runs out")
@@ -1906,7 +2451,36 @@ func _drive_hub() -> void:
 			# Back on the Prepare screen once its hero preview (and the fire beside it) has been
 			# drawn for a while: taken on its first frames, the preview is still black.
 			_screenshot("prepare")
-			_finish("Camp")
+			_hub.show_tab(2)
+		_ when _frames > 76:
+			_check_power_panels(_frames - 77)
+
+
+## Shows every power in the Skills tab, first unlearned and then with all it can have, one every 3 frames: whatever its
+## texts and buttons, the camp needs no more room than the interface has, or the Start Run button under the panel
+## would slide off the screen. (The room it needs, not where it is: without a window the screen has another size.)
+func _check_power_panels(step: int) -> void:
+	var powers := SkillLibrary.SKILLS.keys()
+	var index := step / 3
+	if index >= powers.size() * 2:
+		_finish("Camp")
+		return
+	var skill: String = powers[index % powers.size()]
+	var whole := index >= powers.size()
+	if step % 3 == 0:
+		# At level 60 what a refund costs is at its longest too.
+		Profile.char_level = 60 if whole else 5
+		Profile.skills[skill] = {"rank": SkillLibrary.MAX_RANK if whole else 0, "enhanced": whole, "choice": "a" if whole else ""}
+		(_hub._panels[2] as SkillsPanel)._select(skill)
+	elif step % 3 == 2:
+		var camp := _hub._panels[2] as Control
+		while camp.get_parent() is Container:
+			camp = camp.get_parent() as Control
+		var room := Vector2(ProjectSettings.get_setting("display/window/size/viewport_width"),
+				ProjectSettings.get_setting("display/window/size/viewport_height"))
+		var needs := camp.get_combined_minimum_size()
+		_expect(needs.x <= room.x and needs.y <= room.y,
+				"the camp's Skills tab fits the screen with %s %s (needs %s)" % [skill, "maxed" if whole else "unlearned", needs])
 
 
 func _expect(condition: bool, message: String) -> bool:

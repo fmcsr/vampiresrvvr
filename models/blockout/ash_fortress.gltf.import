@@ -41,30 +41,10 @@ materials/extract_format=0
 materials/extract_path=""
 _subresources={
 "materials": {
-"banner": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/banner.tres",
-"use_external/path": "res://materials/fortress/banner.tres"
-},
-"bone": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/bone.tres",
-"use_external/path": "res://materials/fortress/bone.tres"
-},
-"canvas": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/canvas.tres",
-"use_external/path": "res://materials/fortress/canvas.tres"
-},
 "cliff": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://materials/fortress/cliff.tres",
 "use_external/path": "res://materials/fortress/cliff.tres"
-},
-"coals": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/coals.tres",
-"use_external/path": "res://materials/fortress/coals.tres"
 },
 "flagstone": {
 "use_external/enabled": true,
@@ -76,11 +56,6 @@ _subresources={
 "use_external/fallback_path": "res://materials/fortress/ground.tres",
 "use_external/path": "res://materials/fortress/ground.tres"
 },
-"iron": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/iron.tres",
-"use_external/path": "res://materials/fortress/iron.tres"
-},
 "lava": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://materials/fortress/lava.tres",
@@ -90,26 +65,6 @@ _subresources={
 "use_external/enabled": true,
 "use_external/fallback_path": "res://materials/fortress/lava_sea.tres",
 "use_external/path": "res://materials/fortress/lava_sea.tres"
-},
-"stone": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/stone.tres",
-"use_external/path": "res://materials/fortress/stone.tres"
-},
-"stone_dark": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/stone_dark.tres",
-"use_external/path": "res://materials/fortress/stone_dark.tres"
-},
-"void": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/void.tres",
-"use_external/path": "res://materials/fortress/void.tres"
-},
-"wood": {
-"use_external/enabled": true,
-"use_external/fallback_path": "res://materials/fortress/wood.tres",
-"use_external/path": "res://materials/fortress/wood.tres"
 }
 }
 }

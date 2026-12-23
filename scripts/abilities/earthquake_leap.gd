@@ -35,8 +35,7 @@ func activate() -> void:
 	offset.y = 0.0
 	offset = offset.limit_length(max_distance)
 	player.start_dash(offset / leap_duration, leap_duration)
-	# The jump clip includes the landing, so it runs a little past the leap itself.
-	player.animator.play_full(&"Leap", leap_duration + 0.35)
+	player.animator.play_leap(leap_duration)
 	_leaping = true
 	EarthquakeFx.take_off(player.global_position)
 	Audio.play("swing", 0.7, 6.0)
@@ -58,7 +57,7 @@ func _tick(delta: float) -> void:
 func _land() -> void:
 	var center := player.global_position
 	var final_radius := radius * player.area_multiplier
-	var hit := _blast(center, final_radius, damage * damage_scale(), 6.0)
+	var hit := _blast(center, final_radius, damage * damage_scale(), 6.0, true)
 	for enemy in hit:
 		if enemy.is_alive:
 			enemy.freeze(stun_duration, Enemy.Hold.STUN)

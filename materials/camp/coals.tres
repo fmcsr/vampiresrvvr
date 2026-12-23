@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/ember.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://materials/fortress/noise_fbm.tres" id="2_noise"]
+
+[resource]
+resource_name = "coals"
+shader = ExtResource("1_shader")
+shader_parameter/noise = ExtResource("2_noise")
+shader_parameter/energy = 2.0

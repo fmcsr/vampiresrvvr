@@ -1,25 +1,22 @@
 class_name PropLook
 extends RefCounted
-## Dresses the props built by art/blender/props.py (the chest, the urns, the potion) and the items
+## Dresses the props built by art/blender/props.py (the chest, the urns, the potion) and the charms
 ## built by art/blender/items.py: each part's material only names what it is made of, and gets the
 ## game's material of that name: the fortress's scanned wood and iron (triplanar in the prop's own
-## space, so the texture stays put on a lid that swings), steel, mail, fired clay, gold, leather,
-## wool, bone, stone and glowing stones.
+## space, so the texture stays put on a lid that swings), fired clay, gold, leather, bone, stone and
+## glowing stones. Weapons and armor come with textures of their own and keep them.
 
 const MATERIALS := {
 	"wood": preload("res://materials/props/wood.tres"),
+	"planks": preload("res://materials/camp/planks.tres"),
 	"iron": preload("res://materials/props/iron.tres"),
 	"clay": preload("res://materials/props/clay.tres"),
 	"clay_dark": preload("res://materials/props/clay_dark.tres"),
 	"gold": preload("res://materials/props/gold.tres"),
+	"glass": preload("res://materials/props/glass.tres"),
 	"glass_red": preload("res://materials/props/glass_red.tres"),
 	"leather": preload("res://materials/props/leather.tres"),
 	"leather_dark": preload("res://materials/props/leather_dark.tres"),
-	"steel": preload("res://materials/props/steel.tres"),
-	"mail": preload("res://materials/props/mail.tres"),
-	"cloth_red": preload("res://materials/props/cloth_red.tres"),
-	"cloth_gray": preload("res://materials/props/cloth_gray.tres"),
-	"cloth_brown": preload("res://materials/props/cloth_brown.tres"),
 	"bone": preload("res://materials/props/bone.tres"),
 	"stone": preload("res://materials/props/stone.tres"),
 	"gem_red": preload("res://materials/props/glass_red.tres"),
@@ -27,6 +24,13 @@ const MATERIALS := {
 }
 const ITEM_MODEL := "res://models/items/%s.gltf"
 
+## Scanned wooden props (barrels, buckets) are fresher than anything in the fortress should be, and the
+## crates are of red, varnished wood: their tint also takes the red out.
+const WORN_WOOD := Color(0.55, 0.47, 0.4)
+const WORN_RED_WOOD := Color(0.5, 0.56, 0.52)
+
+## Tinted copies of materials: material -> color -> copy.
+static var _tinted: Dictionary[Material, Dictionary] = {}
 ## Item models already dressed, by base.
 static var _item_meshes: Dictionary[String, Mesh] = {}
 
@@ -46,6 +50,24 @@ static func dress(node: Node, shadows := true) -> Array[MeshInstance3D]:
 	return meshes
 
 
+## Multiplies the color of every surface under node by a tint (one copy of each material per tint).
+static func tint(node: Node, color: Color) -> void:
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		for surface in mesh.mesh.get_surface_count():
+			var source := mesh.mesh.surface_get_material(surface) as BaseMaterial3D
+			var copies: Dictionary = _tinted.get_or_add(source, {})
+			if not copies.has(color):
+				var copy := source.duplicate() as BaseMaterial3D
+				copy.albedo_color *= color
+				copies[color] = copy
+			mesh.set_surface_override_material(surface, copies[color])
+
+
+## The tint that wears out a scanned wooden prop.
+static func wood_tint(model: String) -> Color:
+	return WORN_RED_WOOD if model.begins_with("wooden_crate") else WORN_WOOD
+
+
 ## The mesh of a prop or item model, a copy wearing the game's materials.
 static func dressed_mesh(model: PackedScene) -> Mesh:
 	var scene := model.instantiate()
@@ -53,6 +75,7 @@ static func dressed_mesh(model: PackedScene) -> Mesh:
 	var mesh := source.duplicate() as Mesh
 	for surface in mesh.get_surface_count():
 		var material := source.surface_get_material(surface)
+		ModelTools.soften_cutouts(material)
 		mesh.surface_set_material(surface, MATERIALS.get(material.resource_name if material else "", material))
 	scene.free()
 	return mesh

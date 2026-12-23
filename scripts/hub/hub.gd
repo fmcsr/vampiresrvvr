@@ -238,7 +238,7 @@ func _build_header() -> HBoxContainer:
 	_dev_tag = UiKit.badge("Dev save", UiTheme.DANGER)
 	_dev_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_dev_tag.mouse_filter = Control.MOUSE_FILTER_STOP
-	_dev_tag.tooltip_text = "Dev mode is on: this is a copy of your save with unlimited gold, cores and skill points. Turn dev mode off in Settings to get your real save back."
+	_dev_tag.tooltip_text = "Dev mode is on: this is a copy of your save with unlimited gold, cores and skill points and gear of every kind in the stash. Turn dev mode off in Settings to get your real save back."
 	header.add_child(_dev_tag)
 	var spacer := Control.new()
 	spacer.custom_minimum_size.x = 26

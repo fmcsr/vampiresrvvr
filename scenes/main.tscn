@@ -28,14 +28,47 @@
 [ext_resource type="Script" path="res://scripts/loot/breakable_manager.gd" id="26_breakables"]
 [ext_resource type="Script" path="res://scripts/ui/inventory_screen.gd" id="27_inventory"]
 
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_clouds"]
+noise_type = 1
+frequency = 0.012
+fractal_octaves = 4
+
+[sub_resource type="Gradient" id="Gradient_clouds"]
+offsets = PackedFloat32Array(0.35, 0.75)
+colors = PackedColorArray(0, 0, 0, 1, 1, 1, 1, 1)
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_clouds"]
+width = 512
+height = 256
+seamless = true
+color_ramp = SubResource("Gradient_clouds")
+noise = SubResource("FastNoiseLite_clouds")
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_night"]
+sky_top_color = Color(0.05, 0.06, 0.085, 1)
+sky_horizon_color = Color(0.16, 0.13, 0.12, 1)
+sky_curve = 0.2
+sky_cover = SubResource("NoiseTexture2D_clouds")
+sky_cover_modulate = Color(0.2, 0.22, 0.27, 1)
+ground_bottom_color = Color(0.03, 0.025, 0.02, 1)
+ground_horizon_color = Color(0.12, 0.09, 0.07, 1)
+sun_angle_max = 0.0
+
+[sub_resource type="Sky" id="Sky_night"]
+sky_material = SubResource("ProceduralSkyMaterial_night")
+radiance_size = 2
+process_mode = 1
+
 [sub_resource type="Environment" id="Environment_night"]
 background_mode = 1
 background_color = Color(0.015, 0.012, 0.012, 1)
+sky = SubResource("Sky_night")
+reflected_light_source = 2
 ambient_light_source = 2
 ambient_light_color = Color(0.45, 0.47, 0.56, 1)
-ambient_light_energy = 0.7
+ambient_light_energy = 0.55
 tonemap_mode = 4
-tonemap_exposure = 1.3
+tonemap_exposure = 1.5
 ssao_enabled = true
 ssao_radius = 1.2
 ssao_intensity = 2.2
@@ -44,14 +77,14 @@ glow_intensity = 0.8
 glow_bloom = 0.06
 fog_enabled = true
 fog_light_color = Color(0.07, 0.055, 0.05, 1)
-fog_density = 0.006
+fog_density = 0.003
 volumetric_fog_enabled = true
-volumetric_fog_density = 0.012
+volumetric_fog_density = 0.005
 volumetric_fog_albedo = Color(0.62, 0.56, 0.52, 1)
 volumetric_fog_length = 64.0
 adjustment_enabled = true
-adjustment_contrast = 1.1
-adjustment_saturation = 0.88
+adjustment_contrast = 1.16
+adjustment_saturation = 1.0
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -62,9 +95,20 @@ environment = SubResource("Environment_night")
 [node name="Moon" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-50, -35, 0)
 light_color = Color(0.6, 0.67, 0.86, 1)
-light_energy = 1.2
+light_energy = 1.6
+sky_mode = 1
 shadow_enabled = true
+shadow_opacity = 0.9
+shadow_blur = 1.6
 directional_shadow_max_distance = 60.0
+
+[node name="CharacterRim" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-38, 160, 0)
+light_color = Color(0.7, 0.78, 1, 1)
+light_energy = 1.6
+light_specular = 0.7
+light_cull_mask = 2
+sky_mode = 1
 
 [node name="Map" parent="." instance=ExtResource("2_map")]
 

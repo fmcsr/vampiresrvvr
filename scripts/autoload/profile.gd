@@ -5,15 +5,16 @@ extends Node
 ## A run marks run_in_progress when it starts; if the game closes mid-run, the next launch
 ## counts that run as a failure and the equipped gear is lost (the Tarkov rule).
 ## Dev mode (temporary): while Settings.dev_mode is on, the camp and runs use a dev save instead,
-## a copy of the real one with unlimited gold, cores and skill points (user://profile_dev.json).
+## a copy of the real one with unlimited gold, cores and skill points and gear of every kind in the
+## stash (user://profile_dev.json).
 ## Turning it off brings the real save back untouched.
 
 signal changed
 
 const SAVE_PATH := "user://profile.json"
 ## 2: skill tree and character level. 3: English item names. 4: helmet, chest and boots with
-## durability instead of one armor slot.
-const SAVE_VERSION := 4
+## durability instead of one armor slot. 5: gloves, and a cloak of its own.
+const SAVE_VERSION := 5
 const STARTING_GOLD := 50
 const SHOP_STOCK_SIZE := 3
 const MAX_CHAR_LEVEL := 40
@@ -505,6 +506,12 @@ func from_dict(data: Dictionary) -> void:
 		# By the item's own slot, so an old "armor" item lands in the chest slot.
 		var item := Item.from_dict(saved_equipped[slot])
 		equipped[item.slot] = item
+	# Saves before version 5 had no gloves or cloak, and a cloak was worn as chest armor: the free kit
+	# fills those slots.
+	if version < 5 and not equipped.is_empty():
+		for slot: String in ["chest", "gloves", "cloak"]:
+			if not equipped.has(slot):
+				equipped[slot] = ItemGenerator.free_basic(slot)
 	unlocked.clear()
 	for node_id in data.get("unlocked", []):
 		if CoreTree.NODES.has(node_id):
@@ -591,12 +598,29 @@ func _all_items() -> Array[Item]:
 
 
 func _commit() -> void:
-	# Dev mode (temporary): the dev save never runs out of gold or cores.
+	# Dev mode (temporary): the dev save never runs out of gold, cores or kinds of gear.
 	if in_dev_save:
 		gold = DEV_GOLD
 		cores = DEV_CORES
+		if not run_in_progress:
+			_stock_dev_stash()
 	changed.emit()
 	save()
+
+
+## Dev mode (temporary): puts every kind of item that's neither worn nor there yet in the dev save's
+## stash, to see how they look: Common, Magic, Rare and Legendary by turns.
+func _stock_dev_stash() -> void:
+	var owned := {}
+	for item in stash:
+		owned[item.base] = true
+	for slot in equipped:
+		owned[equipped[slot].base] = true
+	for slot: String in ItemGenerator.BASES:
+		var bases: Array = ItemGenerator.BASES[slot]
+		for i in bases.size():
+			if not owned.has(bases[i]):
+				stash.append(ItemGenerator.roll(i % ItemGenerator.RARITY_MULTIPLIERS.size(), slot, bases[i]))
 
 
 ## Dev mode (temporary): switches between the real save and the dev save to match the setting.

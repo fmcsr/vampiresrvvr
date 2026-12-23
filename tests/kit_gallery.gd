@@ -210,11 +210,9 @@ func _build_ruin() -> void:
 		var distance := _rng.randf_range(9.0, 15.0)
 		_put(size, Vector3(cos(angle) * distance, 0.0, sin(angle) * distance * 0.7 - 2.0), _rng.randf() * 360.0)
 	# The hero, for scale, with the torch the player carries.
-	var hero := Player.MODEL_SCENE.instantiate() as Node3D
-	hero.scale = Vector3.ONE * Player.MODEL_SCALE
+	var hero := HeroLook.create()
 	hero.position = Vector3(0.0, 0.0, -1.0)
 	add_child(hero)
-	Player.dress(hero)
 	var player := hero.get_node("AnimationPlayer") as AnimationPlayer
 	player.get_animation(&"Idle").loop_mode = Animation.LOOP_LINEAR
 	player.play(&"Idle")

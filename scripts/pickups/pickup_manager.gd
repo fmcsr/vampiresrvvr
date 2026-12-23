@@ -6,7 +6,7 @@ extends Node3D
 ## - gold: small heaps of coins that hop out and lie glinting on the ground;
 ## - health globes: blood-red orbs that heal; they come to the hero only while it is hurt;
 ## - healing potions (red flasks): they come to the hero while it has room for one (Player.MAX_POTIONS);
-## - items (their base's model: a sword or an axe, a hood or a helm, a robe, boots, a ring..., under a
+## - items (their base's model: a sword or an axe, a cap or a helm, a robe, gloves, boots, a ring..., under a
 ##   beam in their rarity's color):
 ##   they come to the hero if it can take them (RunDirector.can_take: worn at once in an empty or
 ##   broken slot, else into the bag while it has room).
@@ -16,6 +16,7 @@ enum Kind { SOUL, GOLD, HEALTH, POTION, ITEM }
 
 const SOUL_SHADER := preload("res://shaders/fx/soul.gdshader")
 const GLOBE_SHADER := preload("res://shaders/fx/health_globe.gdshader")
+const COINS_MODEL := preload("res://models/props/coins.gltf")
 const POTION_MODEL := preload("res://models/props/potion.gltf")
 const BEAM_SHADER := preload("res://shaders/fx/light_beam.gdshader")
 ## Each base's model (art/blender/items.py), lying where the item dropped; a weapon lies on its side.
@@ -73,7 +74,7 @@ var _gold_left := 0.0
 var _particles_left := 0
 var _soul_mesh := QuadMesh.new()
 var _soul_material := ShaderMaterial.new()
-var _heap_mesh: ArrayMesh
+var _heap_mesh: Mesh
 var _globe_mesh := SphereMesh.new()
 var _globe_material := ShaderMaterial.new()
 var _potion_mesh: Mesh
@@ -91,7 +92,7 @@ func _ready() -> void:
 	_globe_mesh.radial_segments = 20
 	_globe_mesh.rings = 10
 	_globe_mesh.material = _globe_material
-	_heap_mesh = _make_heap()
+	_heap_mesh = PropLook.dressed_mesh(COINS_MODEL)
 	_potion_mesh = PropLook.dressed_mesh(POTION_MODEL)
 	# Every item model dressed now, not when the first one drops.
 	for slot: String in ItemGenerator.BASES:
@@ -173,7 +174,8 @@ func spawn_item(at: Vector3, item: Item, dropped := false) -> void:
 
 ## How an item lies on the ground, turned to the camera (which looks north, down from the south):
 ## a weapon flat on its side, any way round; a helmet tipped back to show its face; boots side on,
-## toes east or west, tipped back to show it; body armor and charms on their backs, tops to the north.
+## toes east or west, tipped back to show it; body armor, gloves, cloaks and charms on their backs, tops
+## to the north.
 static func _ground_basis(slot: String) -> Basis:
 	var turn := randf_range(-0.35, 0.35)
 	match slot:
@@ -421,6 +423,8 @@ func _create(kind: Kind) -> Pickup:
 		Kind.POTION:
 			pickup.mesh = _potion_mesh
 		Kind.ITEM:
+			# Lit like the characters, or it would be lost on the dark ground.
+			pickup.layers = ModelTools.CHARACTER_LAYERS
 			# Its beam: a faint column of light in the item's rarity color.
 			var beam := MeshInstance3D.new()
 			beam.mesh = _beam_mesh
@@ -441,38 +445,3 @@ func _release(index: int) -> void:
 	_active.pop_back()
 	pickup.visible = false
 	_pools[pickup.kind].append(pickup)
-
-
-## A small heap of gold coins, a few of them tilted against the others.
-static func _make_heap() -> ArrayMesh:
-	var coin := CylinderMesh.new()
-	coin.top_radius = 0.07
-	coin.bottom_radius = 0.07
-	coin.height = 0.016
-	coin.radial_segments = 12
-	coin.rings = 1
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var coins := [
-		[Vector3(0.0, 0.008, 0.0), Vector3.ZERO],
-		[Vector3(0.1, 0.01, 0.04), Vector3(0.0, 0.0, 0.15)],
-		[Vector3(-0.07, 0.01, 0.08), Vector3(0.12, 0.0, 0.0)],
-		[Vector3(-0.05, 0.01, -0.08), Vector3(-0.1, 0.0, 0.05)],
-		[Vector3(0.03, 0.025, -0.02), Vector3(0.0, 0.0, -0.08)],
-		[Vector3(-0.01, 0.042, 0.02), Vector3(0.05, 0.0, 0.0)],
-		[Vector3(0.08, 0.04, -0.06), Vector3(0.6, 0.0, 0.3)],
-	]
-	for entry: Array in coins:
-		var tilt: Vector3 = entry[1]
-		tool.append_from(coin, 0, Transform3D(Basis.from_euler(tilt), entry[0]))
-	var mesh := tool.commit()
-	var gold := StandardMaterial3D.new()
-	gold.albedo_color = Color(1.0, 0.74, 0.3)
-	gold.metallic = 1.0
-	gold.roughness = 0.3
-	# A little light of its own, so it reads in the dark.
-	gold.emission_enabled = true
-	gold.emission = Color(1.0, 0.66, 0.22)
-	gold.emission_energy_multiplier = 0.2
-	mesh.surface_set_material(0, gold)
-	return mesh

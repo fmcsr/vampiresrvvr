@@ -22,10 +22,8 @@ const RISE_CLIMB := 0.35
 const RECOVERY := 0.6
 ## When a step isn't possible yet (the hero too close or too far), it checks again this often (s).
 const STEP_RETRY := 0.4
-## The light it carries in its aura color and the glow on its body (CorruptedLook): faint, so its
-## dark cloth stays dark.
+## The light it carries in its aura color (CorruptedLook): faint, a shadow among the horde.
 const LIGHT_ENERGY := 0.8
-const BODY_GLOW := 0.03
 
 var elite_type: EliteType
 
@@ -216,10 +214,10 @@ func _show_model(shown: bool) -> void:
 		_blob.visible = shown
 
 
-func _die() -> void:
+func _die(element := Element.STEEL, heavy := false, push := Vector3.ZERO, color := Color.WHITE) -> void:
 	_clear_warning()
 	_model.position.y = 0.0
-	super()
+	super(element, heavy, push, color)
 	_drop_loot()
 
 
@@ -247,7 +245,7 @@ func _play_death() -> void:
 ## An elite keeps its model's own parts (there's only one of it), gone bad like a boss.
 func _dress(model: Node3D, enemy_type: EnemyType) -> void:
 	var look := enemy_type as EliteType
-	_meshes = CorruptedLook.dress(model, look.tint, look.eye_color, look.aura_color, MODEL_BOUNDS, BODY_GLOW)
+	_meshes = CorruptedLook.dress(model, look.tint, look.eye_color, MODEL_BOUNDS)
 	add_child(CorruptedLook.light(look.aura_color, LIGHT_ENERGY, look.size))
 
 

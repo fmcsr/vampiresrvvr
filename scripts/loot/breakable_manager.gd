@@ -21,8 +21,8 @@ const KINDS := {
 	"urn_c": {"model": "res://models/props/urn_c.gltf", "radius": 0.3, "clay": true, "gold": 0.45,
 			"gold_amount": Vector2i(2, 6), "soul": 0.3, "health": 0.12, "potion": 0.06},
 }
-const WOOD_COLOR := Color(0.36, 0.25, 0.16)
-const CLAY_COLOR := Color(0.62, 0.34, 0.21)
+const WOOD_COLOR := Color(0.23, 0.125, 0.07)
+const CLAY_COLOR := Color(0.23, 0.105, 0.062)
 const DUST_COLOR := Color(0.5, 0.44, 0.38)
 
 var _items: Array[Breakable] = []
@@ -57,6 +57,8 @@ func add(kind: String, at: Vector3, yaw := 0.0, size := 1.0) -> void:
 	item.node.scale = Vector3.ONE * size
 	if look["clay"]:
 		PropLook.dress(item.node)
+	else:
+		PropLook.tint(item.node, PropLook.wood_tint(kind))
 	add_child(item.node)
 	_items.append(item)
 
@@ -116,11 +118,12 @@ func _smash(index: int) -> void:
 	var size := item.radius / float(look["radius"])
 	var fx := PowerFx.node()
 	if clay:
-		fx.debris(at + Vector3.UP * 0.3 * size, 14, Vector2(0.05, 0.13) * size, Vector2(1.5, 4.5), Vector2(2.0, 4.5), CLAY_COLOR, 1.1)
+		fx.debris(at + Vector3.UP * 0.3 * size, 18, Vector2(0.07, 0.2) * size, Vector2(1.5, 4.5), Vector2(2.0, 4.5), CLAY_COLOR, 1.3)
 		fx.puff_ring(&"dust", at, 0.25, 6, Vector2(0.7, 1.0), 2.0, Vector2(0.5, 0.8), Color(0.62, 0.48, 0.38, 0.6))
 		Audio.play_at("kill_bone", at, 1.3)
 	else:
-		fx.debris(at + Vector3.UP * 0.4 * size, 12, Vector2(0.07, 0.2) * size, Vector2(1.5, 4.0), Vector2(2.5, 5.0), WOOD_COLOR, 1.3)
+		fx.debris(at + Vector3.UP * 0.4 * size, 18, Vector2(0.14, 0.46) * size, Vector2(1.5, 4.0), Vector2(2.5, 5.0), WOOD_COLOR, 1.5,
+				&"chips")
 		fx.puff_ring(&"dust", at, 0.4, 8, Vector2(0.9, 1.3), 2.5, Vector2(0.6, 0.9), Color(DUST_COLOR, 0.6))
 		Audio.play_at("gate_break", at, 1.5, -4.0)
 	Game.shake(0.06)

@@ -13,6 +13,8 @@ import bmesh
 import bpy
 from mathutils import Euler, Vector
 
+from stamp import stamp
+
 TAU = math.tau
 
 # Palettes (see docs/art/style-guide.md). dark, mid, light: base colors; shadow: the tint of
@@ -436,6 +438,10 @@ def glow(name, color, strength):
 # --- Baking and export -----------------------------------------------------------------------
 
 def setup_cycles(samples=48):
+    # Blender writes where the .blend lies on this computer, the date and more into every picture it saves; these go
+    # into the game and the public repository.
+    for note in ("filename", "date", "time", "render_time", "frame", "camera", "scene", "hostname", "memory"):
+        setattr(bpy.context.scene.render, "use_stamp_" + note, False)
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     preferences = bpy.context.preferences.addons['cycles'].preferences
@@ -489,3 +495,4 @@ def export_gltf(objects, path):
         other.select_set(other in objects)
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLTF_SEPARATE', use_selection=True, export_apply=True,
             export_yup=True)
+    stamp(path)

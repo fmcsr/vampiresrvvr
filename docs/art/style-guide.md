@@ -1,6 +1,6 @@
 # Art style guide
 
-**Direction:** chosen on 2026-11-17 as hand-painted and exaggerated (Hades, World of Warcraft), then changed on 2026-11-18 for the powers and the map to **realistic, like Diablo**: photo-scanned surfaces and props (CC0, Poly Haven), dark stone and ash, lava and fire as the main light, a cold, foggy night. The characters are Quaternius' CC0 models with human proportions. The painted pipeline below still builds the desert crypt kit and the characters' painted parts.
+**Direction:** chosen on 2026-11-17 as hand-painted and exaggerated (Hades, World of Warcraft), then changed on 2026-11-18 for the powers and the map to **realistic, like Diablo**: photo-scanned surfaces and props (CC0, Poly Haven), dark stone and ash, lava and fire as the main light, a cold, foggy night. On 2026-12-22 the rest followed: the map's pieces are modelled one by one and wear scanned surfaces, the horde is a real human skeleton (BodyParts3D, CC BY 4.0), and the characters' gear is baked from scanned rust, leather, cloth and wood. The hero and the bosses keep Quaternius' CC0 bodies and rig. The painted pipeline below still builds the desert crypt kit, now only in the kit gallery and the benchmark.
 
 Everything is made in Blender by script (see [art/README.md](../../art/README.md)), so any piece can be rebuilt, tweaked and rebuilt again.
 
@@ -24,7 +24,15 @@ Characters keep their size in the world; the camera decides how big they look. T
 
 When a layout grows or shrinks, only the plan grows (positions, distances, openings); heights and the size of each piece stay, since they are measured against the hero.
 
-## Shapes
+## The realistic look
+
+- **Real things, worn.** Every surface comes from a scan (Poly Haven, CC0) or is baked from one; then it gets its own history: mud climbing from the ground, soot by the fires, rust in the hollows, edges rubbed bright, cloth torn and faded. Nothing is clean or new.
+- **Built the way it's built.** A wall is stones, a table is boards, a tent is cloth pegged down; the geometry shows it, so it still reads from 20 m where a texture alone would not.
+- **Dark base colors.** The game's exposure is high and the hero carries a torch: steel is about 0.1 to 0.2 (linear), dyed wool under 0.15, stone 0.2 to 0.35. Paler than that turns to plaster. Metal is 0.6 to 0.85 metallic, with a normal and a roughness map; a flat metal looks like plastic.
+- **Things run into the ground.** Heaps, mounds and trenches wear the ground's own shader; stones and posts get mud at the foot and shade under them.
+- **Fire makes the picture.** Warm light pools around fires, forges and lava against a cold moon; saturated color is kept for fire, the army's red, the powers and the loot.
+
+## Shapes (the painted kit)
 
 - **Chunky and heavy.** Thick columns on big plinths under wide capitals, oversized stones, generous bevels on every edge; no razor-sharp corners.
 - **Nothing perfectly straight or round.** Corners are pushed a few centimetres off, columns taper and bulge, round pieces have 8 to 12 sides, and pieces lean a little when they're placed.

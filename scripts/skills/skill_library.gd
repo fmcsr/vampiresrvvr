@@ -24,11 +24,11 @@ const SKILLS := {
 		"b": ["Firestorm", "The cone widens into a semicircle; cooldown is 1 s longer."],
 	},
 	"whirlwind": {
-		"title": "Whirlwind", "icon": "sword-spin", "tier": 0, "color": Color(0.75, 0.8, 0.95),
+		"title": "Whirlwind", "icon": "chain-whirl", "tier": 0, "color": Color(1.0, 0.27, 0.13),
 		"script": "res://scripts/abilities/whirlwind.gd",
-		"text": "Spins in place for 2.5 s, repeatedly hitting everything nearby. You are slowed while spinning.",
-		"enhanced": "The spin lasts 1 s longer.",
-		"a": ["Relentless Spin", "You are not slowed while spinning."],
+		"text": "Your weapon turns into a burning blade on a chain. You stand fast and whirl it around you, striking and throwing back all it passes. Rolling breaks it off.",
+		"enhanced": "The chain goes round two more times.",
+		"a": ["Relentless March", "You can walk, slowly, while the chain whirls."],
 		"b": ["Blood Storm", "Each hit restores 0.5 health."],
 	},
 	"soul_chain": {
@@ -43,7 +43,7 @@ const SKILLS := {
 	"frost_nova": {
 		"title": "Frost Nova", "icon": "frozen-orb", "tier": 1, "color": Color(0.45, 0.85, 1.0),
 		"script": "res://scripts/abilities/frost_nova.gd",
-		"cast": ["Cast_Raise", 0.6],
+		"cast": ["Cast_Raise", 0.45],
 		"text": "Freezes enemies around you and deals light damage.",
 		"enhanced": "Freeze lasts 1 s longer.",
 		"a": ["Shatter", "Frozen enemies take 25% more damage."],
@@ -84,6 +84,15 @@ const SKILLS := {
 		"a": ["Terror", "Enemies are knocked back twice as far and freeze for 1 s."],
 		"b": ["Battle Fury", "While the effect lasts, cooldowns recharge 25% faster."],
 	},
+	"piercing_arrow": {
+		"title": "Piercing Arrow", "icon": "piercing-arrow", "tier": 2, "color": Color(0.62, 0.92, 0.72),
+		"script": "res://scripts/abilities/piercing_arrow.gd",
+		"cast": ["Bow", 0.7],
+		"text": "Calls a bow into your hand and shoots a heavy arrow toward the mouse, through every enemy up to 16 m away.",
+		"enhanced": "Enemies it goes through are stunned for 0.8 s.",
+		"a": ["Fan of Arrows", "Two more arrows fly to the sides, each dealing 60% of the damage."],
+		"b": ["Momentum", "Each enemy it goes through makes it hit the next 12% harder, up to 60%."],
+	},
 	"heavens_wrath": {
 		"title": "Heaven's Wrath", "icon": "lightning-storm", "tier": 3, "color": Color(1.0, 0.85, 0.35), "ultimate": true,
 		"script": "res://scripts/abilities/heavens_wrath.gd",
@@ -103,7 +112,7 @@ const SKILLS := {
 		"b": ["Razor Rain", "Each sword hits a small area where it lands."],
 	},
 	"skyfall": {
-		"title": "Skyfall", "icon": "meteor-impact", "tier": 3, "color": Color(1.0, 0.4, 0.78), "ultimate": true,
+		"title": "Skyfall", "icon": "meteor-impact", "tier": 3, "color": Color(1.0, 0.56, 0.36), "ultimate": true,
 		"script": "res://scripts/abilities/skyfall.gd",
 		"text": "Leaps high into the air and crashes down on the aim point like a meteor: heavy damage, knockback and a short stun. You take no damage in the air.",
 		"enhanced": "Impact area increases by 25%.",

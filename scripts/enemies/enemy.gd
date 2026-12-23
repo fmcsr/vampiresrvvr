@@ -2,8 +2,9 @@ class_name Enemy
 extends CharacterBody3D
 ## Horde enemy: walks toward the player and swings at them when close. The hit lands after a
 ## short windup, so stepping out of reach in time avoids it. Reused from the EnemySpawner pool.
-## Types with a model show an animated KayKit character (merged into one mesh, with a blob
-## shadow) that collapses when it dies and sinks into the ground before going back to the pool.
+## Types with a model show an animated character (merged into one mesh, with a blob shadow). Every
+## blow jolts it; a heavy one makes it reel. When it dies its body falls the way the blow would have
+## it (DeathFx), or, without that, it plays a death and sinks into the ground.
 ## In a boss fight it can be called into the boss ring (BossArena): it marches to its place,
 ## then stands guard there, can't be hurt, and strikes at the player who comes too close.
 
@@ -16,6 +17,9 @@ signal returned_to_pool(enemy: Enemy)
 ## the player. GUARD: stands still in the ring. Marching and guarding enemies can't be hurt and
 ## aren't in Game.enemies, so powers don't find them.
 enum Role { HUNT, MARCH, GUARD }
+## What a blow is made of: steel (blades and bare force), fire, ice, spirit (chains, shadows) or storm
+## (lightning).
+enum Element { STEEL, FIRE, ICE, SPIRIT, STORM }
 
 const BASE_RADIUS := 0.4
 const BASE_HEIGHT := 1.7
@@ -26,8 +30,18 @@ const HIT_REACH := 0.5
 const SWING_RECOVERY := 0.25
 const KNOCKBACK_DECAY := 30.0
 const FLASH_TIME := 0.08
-## The model squashes for a moment when hit.
-const SQUASH_TIME := 0.12
+## Light that catches its edges for a moment, so its shape and bones still show: its color, and how much
+## of it falls on what faces the camera.
+const FLASH := preload("res://shaders/fx/hit_flash.gdshader")
+const FLASH_COLOR := Color(1.0, 0.86, 0.7, 0.24)
+const FLASH_INSIDE := 0.02
+## A blow bends the upper body away from it, over the walk, which goes on: these bones by so much
+## (radians) at the height of it, over this long (s). A heavy blow that doesn't stop it bends it more.
+const FLINCH_TIME := 0.3
+const FLINCH_BONES := {&"spine_02": 0.5, &"neck_01": 0.24, &"Head": 0.36}
+const HEAVY_FLINCH := 1.5
+## A heavy blow drives those it stops back at least this fast (m/s, less their resistance).
+const STAGGER_PUSH := 7.5
 const BURN_TICK := 0.5
 const BURN_COLOR := Color(1.0, 0.55, 0.2)
 ## Seconds between the flames a burning enemy gives off.
@@ -37,7 +51,7 @@ const STATUS_SHADER := preload("res://shaders/fx/status_overlay.gdshader")
 const HOLD_LOOKS := [
 	{"color": Color(0.85, 0.96, 1.0), "core_color": Color(0.45, 0.7, 0.95), "base": 0.45, "rim": 0.9, "glow": 1.4, "cracks": 0.8},
 	{"color": Color(1.0, 0.9, 0.6), "core_color": Color(0.3, 0.27, 0.22), "base": 0.15, "rim": 0.6, "glow": 1.2},
-	{"color": Color(0.45, 0.95, 1.0), "core_color": Color(0.1, 0.35, 0.4), "base": 0.2, "rim": 1.0, "glow": 1.8},
+	{"color": Color(0.4, 0.95, 0.6), "core_color": Color(0.05, 0.22, 0.13), "base": 0.25, "rim": 0.8, "glow": 1.2},
 	{"color": Color(0.6, 0.3, 1.0), "core_color": Color(0.1, 0.04, 0.16), "base": 0.25, "rim": 1.0, "glow": 1.6},
 ]
 const BURN_LOOK := {"color": Color(1.0, 0.5, 0.12), "core_color": Color(0.12, 0.04, 0.02), "base": 0.3, "rim": 0.3,
@@ -79,9 +93,17 @@ const GUARD_REACH := 0.55
 const GUARD_FOLLOW_THROUGH := 0.3
 ## A guard turns to watch the player within this distance, and faces the ring's center otherwise.
 const GUARD_WATCH := 4.0
-## Faint glow on enemies bound to the boss ring, and the smoke they vanish in.
-const BOUND_COLOR := Color(0.45, 0.25, 0.85, 0.3)
+## Enemies bound to the boss ring: a dark cover edged in purple light. And the smoke they vanish in.
+const BOUND_LOOK := {"color": Color(0.5, 0.27, 1.0), "core_color": Color(0.1, 0.05, 0.2), "base": 0.12, "rim": 1.0, "glow": 1.3}
 const SMOKE_COLOR := Color(0.1, 0.08, 0.12, 0.85)
+
+## A bone that bends when it flinches.
+class Joint:
+	var bone := 0
+	var angle := 0.0
+	## Turns a direction in the skeleton's space into the bone's parent's (in the rest pose).
+	var into_parent := Basis.IDENTITY
+
 
 var type: EnemyType
 var is_alive := false
@@ -92,6 +114,8 @@ var role := Role.HUNT
 ## Its place in the boss ring (MARCH and GUARD), and the ring's center, which it faces there.
 var post := Vector3.ZERO
 var ring_center := Vector3.ZERO
+## Let go rather than killed (the boss's ring guards, when it falls).
+var is_dismissed := false
 
 var _knockback := Vector3.ZERO
 var _attack_cooldown := 0.0
@@ -102,7 +126,15 @@ var _burn_tick := 0.0
 var _flame_tick := 0.0
 var _hold := Hold.ICE
 var _flash_time := 0.0
-var _squash_time := 0.0
+var _flinch_left := 0.0
+var _flinch_strength := 0.0
+## What the flinch turns around, in the skeleton's space, and the bones' poses under it (by bone index).
+var _flinch_axis := Vector3.RIGHT
+var _unbent: Dictionary[int, Quaternion] = {}
+var _flinch_joints: Array[Joint] = []
+var _stagger_left := 0.0
+## Where the last blow came from, seen from here.
+var _blow_from := Vector3.FORWARD
 var _rise_left := 0.0
 var _swing_left := 0.0
 var _hit_left := 0.0
@@ -110,6 +142,11 @@ var _dying_left := 0.0
 ## The type whose model is built; the spawner pools enemies per type, so it's built only once.
 var _built_for: EnemyType
 var _meshes: Array[GeometryInstance3D] = []
+## Which of its type's looks and walks it has.
+var _look := 0
+var _walk := &""
+var _walk_cycle_speed := 1.0
+var _skeleton: Skeleton3D
 var _animation: AnimationPlayer
 var _animation_delta := 0.0
 var _animation_slot := 0
@@ -121,10 +158,12 @@ var _route := PackedVector3Array()
 var _route_index := 0
 var _route_timer := 0.0
 
-static var _flash_material: StandardMaterial3D
+## Counts the enemies dressed, so the looks and walks take turns.
+static var _looks_given := 0
+static var _flash_material: ShaderMaterial
 static var _hold_materials: Array[ShaderMaterial] = []
 static var _burning_material: ShaderMaterial
-static var _bound_material: StandardMaterial3D
+static var _bound_material: ShaderMaterial
 static var _blob_mesh: PlaneMesh
 
 @onready var _shape: CollisionShape3D = $CollisionShape3D
@@ -136,11 +175,14 @@ func _ready() -> void:
 	_shape.shape = _shape.shape.duplicate()
 	_animation_slot = randi() % 2
 	if _flash_material == null:
-		_flash_material = _make_overlay(Color(1.0, 1.0, 1.0, 0.9))
+		_flash_material = ShaderMaterial.new()
+		_flash_material.shader = FLASH
+		_flash_material.set_shader_parameter("color", FLASH_COLOR)
+		_flash_material.set_shader_parameter("inside", FLASH_INSIDE)
 		for look: Dictionary in HOLD_LOOKS:
 			_hold_materials.append(_status_material(look))
 		_burning_material = _status_material(BURN_LOOK)
-		_bound_material = _make_overlay(BOUND_COLOR)
+		_bound_material = _status_material(BOUND_LOOK)
 		_blob_mesh = _make_blob_mesh()
 
 
@@ -171,10 +213,13 @@ func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising 
 	_burn_time = 0.0
 	_burn_dps = 0.0
 	_flash_time = 0.0
-	_squash_time = 0.0
+	_flinch_left = 0.0
+	_unbent.clear()
+	_stagger_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	_dying_left = 0.0
+	is_dismissed = false
 	_rise_left = RISE_TIME if rising and _animation else 0.0
 	role = Role.HUNT
 	_at_post = false
@@ -239,6 +284,7 @@ func crumble() -> void:
 	if not is_alive:
 		return
 	role = Role.HUNT
+	is_dismissed = true
 	_die()
 
 
@@ -276,6 +322,7 @@ func _bind_to_ring(at: Vector3, center: Vector3, new_role: Role) -> void:
 	_burn_time = 0.0
 	_burn_dps = 0.0
 	_flash_time = 0.0
+	_stagger_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	velocity = Vector3.ZERO
@@ -304,16 +351,35 @@ func _physics_process(delta: float) -> void:
 
 
 ## Advances the model's animation while it's on screen; in a big crowd only every other frame,
-## half the models at a time. Time spent off screen is caught up in one step.
+## half the models at a time (one that flinches moves in every frame). Time spent off screen is caught
+## up in one step. The dead hold still until their body is taken (DeathFx).
 func _process(delta: float) -> void:
-	if _animation == null or _freeze_time > 0.0:
+	if _animation == null or _freeze_time > 0.0 or not (is_alive or _dying_left > 0.0):
 		return
 	_animation_delta += delta
+	var flinches := _flinch_left > 0.0
+	_flinch_left = maxf(_flinch_left - delta, 0.0)
 	if not _on_screen.is_on_screen():
 		return
-	if Game.enemies.size() <= ANIMATION_CROWD or (Engine.get_process_frames() + _animation_slot) % 2 == 0:
+	if flinches or Game.enemies.size() <= ANIMATION_CROWD or (Engine.get_process_frames() + _animation_slot) % 2 == 0:
+		# Back to where the clip had them, for bones it doesn't move.
+		for bone: int in _unbent:
+			_skeleton.set_bone_pose_rotation(bone, _unbent[bone])
+		_unbent.clear()
 		_animation.advance(_animation_delta)
 		_animation_delta = 0.0
+		if _flinch_left > 0.0:
+			_bend_from_blow()
+
+
+## Bends the upper body away from the blow it flinches from, on top of the clip's pose: fast into it,
+## slower back.
+func _bend_from_blow() -> void:
+	var bend := _flinch_strength * sin(pow(1.0 - _flinch_left / FLINCH_TIME, 0.45) * PI)
+	for joint in _flinch_joints:
+		var pose := _skeleton.get_bone_pose_rotation(joint.bone)
+		_unbent[joint.bone] = pose
+		_skeleton.set_bone_pose_rotation(joint.bone, Quaternion(joint.into_parent * _flinch_axis, joint.angle * bend) * pose)
 
 
 ## Walks toward the player; in reach, swings at them (the hit lands after the windup).
@@ -323,13 +389,16 @@ func _chase(player: Player, delta: float) -> void:
 	var distance := to_player.length()
 	var direction := _heading_to(player.global_position, distance, delta)
 	var is_frozen := _freeze_time > 0.0
-	var holds_still := is_frozen or _rise_left > 0.0 or _swing_left > 0.0
+	var holds_still := is_frozen or _rise_left > 0.0 or _swing_left > 0.0 or _stagger_left > 0.0
 	velocity = (Vector3.ZERO if holds_still else direction * type.move_speed) + _knockback
 	_knockback = _knockback.move_toward(Vector3.ZERO, KNOCKBACK_DECAY * delta)
 	move_and_slide()
 	if absf(global_position.y) > 0.001:
 		global_position.y = 0.0
 	if is_frozen or _rise_left > 0.0:
+		return
+	if _stagger_left > 0.0:
+		_face(_blow_from, delta)
 		return
 	_face(direction, delta)
 	_attack_cooldown -= delta
@@ -443,8 +512,11 @@ func _march_speed() -> float:
 	return maxf(type.move_speed, MARCH_SPEED)
 
 
-## color tints the damage number (the source's color; white for the Sword Swing).
-func take_damage(amount: float, knockback := Vector3.ZERO, flash := true, color := Color.WHITE) -> void:
+## color tints the damage number (the source's color; white for the Sword Swing). element: what the
+## blow is made of, which shows in the way it dies; heavy: a finisher or a crushing power, which makes
+## it reel. flash: it feels the blow (a burn's slow damage doesn't jolt it).
+func take_damage(amount: float, knockback := Vector3.ZERO, flash := true, color := Color.WHITE,
+		element := Element.STEEL, heavy := false) -> void:
 	if not is_alive or is_immune():
 		return
 	if _freeze_time > 0.0:
@@ -454,12 +526,49 @@ func take_damage(amount: float, knockback := Vector3.ZERO, flash := true, color 
 		Game.damage_numbers.add(self, amount, color)
 	if knockback != Vector3.ZERO:
 		_knockback += knockback * (1.0 - type.knockback_resistance)
+	if health <= 0.0:
+		_die(element, heavy, knockback, color)
+		return
 	if flash:
 		_flash_time = FLASH_TIME
-		_squash_time = SQUASH_TIME
 		_refresh_material()
-	if health <= 0.0:
-		_die()
+		_reel(knockback, heavy)
+
+
+## Feels a blow: its upper body jolts away from it while it walks on; a heavy one stops it, throws it
+## back and leaves it reeling (EnemyType.stagger_time). What holds it frozen holds it still.
+func _reel(knockback: Vector3, heavy: bool) -> void:
+	if _freeze_time > 0.0:
+		return
+	var away := Vector3(knockback.x, 0.0, knockback.z)
+	# Without a push it still comes from somewhere: the player.
+	if away.length_squared() < 0.01 and Game.player:
+		away = global_position - Game.player.global_position
+		away.y = 0.0
+	if away.length_squared() < 0.0001:
+		return
+	away = away.normalized()
+	_blow_from = -away
+	if heavy and type.stagger_time > 0.0 and _rise_left <= 0.0:
+		_stagger_left = type.stagger_time
+		_swing_left = 0.0
+		_hit_left = 0.0
+		var push := STAGGER_PUSH * (1.0 - type.knockback_resistance)
+		if _knockback.length() < push:
+			_knockback = away * push
+		if _animation:
+			_play(type.stagger_animation, _animation.get_animation(type.stagger_animation).length / type.stagger_time, 0.04)
+			# Hit again while it reels: from the start.
+			_animation.seek(0.0)
+	elif _skeleton and type.flinch > 0.0:
+		_flinch_left = FLINCH_TIME
+		_flinch_strength = type.flinch * (HEAVY_FLINCH if heavy else 1.0) * randf_range(0.85, 1.15)
+		_flinch_axis = (_skeleton.global_basis.orthonormalized().inverse() * Vector3.UP.cross(away)).normalized()
+
+
+## Reeling from a heavy blow.
+func is_staggered() -> bool:
+	return _stagger_left > 0.0
 
 
 ## Frozen enemies stop in place; a swing in progress is lost. hold is what holds them, for the look.
@@ -468,6 +577,7 @@ func freeze(duration: float, hold := Hold.ICE) -> void:
 		return
 	_freeze_time = maxf(_freeze_time, duration)
 	_hold = hold
+	_stagger_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	_refresh_material()
@@ -486,10 +596,10 @@ func _update_status(delta: float) -> void:
 		_flash_time -= delta
 		if _flash_time <= 0.0:
 			_refresh_material()
-	if _squash_time > 0.0:
-		_squash_time = maxf(_squash_time - delta, 0.0)
-		var squash := _squash_time / SQUASH_TIME
-		_model.scale = Vector3(1.0 + 0.22 * squash, 1.0 - 0.18 * squash, 1.0 + 0.22 * squash) * type.size
+	if _stagger_left > 0.0:
+		_stagger_left -= delta
+		if _stagger_left <= 0.0:
+			_resume_animation()
 	if _freeze_time > 0.0:
 		_freeze_time -= delta
 		if _freeze_time <= 0.0:
@@ -511,7 +621,7 @@ func _update_status(delta: float) -> void:
 		_burn_tick -= delta
 		if _burn_tick <= 0.0:
 			_burn_tick = BURN_TICK
-			take_damage(_burn_dps * BURN_TICK, Vector3.ZERO, false, BURN_COLOR)
+			take_damage(_burn_dps * BURN_TICK, Vector3.ZERO, false, BURN_COLOR, Element.FIRE)
 		if _burn_time <= 0.0:
 			_burn_dps = 0.0
 			_refresh_material()
@@ -534,40 +644,88 @@ func _refresh_material() -> void:
 			mesh.material_overlay = overlay
 
 
-func _die() -> void:
+## element, heavy, push, color: the blow that killed it.
+func _die(element := Element.STEEL, heavy := false, push := Vector3.ZERO, color := Color.WHITE) -> void:
 	is_alive = false
 	Game.enemies.erase(self)
 	Game.kills += 1
 	_play_death()
 	died.emit(self)
-	if _animation:
-		_start_dying()
-	else:
+	if _animation == null:
 		# The body can't be removed during a physics query; return to the pool at the end of the frame.
 		_return_to_pool.call_deferred()
+		return
+	_shape.set_deferred("disabled", true)
+	if push != Vector3.ZERO:
+		_blow_from = Vector3(-push.x, 0.0, -push.z)
+	# Frozen through, any blade shatters it.
+	if element == Element.STEEL and _freeze_time > 0.0 and _hold == Hold.ICE:
+		element = Element.ICE
+	if type.falls_apart and DeathFx.take(self, element, heavy, push, color):
+		_end_status()
+	else:
+		play_death()
 
 
-## Death sound and particles from the type; big enemies also kick up dust.
+## Death sound and particles from the type (one that falls apart has its own, DeathFx); big enemies
+## also kick up dust.
 func _play_death() -> void:
 	var center := global_position + Vector3.UP * (0.8 * type.size)
-	Fx.burst(type.death_burst, center, type.death_color, clampf(0.6 * type.size, 0.4, 1.0))
+	if not type.falls_apart:
+		Fx.burst(type.death_burst, center, type.death_color, clampf(0.6 * type.size, 0.4, 1.0))
 	if type.size >= 1.4:
 		Fx.burst(&"dust", global_position, Color(0.45, 0.4, 0.35, 0.6))
 	Audio.play_at(type.death_sound, global_position)
 
 
-## The model collapses and stays as a corpse that nothing collides with.
-func _start_dying() -> void:
+## The model collapses, or is flung on its back by a blow, and stays as a corpse that nothing collides
+## with.
+func play_death() -> void:
 	_dying_left = CORPSE_TIME + SINK_TIME
+	_end_status()
+	if type.falls_apart:
+		Fx.burst(type.death_burst, global_position + Vector3.UP * (0.8 * type.size), type.death_color, clampf(0.6 * type.size, 0.4, 1.0))
+	var is_flung := type.flung_animation != &"" and _knockback.length() > 1.0
+	if is_flung:
+		_model.rotation.y = atan2(-_blow_from.x, -_blow_from.z)
+	_play(type.flung_animation if is_flung else type.death_animation, randf_range(0.9, 1.15) if type.falls_apart else 1.0, 0.05)
+
+
+## A ragdoll has taken over its body: back to the pool.
+func leave_body() -> void:
+	_return_to_pool()
+
+
+## Nothing holds it, burns it or lights it up anymore.
+func _end_status() -> void:
 	_freeze_time = 0.0
 	_burn_time = 0.0
 	_burn_dps = 0.0
+	_flash_time = 0.0
+	_flinch_left = 0.0
+	_stagger_left = 0.0
 	_rise_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	_refresh_material()
-	_shape.set_deferred("disabled", true)
-	_play(type.death_animation, 1.0, 0.05)
+
+
+## Its model's skeleton (null without a model), the mesh drawn on it and which of its type's looks it is.
+func get_skeleton() -> Skeleton3D:
+	return _skeleton
+
+
+func get_body_mesh() -> MeshInstance3D:
+	return _meshes[0] as MeshInstance3D
+
+
+func get_look() -> int:
+	return _look
+
+
+## The soft shadow under every enemy.
+static func blob_mesh() -> Mesh:
+	return _blob_mesh
 
 
 func _update_dying(delta: float) -> void:
@@ -597,9 +755,9 @@ func _play(animation: StringName, speed: float, blend: float) -> void:
 
 ## The walk cycle, sped up or slowed down to match the ground speed.
 func _play_walk(blend := WALK_BLEND) -> void:
-	var cycle_speed := type.walk_cycle_speed * type.model_scale * type.size
+	var cycle_speed := _walk_cycle_speed * type.model_scale * type.size
 	var ground_speed := _march_speed() if role == Role.MARCH else type.move_speed
-	_play(type.walk_animation, clampf(ground_speed / cycle_speed, 0.5, 2.0), blend)
+	_play(_walk, clampf(ground_speed / cycle_speed, 0.5, 2.0), blend)
 
 
 ## Back to what it was doing after a swing, a freeze or climbing out of the ground: walking, or
@@ -611,7 +769,7 @@ func _resume_animation(blend := WALK_BLEND) -> void:
 		_play_walk(blend)
 
 
-## Shows the type's KayKit model (dressed by _dress), animated by hand, with a blob shadow
+## Shows the type's model (dressed by _dress), animated by hand, with a blob shadow
 ## underneath. Types without a model keep the scene's meshes, tinted with the type's color.
 func _build(enemy_type: EnemyType) -> void:
 	_built_for = enemy_type
@@ -622,14 +780,28 @@ func _build(enemy_type: EnemyType) -> void:
 			_meshes = [body]
 		return
 	var model := enemy_type.model.instantiate() as Node3D
-	# KayKit models face +Z; the enemy's forward is -Z.
+	# The models face +Z; the enemy's forward is -Z.
 	model.rotation.y = PI
 	model.scale = Vector3.ONE * enemy_type.model_scale
 	_model.add_child(model)
 	_dress(model, enemy_type)
+	ModelTools.light_as_character(model)
+	_skeleton = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	for bone: StringName in FLINCH_BONES:
+		var joint := Joint.new()
+		joint.bone = _skeleton.find_bone(bone)
+		if joint.bone >= 0:
+			joint.angle = FLINCH_BONES[bone]
+			joint.into_parent = _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(joint.bone)).basis.orthonormalized().inverse()
+			_flinch_joints.append(joint)
 	_animation = model.get_node("AnimationPlayer") as AnimationPlayer
 	_animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	_loop(enemy_type.walk_animation)
+	_walk = enemy_type.walk_animation
+	_walk_cycle_speed = enemy_type.walk_cycle_speed
+	if enemy_type.other_walk_animation and randi() % 2 == 0:
+		_walk = enemy_type.other_walk_animation
+		_walk_cycle_speed = enemy_type.other_walk_cycle_speed
+	_loop(_walk)
 	_loop(enemy_type.guard_animation)
 	_on_screen = VisibleOnScreenNotifier3D.new()
 	_on_screen.aabb = MODEL_BOUNDS
@@ -647,8 +819,8 @@ func _loop(clip: StringName) -> void:
 		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 
 
-## The horde's look: the model's parts and weapons merged into one mesh (shared by every enemy
-## of the type), with no shadow of its own unless the type asks for one.
+## The horde's look: the model's parts merged into one mesh (shared by every enemy of the type with the
+## same look), with no shadow of its own unless the type asks for one.
 func _dress(model: Node3D, enemy_type: EnemyType) -> void:
 	var skeleton := model.get_node("Rig/Skeleton3D") as Skeleton3D
 	var parts: Array[MeshInstance3D] = []
@@ -656,7 +828,9 @@ func _dress(model: Node3D, enemy_type: EnemyType) -> void:
 		if child is MeshInstance3D:
 			parts.append(child)
 	var mesh := MeshInstance3D.new()
-	mesh.mesh = enemy_type.get_mesh(parts)
+	_look = _looks_given % enemy_type.look_count()
+	_looks_given += 1
+	mesh.mesh = enemy_type.get_mesh(parts, _look)
 	mesh.skin = parts[0].skin
 	# A new MeshInstance3D isn't bound to any skeleton; this one is its parent.
 	mesh.skeleton = NodePath("..")
@@ -676,15 +850,6 @@ static func _status_material(look: Dictionary) -> ShaderMaterial:
 	material.set_shader_parameter("cells", PowerFx.cells_texture())
 	for key: String in look:
 		material.set_shader_parameter(key, look[key])
-	return material
-
-
-static func _make_overlay(color: Color) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	material.albedo_color = color
 	return material
 
 

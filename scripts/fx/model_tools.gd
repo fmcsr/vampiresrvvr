@@ -1,42 +1,47 @@
 class_name ModelTools
 extends RefCounted
-## Helpers for the KayKit models.
+## Helpers for the characters' models.
 
-## Weapon, prop and hat meshes that come attached to the KayKit adventurers; a character shows
-## only the ones it uses (see keep_props).
-const PROPS: Array[String] = ["1H_Sword", "1H_Sword_Offhand", "2H_Sword", "Badge_Shield", "Rectangle_Shield",
-		"Round_Shield", "Spike_Shield", "Knife", "Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Throwable", "1H_Axe",
-		"1H_Axe_Offhand", "2H_Axe", "Barbarian_Round_Shield", "Mug", "Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff",
-		"Barbarian_Hat", "Mage_Hat"]
-## How a weapon sits in a hand slot, the way the adventurers' own props are attached: turned
-## around in the right hand, as is in the left. Shields stand a little off the hand.
-const GRIPS := {
-	"handslot.r": Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.033, 0.0)),
-	"handslot.l": Transform3D(Basis.IDENTITY, Vector3(0.0, 0.017, 0.0)),
-}
-const SHIELD_OFFSET := Vector3(0.0, 0.0, 0.156)
+## The render layer characters are drawn on, theirs alone. A run's rim light (CharacterRim in main.tscn)
+## shines on nothing else, so they stand out from the dark ground; the light a boss or an elite carries
+## leaves it out (CorruptedLook).
+const CHARACTER_LAYERS := 0b10
+## Which parts of a model (by the mesh's name) are cloth, and which are wood and metal; the rest is bone.
+## A merged mesh keeps it in its vertices' color (red: BONE, CLOTH or GEAR), for the way each burns.
+const CLOTH_PARTS: Array[String] = ["Mantle", "Skirt", "Hood"]
+const GEAR_PARTS: Array[String] = ["Blades", "Shield", "Hat", "Pauldrons"]
+const BONE := 0.0
+const CLOTH := 0.5
+const GEAR := 1.0
 
 
-## Hides every prop mesh except the ones listed in keep.
-static func keep_props(model: Node, keep: Array) -> void:
-	for mesh in model.find_children("*", "MeshInstance3D", true, false):
-		if mesh.name in PROPS and not mesh.name in keep:
-			mesh.visible = false
+## Puts every mesh of a character on the characters' render layer.
+static func light_as_character(model: Node) -> void:
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mesh.layers = CHARACTER_LAYERS
 
 
-## Merges skinned mesh parts that share one skeleton and skin (KayKit characters come in nine to
-## fifteen parts) into a single mesh with one surface per material, so a character is drawn with
-## one or two draw calls instead of one per part. Bone indices stay valid because every part
-## uses the same skin.
-## weapons maps a hand slot bone ("handslot.r", "handslot.l") to a KayKit weapon scene (null
-## for an empty hand). A weapon is skinned rigidly to its slot and drawn with the character's
-## main material, since KayKit characters and their weapons share one texture atlas, so it adds
-## no draw call.
-static func merge_skinned_parts(parts: Array[MeshInstance3D], weapons: Dictionary = {}) -> ArrayMesh:
+## Fur is cut out of its texture: this lets the multisampling smooth the cuts, which would crawl otherwise.
+static func soften_cutouts(material: Material) -> void:
+	var cut := material as BaseMaterial3D
+	if cut and cut.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		cut.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE
+		cut.alpha_antialiasing_edge = 0.3
+
+
+## Merges skinned mesh parts that share one skeleton and skin into a single mesh with one surface per
+## material, so a character is drawn with one or two draw calls instead of one per part. Bone indices
+## stay valid because every part uses the same skin. The mesh is drawn whole at any distance: a horde's
+## models are made light enough for that (art/blender/skeleton.py), and lighter versions made here
+## would drop whole bones, which are thinner than the detail those leave out.
+## Each vertex's color says what it's made of (red, see CLOTH_PARTS) and holds a random number for each
+## of its bones (green), so a body can come apart piece by piece. stiff binds a part whole to one bone
+## (part's name: bone's name), for a body that falls into pieces: cloth hung between two of them
+## would stretch.
+static func merge_skinned_parts(parts: Array[MeshInstance3D], stiff: Dictionary = {}) -> ArrayMesh:
 	# material -> merged surface arrays
 	var groups: Dictionary = {}
 	var bones_per_vertex := 4
-	var main_material: Material
 	for part in parts:
 		for surface in part.mesh.get_surface_count():
 			var material: Material = part.get_active_material(surface)
@@ -45,83 +50,57 @@ static func merge_skinned_parts(parts: Array[MeshInstance3D], weapons: Dictionar
 			bones_per_vertex = (arrays[Mesh.ARRAY_BONES] as PackedInt32Array).size() / maxi(vertex_count, 1)
 			if not groups.has(material):
 				groups[material] = _empty_arrays()
+			if stiff.has(String(part.name)):
+				_stiffen(arrays, find_bind(part.skin, stiff[String(part.name)]), bones_per_vertex)
+			_color_by_bone(arrays, _stuff_of(part.name), bones_per_vertex)
 			_append(groups[material], arrays)
-			# The textured body material, not the eyes' glow.
-			if main_material == null and material is BaseMaterial3D and (material as BaseMaterial3D).albedo_texture:
-				main_material = material
-	for slot: String in weapons:
-		var weapon: PackedScene = weapons[slot]
-		if weapon:
-			for arrays in _weapon_surfaces(weapon, slot, parts[0], bones_per_vertex):
-				_append(groups[main_material], arrays)
 	var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if bones_per_vertex == 8 else 0
 	var mesh := ArrayMesh.new()
 	for material: Material in groups:
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, groups[material], [], {}, flags)
+		var arrays: Array = groups[material]
+		if (arrays[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() != (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() * 4:
+			arrays[Mesh.ARRAY_TANGENT] = null
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 	return mesh
 
 
-## The weapon's surfaces moved into the character's mesh space at its hand slot, every vertex
-## bound fully to the slot bone: skinning applies pose × bind pose, so a vertex placed at
-## inverse(bind pose) × grip follows the hand exactly.
-static func _weapon_surfaces(weapon: PackedScene, slot: String, part: MeshInstance3D, bones_per_vertex: int) -> Array[Array]:
-	var skin := part.skin
-	var skeleton := part.get_node_or_null(part.skeleton) as Skeleton3D
-	var bind := -1
+## Which of the skin's binds moves with the bone of that name (-1: none).
+static func find_bind(skin: Skin, bone: String) -> int:
 	for i in skin.get_bind_count():
-		var by_name := String(skin.get_bind_name(i)) == slot
-		var by_bone := skeleton != null and skin.get_bind_bone(i) >= 0 and skin.get_bind_bone(i) == skeleton.find_bone(slot)
-		if by_name or by_bone:
-			bind = i
-			break
+		if String(skin.get_bind_name(i)) == bone:
+			return i
+	return -1
+
+
+static func _stuff_of(part: String) -> float:
+	return CLOTH if part in CLOTH_PARTS else GEAR if part in GEAR_PARTS else BONE
+
+
+## Binds every vertex whole to one bone (its bind in the skin).
+static func _stiffen(arrays: Array, bind: int, bones_per_vertex: int) -> void:
 	if bind < 0:
-		push_error("No %s bone in the skin to hold %s" % [slot, weapon.resource_path])
-		return []
-	var grip: Transform3D = GRIPS[slot]
-	if weapon.resource_path.get_file().contains("Shield"):
-		grip = grip.translated_local(SHIELD_OFFSET)
-	var to_mesh := skin.get_bind_pose(bind).affine_inverse() * grip
-	var surfaces: Array[Array] = []
-	var root := weapon.instantiate() as Node3D
-	for node in [root] + root.find_children("*", "MeshInstance3D", true, false):
-		if not node is MeshInstance3D:
-			continue
-		var place := to_mesh * _transform_in(root, node)
-		var mesh := (node as MeshInstance3D).mesh
-		for surface in mesh.get_surface_count():
-			var source := mesh.surface_get_arrays(surface)
-			var arrays := _empty_arrays()
-			var vertices: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
-			var normals: PackedVector3Array = source[Mesh.ARRAY_NORMAL]
-			for i in vertices.size():
-				vertices[i] = place * vertices[i]
-				normals[i] = (place.basis * normals[i]).normalized()
-			arrays[Mesh.ARRAY_VERTEX] = vertices
-			arrays[Mesh.ARRAY_NORMAL] = normals
-			arrays[Mesh.ARRAY_TEX_UV] = source[Mesh.ARRAY_TEX_UV]
-			arrays[Mesh.ARRAY_INDEX] = source[Mesh.ARRAY_INDEX] if source[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
-			var bones := PackedInt32Array()
-			bones.resize(vertices.size() * bones_per_vertex)
-			var weights := PackedFloat32Array()
-			weights.resize(vertices.size() * bones_per_vertex)
-			for i in vertices.size():
-				bones[i * bones_per_vertex] = bind
-				weights[i * bones_per_vertex] = 1.0
-			arrays[Mesh.ARRAY_BONES] = bones
-			arrays[Mesh.ARRAY_WEIGHTS] = weights
-			surfaces.append(arrays)
-	root.free()
-	return surfaces
+		return
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	bones.fill(0)
+	weights.fill(0.0)
+	for i in range(0, bones.size(), bones_per_vertex):
+		bones[i] = bind
+		weights[i] = 1.0
+	arrays[Mesh.ARRAY_BONES] = bones
+	arrays[Mesh.ARRAY_WEIGHTS] = weights
 
 
-## A node's transform relative to an ancestor (the scene isn't in the tree, so no global transforms).
-static func _transform_in(ancestor: Node3D, node: Node3D) -> Transform3D:
-	var transform := Transform3D.IDENTITY
-	while node != ancestor:
-		transform = node.transform * transform
-		node = node.get_parent() as Node3D
-	return transform
+## Colors the vertices with what they're made of and a number of their bone's own.
+static func _color_by_bone(arrays: Array, stuff: float, bones_per_vertex: int) -> void:
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var count := (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var colors := PackedColorArray()
+	colors.resize(count)
+	for i in count:
+		colors[i] = Color(stuff, fposmod(bones[i * bones_per_vertex] * 0.618034, 1.0), 0.0)
+	arrays[Mesh.ARRAY_COLOR] = colors
 
 
 static func _empty_arrays() -> Array:
@@ -129,7 +108,9 @@ static func _empty_arrays() -> Array:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array()
 	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array()
+	arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array()
 	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array()
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray()
 	arrays[Mesh.ARRAY_BONES] = PackedInt32Array()
 	arrays[Mesh.ARRAY_WEIGHTS] = PackedFloat32Array()
 	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
@@ -146,6 +127,10 @@ static func _append(target: Array, source: Array) -> void:
 	var normals: PackedVector3Array = target[Mesh.ARRAY_NORMAL]
 	normals.append_array(source[Mesh.ARRAY_NORMAL])
 	target[Mesh.ARRAY_NORMAL] = normals
+	if source[Mesh.ARRAY_TANGENT] != null:
+		var tangents: PackedFloat32Array = target[Mesh.ARRAY_TANGENT]
+		tangents.append_array(source[Mesh.ARRAY_TANGENT])
+		target[Mesh.ARRAY_TANGENT] = tangents
 	var uvs: PackedVector2Array = target[Mesh.ARRAY_TEX_UV]
 	if source[Mesh.ARRAY_TEX_UV] == null:
 		# A part without UVs (glowing eyes have no texture): zeros keep the arrays in step.
@@ -155,6 +140,9 @@ static func _append(target: Array, source: Array) -> void:
 	else:
 		uvs.append_array(source[Mesh.ARRAY_TEX_UV])
 	target[Mesh.ARRAY_TEX_UV] = uvs
+	var colors: PackedColorArray = target[Mesh.ARRAY_COLOR]
+	colors.append_array(source[Mesh.ARRAY_COLOR])
+	target[Mesh.ARRAY_COLOR] = colors
 	var bones: PackedInt32Array = target[Mesh.ARRAY_BONES]
 	bones.append_array(source[Mesh.ARRAY_BONES])
 	target[Mesh.ARRAY_BONES] = bones

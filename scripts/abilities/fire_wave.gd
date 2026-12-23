@@ -1,6 +1,12 @@
 extends Ability
-## Fire Wave: cone-shaped area damage and knockback in the aim direction.
+## Fire Wave: cone-shaped area damage and knockback in the aim direction; those close by take the full
+## force of the blast (a heavy blow).
 ## Enhanced: range +25%. Embers: sets enemies on fire. Firestorm: semicircle, cooldown +1 s.
+
+## The hand is thrown out this long into the cast (s).
+const RELEASE := 0.12
+## Share of the reach within which the blast is a heavy blow.
+const CORE := 0.4
 
 @export var damage := 42.0
 @export var reach := 6.5
@@ -12,6 +18,7 @@ extends Ability
 
 func _init() -> void:
 	base_cooldown = 3.2
+	element = Enemy.Element.FIRE
 
 
 func _configure() -> void:
@@ -23,6 +30,11 @@ func _configure() -> void:
 
 
 func activate() -> void:
+	FireWaveFx.wind_up(player, RELEASE)
+	_after(RELEASE, _release)
+
+
+func _release() -> void:
 	var origin := player.global_position
 	var direction := player.aim_direction()
 	var final_reach := reach * player.area_multiplier
@@ -33,7 +45,7 @@ func activate() -> void:
 		var push := enemy.global_position - origin
 		push.y = 0.0
 		hit.append(enemy)
-		enemy.take_damage(damage * scale, push.normalized() * knockback, true, color)
+		enemy.take_damage(damage * scale, push.normalized() * knockback, true, color, element, push.length() < final_reach * CORE)
 		if choice == "a" and enemy.is_alive:
 			enemy.apply_burn(burn_dps * scale, burn_duration)
 	if Game.breakables:

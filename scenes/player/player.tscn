@@ -21,7 +21,16 @@ shape = SubResource("CapsuleShape3D_body")
 [node name="Torch" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0)
 light_color = Color(1, 0.8, 0.6, 1)
-light_energy = 3.2
+light_energy = 3.8
+light_specular = 0.0
+light_cull_mask = 4294967293
+omni_range = 12.0
+
+[node name="TorchOnCharacters" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0)
+light_color = Color(1, 0.8, 0.6, 1)
+light_energy = 3.8
+light_cull_mask = 2
 omni_range = 12.0
 
 [node name="Abilities" type="Node" parent="."]

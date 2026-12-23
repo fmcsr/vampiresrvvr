@@ -1,0 +1,10 @@
+The elites are built by art/blender/bosses.py and art/blender/boss_gear.py. The Hooded Stalker's hood, rags,
+wraps, armor, daggers and glowing eyes are made by the scripts, on parts of these CC0 packs by Quaternius
+(https://quaternius.com), free [Standard] versions from quaternius.itch.io:
+- Modular Character Outfits - Fantasy (the ranger's body, arms, legs and boots)
+- Universal Base Characters (the head)
+- Universal Animation Library and Universal Animation Library 2 (the rig and the animation clips)
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication: https://creativecommons.org/publicdomain/zero/1.0/
+
+The surfaces are baked from CC0 scans by Poly Haven (https://polyhaven.com): Hessian 230, Rust Coarse 01 and
+Brown Leather.

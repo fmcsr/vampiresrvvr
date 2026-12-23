@@ -1,15 +1,31 @@
 class_name FireWaveFx
 extends RefCounted
-## Fire Wave's look: a burst of fire from the hand, then a wall of flame rolling out across the cone
-## and cooling into heavy soot, with hundreds of embers, a heat haze behind it and a strong orange
-## light that flickers out. The ground it passed stays charred, its embers cooling for seconds, while
-## low flames die down on it. Enemies the wave hit catch fire as it reaches them.
+## Fire Wave's look: embers rush into the hero's hand, then a wall of flame bursts from it and rolls out
+## across the cone, a strong light riding its front, throwing burning clods ahead of it and heavy soot
+## behind. The ground it passed is burned black, coals glowing in it that go out one by one, and small
+## fires go on burning here and there. Enemies the wave hit catch fire as it reaches them.
 
-const SWEEP := 0.3
+## How long the wave rolls (s), and the share of its speed it loses a second.
+const SWEEP := 0.36
+const DRAG := 4.5
+## How long the wall takes to die where it stops (s).
+const DYING := 0.4
 ## Where the fire leaves the hero's hand: this high, this far in front.
-const HAND_HEIGHT := 1.15
-const HAND_FORWARD := 0.7
-const LIGHT := Color(1.0, 0.55, 0.22)
+const HAND_HEIGHT := 1.25
+const HAND_FORWARD := 0.75
+const LIGHT := Color(1.0, 0.5, 0.18)
+const CLOD := Color(0.17, 0.13, 0.11, 0.25)
+## How long the coals take to go out and the burned ground to fade (s), and how long the fires burn on.
+const COOLING := 3.2
+const FADING := 1.2
+const FIRES := Vector2(1.0, 2.6)
+
+
+## Embers gather in the hand for seconds.
+static func wind_up(player: Player, seconds: float) -> void:
+	PowerFx.node().gather(func() -> Vector3:
+		return player.global_position + player.aim_direction() * HAND_FORWARD * 0.6 + Vector3.UP * HAND_HEIGHT
+	, 1.1, seconds, &"embers", LIGHT, 2.6)
 
 
 ## From origin toward direction (flat, normalized), out to reach (m) within half_angle (radians);
@@ -17,69 +33,114 @@ const LIGHT := Color(1.0, 0.55, 0.22)
 static func play(origin: Vector3, direction: Vector3, reach: float, half_angle: float, targets: Array[Enemy]) -> void:
 	var fx := PowerFx.node()
 	var hand := origin + direction * HAND_FORWARD + Vector3.UP * HAND_HEIGHT
-	fx.emit(&"flash", hand, Vector2.ONE * 3.2, Vector3.ZERO, 0.2, 0.0, Color(1.0, 0.45, 0.12))
-	for i in 5:
-		var velocity := direction.rotated(Vector3.UP, randf_range(-0.4, 0.4)) * randf_range(2.0, 5.0) + Vector3.UP * 0.5
-		fx.emit(&"fireball", hand + PowerFx.jitter(0.2), Vector2.ONE * randf_range(0.9, 1.3), velocity, randf_range(0.25, 0.4),
-				randf_range(-3.0, 3.0))
+	fx.emit(&"flash", hand, Vector2.ONE * 1.8, Vector3.ZERO, 0.14, 0.0, Color(1.0, 0.42, 0.1, 0.7))
+	for i in 3:
+		fx.emit(&"fireball", hand + PowerFx.jitter(0.15), Vector2.ONE * randf_range(0.8, 1.1), direction.rotated(Vector3.UP,
+				randf_range(-0.4, 0.4)) * randf_range(3.0, 6.0), randf_range(0.22, 0.34), randf_range(-3.0, 3.0))
+	_throw(fx, origin, direction, reach, half_angle)
+	var wall := fx.front(origin, direction, reach, half_angle, {"front": 0.6, "thickness": reach * 0.42, "heat": 1.0})
+	var scorch := fx.ground(PowerFx.SCORCH, origin, direction, reach + 2.2, minf(half_angle + 0.25, PI), 0,
+			{"half_angle": half_angle, "front": 0.0, "heat": 1.0, "fade": 0.0})
 	var haze := fx.ground(PowerFx.HAZE, origin, direction, reach + 1.0, half_angle, 0, {"front": 0.0, "amount": 1.0})
-	var scorch := fx.ground(PowerFx.SCORCH, origin, direction, reach + 1.5, half_angle, 1,
-			{"front": 0.0, "heat": 1.0, "fade": 0.0})
-	var lamp := fx.light(hand, LIGHT, 4.5, 9.0)
+	var lamp := fx.light(hand, LIGHT, 7.0, reach * 1.15)
 	var burning := PowerFx.by_distance(origin, targets)
 	var counts := {}
-	Game.shake(0.22)
-	fx.sweep(reach, SWEEP, func(from: float, to: float) -> void:
+	var state := {"front": 0.0}
+	Game.shake(0.25)
+	fx.over(SWEEP, func(progress: float) -> void:
+		var from: float = state["front"]
+		var to := _front(progress * SWEEP, reach)
+		state["front"] = to
 		haze.set_shader_parameter("front", to)
+		wall.set_shader_parameter("front", to)
 		scorch.set_shader_parameter("front", to)
-		lamp.global_position = origin + direction * to * 0.85 + Vector3.UP * 1.8
-		for i in PowerFx.count(counts, &"fire", 1.1, half_angle, from, to):
-			var at := PowerFx.band_point(origin, direction, half_angle, maxf(from, 0.5), to)
-			var size := randf_range(1.0, 1.6) * (0.85 + 0.3 * at.distance_to(origin) / reach)
-			fx.emit(&"fire", at, Vector2(size, size * 1.25), PowerFx.outward(origin, at) * randf_range(1.5, 3.5)
-					+ Vector3.UP * randf_range(0.6, 1.4), randf_range(0.5, 0.85), randf_range(-0.5, 0.5))
-		for i in PowerFx.count(counts, &"soot", 0.55, half_angle, from, to):
-			var at := PowerFx.band_point(origin, direction, half_angle, maxf(from - 0.3, 0.5), maxf(to - 0.3, 0.6))
-			fx.emit(&"soot", at + Vector3.UP * 0.8, Vector2.ONE * randf_range(1.8, 2.8), Vector3.UP * randf_range(1.0, 1.8)
-					+ PowerFx.outward(origin, at) * 0.6, randf_range(1.6, 2.6), randf_range(-0.6, 0.6))
-		for i in PowerFx.count(counts, &"embers", 6.0, half_angle, from, to):
-			var at := PowerFx.band_point(origin, direction, half_angle, maxf(from, 0.5), to) + Vector3.UP * randf_range(0.1, 1.0)
-			fx.emit_streak(&"embers", at, 0.035, 0.16, PowerFx.outward(origin, at) * randf_range(1.0, 4.0)
-					+ Vector3.UP * randf_range(1.5, 4.0), randf_range(0.9, 1.9))
+		lamp.global_position = origin + direction * to * 0.8 + Vector3.UP * 1.5
+		_leave_burning(fx, counts, origin, direction, half_angle, from, to)
 		for enemy_at: Vector3 in PowerFx.take_reached(burning, to):
 			ignite(fx, enemy_at)
 	, func() -> void:
 		_linger(fx, origin, direction, reach, half_angle, lamp)
-		fx.fade(scorch, "heat", 0.0, 3.0)
-		fx.fade(scorch, "fade", 1.0, 1.5, 2.5)
-		fx.fade(haze, "amount", 0.0, 1.4)
-		fx.free_later(4.1, [scorch, haze]))
+		fx.fade(haze, "amount", 0.0, 1.0)
+		fx.fade(wall, "front", reach + 0.5, DYING)
+		fx.fade(wall, "heat", 0.25, DYING)
+		fx.fade(wall, "amount", 0.0, DYING * 0.6, DYING * 0.4)
+		fx.free_later(DYING + 0.02, [wall]))
+	fx.fade(scorch, "heat", 0.0, COOLING, SWEEP)
+	fx.fade(scorch, "fade", 1.0, FADING, SWEEP + COOLING * 0.85)
+	fx.free_later(SWEEP + 1.1, [haze])
+	fx.free_later(SWEEP + COOLING * 0.85 + FADING + 0.05, [scorch])
+
+
+## How far the wave has rolled (m) at time s.
+static func _front(time: float, reach: float) -> float:
+	return reach * (1.0 - exp(-DRAG * time)) / (1.0 - exp(-DRAG * SWEEP))
+
+
+## Thrown out of the hand ahead of the wall: tongues of flame and burning clods.
+static func _throw(fx: PowerFx, origin: Vector3, direction: Vector3, reach: float, half_angle: float) -> void:
+	for i in roundi(half_angle * reach * 1.6):
+		var way := direction.rotated(Vector3.UP, randf_range(-half_angle, half_angle) * 0.95)
+		var size := reach * randf_range(0.13, 0.2)
+		fx.emit(&"wave", origin + way * randf_range(0.8, 1.4) + Vector3.UP * 0.1, Vector2(size, size * randf_range(1.0, 1.3)),
+				way * reach * randf_range(0.75, 1.1) * DRAG, randf_range(0.4, 0.65), randf_range(-0.4, 0.4))
+	for i in roundi(half_angle * reach * 2.4):
+		var way := direction.rotated(Vector3.UP, randf_range(-half_angle, half_angle) * 0.9)
+		fx.emit(&"debris", origin + way * randf_range(0.8, 2.0) + Vector3.UP * 0.4, Vector2.ONE * randf_range(0.08, 0.2),
+				way * reach * randf_range(0.7, 2.1) + Vector3.UP * randf_range(2.5, 6.0), randf_range(1.2, 2.0), randf_range(-12.0, 12.0), CLOD)
+
+
+## What the front leaves behind as it passes from from to to: dying flames, soot and embers.
+static func _leave_burning(fx: PowerFx, counts: Dictionary, origin: Vector3, direction: Vector3, half_angle: float,
+		from: float, to: float) -> void:
+	for i in PowerFx.count(counts, &"fire", 0.42, half_angle, from, to):
+		var at := PowerFx.band_point(origin, direction, half_angle, maxf(from, 1.0), to)
+		var size := randf_range(0.7, 1.15)
+		fx.emit(&"fire", at, Vector2(size, size * 1.25), PowerFx.outward(origin, at) * randf_range(1.0, 2.5) + Vector3.UP * 0.5,
+				randf_range(0.45, 0.9), randf_range(-0.4, 0.4))
+	for i in PowerFx.count(counts, &"soot", 0.3, half_angle, from, to):
+		var at := PowerFx.band_point(origin, direction, half_angle, maxf(from - 0.6, 0.8), maxf(to - 0.6, 0.9))
+		fx.emit(&"soot", at + Vector3.UP * 0.7, Vector2.ONE * randf_range(1.6, 2.6), PowerFx.outward(origin, at) * 1.6
+				+ Vector3.UP * randf_range(1.0, 2.0), randf_range(1.4, 2.6), randf_range(-0.5, 0.5))
+	for i in PowerFx.count(counts, &"embers", 4.0, half_angle, from, to):
+		var at := PowerFx.band_point(origin, direction, half_angle, maxf(from, 0.6), to) + Vector3.UP * randf_range(0.1, 1.2)
+		fx.emit_streak(&"embers", at, 0.035, 0.16, PowerFx.outward(origin, at) * randf_range(2.0, 7.0)
+				+ Vector3.UP * randf_range(1.5, 4.5), randf_range(0.8, 1.9))
 
 
 ## Fire takes hold of an enemy: flames, a shower of embers and a puff of soot.
 static func ignite(fx: PowerFx, at: Vector3) -> void:
-	for i in 3:
-		var size := randf_range(1.0, 1.4)
-		fx.emit(&"fire", at + PowerFx.jitter(0.35), Vector2(size, size * 1.35), Vector3.UP * 0.8, randf_range(0.45, 0.7),
-				randf_range(-0.5, 0.5))
-	fx.spray(&"embers", at + Vector3.UP * 0.9, 12, Vector2(0.5, 3.0), Vector2(1.5, 4.0), 0.035, 0.15, Vector2(0.7, 1.4))
-	fx.emit(&"soot", at + Vector3.UP * 1.5, Vector2.ONE * 2.0, Vector3.UP * 1.3, 1.8, randf_range(-0.6, 0.6))
+	for i in 2:
+		var size := randf_range(1.1, 1.5)
+		fx.emit(&"fire", at + PowerFx.jitter(0.3), Vector2(size, size * 1.35), Vector3.UP * 0.8, randf_range(0.45, 0.75),
+				randf_range(-0.4, 0.4))
+	fx.spray(&"embers", at + Vector3.UP * 0.9, 10, Vector2(0.5, 3.0), Vector2(1.5, 4.0), 0.035, 0.15, Vector2(0.7, 1.4))
+	fx.emit(&"soot", at + Vector3.UP * 1.5, Vector2.ONE * 1.8, Vector3.UP * 1.3, 1.8, randf_range(-0.6, 0.6))
 
 
-## After the wave: low flames die down across the burned ground and the firelight flickers out.
+## After the wave: a few fires burn on where they caught, throwing up embers and thin smoke, and the
+## firelight dies down with them.
 static func _linger(fx: PowerFx, origin: Vector3, direction: Vector3, reach: float, half_angle: float,
 		lamp: OmniLight3D) -> void:
-	var settle := origin + direction * reach * 0.55 + Vector3.UP * 1.6
-	fx.over(1.2, func(time: float) -> void:
-		var left := 1.0 - time
+	var fires: Array[Dictionary] = []
+	for i in roundi(half_angle * reach * 1.3):
+		fires.append({"at": PowerFx.band_point(origin, direction, half_angle * 0.95, reach * 0.3, reach * 0.95),
+				"until": randf_range(FIRES.x, FIRES.y) * (1.0 - 0.3 * randf()), "size": randf_range(0.55, 1.0), "next": 0.0})
+	var settle := origin + direction * reach * 0.6 + Vector3.UP * 1.3
+	fx.over(FIRES.y, func(progress: float) -> void:
+		var now := progress * FIRES.y
+		var left := 1.0 - progress
 		lamp.global_position = lamp.global_position.lerp(settle, 0.1)
-		lamp.light_energy = 4.5 * left * left * (0.8 + 0.25 * sin(time * 47.0) * sin(time * 29.0)) + 0.5 * left
-		if randf() < 0.9 * left:
-			var at := PowerFx.band_point(origin, direction, half_angle, 0.8, reach)
-			var size := randf_range(0.6, 1.0)
-			fx.emit(&"fire", at, Vector2(size, size * 1.3), Vector3.UP * 0.6, randf_range(0.35, 0.6))
-		if randf() < 0.6 * left:
-			var at := PowerFx.band_point(origin, direction, half_angle, 0.8, reach) + Vector3.UP * 0.2
-			fx.emit_streak(&"embers", at, 0.03, 0.12, Vector3.UP * randf_range(1.0, 2.5) + PowerFx.jitter(0.8),
-					randf_range(0.8, 1.5))
+		lamp.light_energy = (7.0 * pow(maxf(1.0 - now / 0.55, 0.0), 2.0) + 1.7 * left) * (0.85 + 0.2 * sin(now * 31.0) * sin(now * 17.0))
+		for fire in fires:
+			if now < fire["until"] and now >= fire["next"]:
+				fire["next"] = now + randf_range(0.14, 0.26)
+				var size: float = fire["size"] * lerpf(1.0, 0.45, now / fire["until"])
+				fx.emit(&"fire", fire["at"] + PowerFx.jitter(0.12), Vector2(size, size * 1.35), Vector3.UP * 0.4, randf_range(0.4, 0.65),
+						randf_range(-0.3, 0.3))
+				if randf() < 0.35:
+					fx.emit_streak(&"embers", fire["at"] + Vector3.UP * 0.3, 0.03, 0.12, Vector3.UP * randf_range(1.0, 2.5)
+							+ PowerFx.jitter(0.8), randf_range(0.8, 1.5))
+				if randf() < 0.14:
+					fx.emit(&"soot", fire["at"] + Vector3.UP * 0.8, Vector2.ONE * randf_range(1.0, 1.5), Vector3.UP * 1.2,
+							randf_range(1.2, 1.8), randf_range(-0.5, 0.5))
 	, lamp.queue_free)

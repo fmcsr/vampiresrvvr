@@ -52,35 +52,27 @@ const ARMOR_COLOR := Color(0.45, 0.7, 1.0)
 ## InputMap when a run starts in dev mode.
 const DEV_KEYS: Array[int] = [KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS]
 const ENEMY_COLLISION_BIT := 4
-const HURT_FLASH_TIME := 0.12
+const HIT_FLASH := preload("res://shaders/fx/hit_flash.gdshader")
+const HURT_FLASH_TIME := 0.18
+## In a crowd one blow follows another: the hero lights up again no sooner than this after the last time (s),
+## or it would be a red shape all through a fight.
+const HURT_FLASH_GAP := 0.5
+const HURT_LIGHT := Color(1.0, 0.16, 0.08, 0.36)
 const HURT_COLOR := Color(1.0, 0.25, 0.2)
 const BURN_COLOR := Color(1.0, 0.5, 0.15)
 ## Quiet damage (lava) grunts at most this often (s).
 const QUIET_HURT_SOUND_GAP := 0.7
-const MODEL_SCENE := preload("res://models/hero/hero.gltf")
-## Which of the hero model's meshes each worn base shows, by slot ("" for none worn): the rest of a
-## slot's meshes are hidden, and those no slot names (the arms, head and eyes) always show. Under the
-## robe only the legs below its hem show, so the thighs can't push through its skirt. Built by
-## art/blender/hero_gear.py (keep in step with its LOOKS).
-const WORN_LOOKS := {
-	"helmet": {"": ["Hair", "Beard"], "Hood": ["Male_Ranger_Head_Hood", "Beard"], "Coif": ["Coif"], "Helm": ["Coif", "Helm"],
-		"Sallet": ["Sallet"]},
-	"chest": {"": ["Shirt", "Male_Ranger_Arms_Bracer", "Male_Ranger_Legs"],
-		"Jerkin": ["Male_Ranger_Body", "Male_Ranger_Body_Belt_1", "Male_Ranger_Body_Belt_2", "Male_Ranger_Acc_Pauldron",
-			"Male_Ranger_Arms_Bracer", "Male_Ranger_Legs"],
-		"Robe": ["Robe", "Robe_Legs"],
-		"Hauberk": ["Hauberk", "Male_Ranger_Arms_Bracer", "Male_Ranger_Legs"],
-		"Cloak": ["Male_Ranger_Body", "Male_Ranger_Body_Belt_1", "Male_Ranger_Body_Belt_2", "Male_Ranger_Arms_Bracer",
-			"Male_Ranger_Legs", "Cloak"]},
-	"boots": {"": ["Wraps"], "Boots": ["Male_Ranger_Feet_Boots"], "Greaves": ["Male_Ranger_Feet_Boots", "Greaves"],
-		"Treads": ["Treads"], "Sabatons": ["Sabatons"]},
-}
-## The hero is 1.82 m tall at scale 1; this brings it to the 2 m of the collision capsule.
-const MODEL_SCALE := 2.0 / 1.82
-## Sword Swing animations, used in turn.
-const SWING_ANIMATIONS: Array[StringName] = [&"Swing_A", &"Swing_B", &"Swing_C"]
-## Whirlwind holds Swing_C frozen this far in (s): the sword arm swept out to the side.
-const SPIN_POSE_AT := 0.6
+## A held attack goes through a chain of three strikes: two quick ones and a finisher that's wider,
+## reaches farther, pushes harder and staggers what it hits. What each takes of the attack interval and
+## deals of the attack damage; letting go for CHAIN_PAUSE (s) starts the chain over.
+const CHAIN_TIME: Array[float] = [0.84, 0.84, 1.32]
+const CHAIN_DAMAGE: Array[float] = [0.9, 0.9, 1.5]
+const CHAIN_PAUSE := 0.4
+const FINISHER_ARC := 1.9
+const FINISHER_REACH := 1.15
+const FINISHER_KNOCKBACK := 2.5
+## Standing still, the hero steps into a strike when the nearest enemy ahead is farther than this (m).
+const STEP_FROM := 1.7
 ## A hit taking at least this share of max health makes the hero flinch.
 const FLINCH_DAMAGE_RATIO := 0.08
 ## How quickly the model turns to its target direction (higher is snappier).
@@ -90,8 +82,8 @@ const AIM_DEAD_ZONE := 0.6
 const LEVEL_UP_COLOR := Color(0.75, 0.6, 1.0)
 ## Hit sparks are shown on at most this many enemies per swing.
 const MAX_SWING_SPARKS := 3
-## Model spin speed during Whirlwind (rad/s).
-const SPIN_SPEED := 18.0
+## How quickly the hero comes to a stand to whirl his weapon (m/s²).
+const PLANT_BRAKE := 70.0
 
 @export_group("Base Stats")
 @export var base_max_health := 100.0
@@ -168,33 +160,49 @@ var _shield_time_left := 0.0
 var _drink_left := 0.0
 var _drink_healed := false
 var _hurt_flash_time := 0.0
+var _hurt_flash_at := -HURT_FLASH_GAP
 ## Time (s, run clock) when quiet damage last grunted.
 var _quiet_sound_at := -INF
 var _is_dead := false
-var _is_spinning := false
+## The blade on a chain the weapon has turned into while the hero whirls it (Whirlwind; null: he doesn't), the
+## way he faces meanwhile, and whether he may walk.
+var _whirl: ChainBlade
+var _whirl_facing := Vector3.FORWARD
+var _whirl_walks := false
+## The last bow Piercing Arrow called (it frees itself).
+var _bow: HeroBow
 ## Permanent bonuses read from the profile at the start of the run: {stat: value}.
 var _meta: Dictionary = {}
-var _swing_index := 0
-## How the worn weapon handles (Item.WEAPON_HANDLING; a sword's with none).
+## Which strike of the chain comes next (0 to 2), and how long (s) the chain can still go on.
+var _chain := 0
+var _chain_left := 0.0
+## The strike under way: its blade lands in _blow_in s (below 0: none is), toward _blow_direction.
+var _blow_in := -1.0
+var _blow_direction := Vector3.FORWARD
+var _blow_finisher := false
+## The step into a strike.
+var _step_velocity := Vector3.ZERO
+var _step_left := 0.0
+## The worn weapon's kind, which picks the strikes, and how it handles (Item.WEAPON_HANDLING); a
+## sword's with none.
+var _weapon := "Sword"
 var _handling: Dictionary = Item.WEAPON_HANDLING["Sword"]
-## The model's meshes, for the red hurt overlay.
+## The model's meshes, for the red light of a wound.
 var _meshes: Array[MeshInstance3D] = []
-## The hero model (MODEL_SCENE) under _model.
+## The hero model (HeroLook) under _model.
 var _body: Node3D
 
-static var _hurt_material: StandardMaterial3D
+static var _hurt_material: ShaderMaterial
 
 @onready var _model: Node3D = $Model
 
 
 func _ready() -> void:
 	if _hurt_material == null:
-		# Drawn over the model's own materials for a moment when hit.
-		_hurt_material = StandardMaterial3D.new()
-		_hurt_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_hurt_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_hurt_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_hurt_material.albedo_color = Color(1.0, 0.15, 0.1, 0.6)
+		# Static, made once: freeing it with every run makes the renderer print harmless errors.
+		_hurt_material = ShaderMaterial.new()
+		_hurt_material.shader = HIT_FLASH
+		_hurt_material.set_shader_parameter("color", HURT_LIGHT)
 	_build_model()
 	_meta = Profile.bonuses()
 	_recalculate_stats()
@@ -211,6 +219,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_aim()
 	_tick_timers(delta)
+	_tick_whirl()
 	_move()
 	_update_facing(delta)
 	_update_locomotion()
@@ -285,13 +294,46 @@ func modifier(kind: Modifier) -> float:
 	return total
 
 
-## Whirlwind: the model turns while holding the spinning pose.
-func set_spinning(enabled: bool) -> void:
-	_is_spinning = enabled
-	if enabled:
-		animator.hold(&"Swing_C", 0.0, SPIN_POSE_AT)
-	else:
+## Whirlwind: the hero plants his feet facing the mouse, and his weapon turns into a blade on a chain that he
+## whirls round him turns times, out to reach (m), and then once more in a low last lash. walks: he may walk
+## while he does. The chain says where its blade is; a roll, a dash or a leap cuts it short (cut_whirl()).
+func start_whirl(reach: float, turns: int, walks := false) -> ChainBlade:
+	cut_whirl()
+	_cancel_strike()
+	_whirl_facing = aim_direction()
+	_whirl_walks = walks
+	var clips: Array[StringName] = [&"Spin_Start"]
+	for i in turns:
+		clips.append(&"Spin")
+	clips.append(&"Spin_End")
+	animator.hold_all(clips, walks)
+	_whirl = ChainBlade.hold(_body, animator, reach)
+	return _whirl
+
+
+func is_whirling() -> bool:
+	return _whirl != null
+
+
+## He walks while he whirls it, instead of standing with his feet planted.
+func walks_whirling() -> bool:
+	return _whirl != null and _whirl_walks
+
+
+## The whirl breaks off: the weapon is back in the hero's hand and his body free.
+func cut_whirl() -> void:
+	if _whirl:
+		_whirl.cut()
+		_whirl = null
 		animator.release()
+
+
+## Once the weapon is back from its last lash, the hero goes on while the clip runs out.
+func _tick_whirl() -> void:
+	if _whirl and _whirl.is_done():
+		_whirl.queue_free()
+		_whirl = null
+		animator.let_go()
 
 
 ## quiet: damage that keeps ticking (lava) leaves out the hit's sparks, shake and flinch, sends up
@@ -323,8 +365,10 @@ func take_damage(amount: float, quiet := false) -> void:
 	health = maxf(health - amount, 1.0 if immortal else 0.0)
 	health_changed.emit(health, max_health)
 	damaged.emit(amount)
-	_hurt_flash_time = HURT_FLASH_TIME
-	_set_hurt_overlay(true)
+	if Game.run_time - _hurt_flash_at >= HURT_FLASH_GAP:
+		_hurt_flash_at = Game.run_time
+		_hurt_flash_time = HURT_FLASH_TIME
+		_set_hurt_overlay(true)
 	if not quiet:
 		Fx.burst(&"sparks", global_position + Vector3.UP, HURT_COLOR, 0.5)
 		Audio.play("player_hurt")
@@ -339,6 +383,7 @@ func take_damage(amount: float, quiet := false) -> void:
 		Fx.burst(&"gore", global_position + Vector3.UP, HURT_COLOR)
 		Audio.play("player_death")
 		# The fall keeps playing under the result screen, which pauses the game.
+		cut_whirl()
 		animator.process_mode = Node.PROCESS_MODE_ALWAYS
 		animator.hold(&"Death")
 		died.emit()
@@ -353,32 +398,7 @@ func refresh_equipment() -> void:
 	_recalculate_stats()
 	_sum_armor()
 	if _body:
-		dress(_body)
-
-
-## Dresses a hero model (MODEL_SCENE) in the gear worn: the pieces of the worn helmet, chest armor and
-## boots show and the rest hide (WORN_LOOKS), and the weapon in hand takes the worn one's shape.
-static func dress(model: Node3D) -> void:
-	for slot: String in WORN_LOOKS:
-		var worn: Item = Profile.equipped.get(slot)
-		var looks: Dictionary = WORN_LOOKS[slot]
-		var shown: Array = looks.get(worn.base if worn else "", looks[""])
-		for base: String in looks:
-			for mesh_name: String in looks[base]:
-				var mesh := model.find_child(mesh_name, true, false) as Node3D
-				if mesh:
-					mesh.visible = mesh_name in shown
-	hold_weapon(model)
-
-
-## The weapon in the hand of a hero model (MODEL_SCENE: the "Sword" on its right hand's bone,
-## hero.py) takes the shape of the one worn, a sword when none is: every weapon model is built the
-## way the hand holds it (art/blender/items.py).
-static func hold_weapon(model: Node3D) -> void:
-	var weapon: Item = Profile.equipped.get("weapon")
-	var held := model.find_child("Sword", true, false) as MeshInstance3D
-	if held:
-		held.mesh = PropLook.item_mesh(weapon.base if weapon else "Sword")
+		HeroLook.dress(_body)
 
 
 ## Armor pieces worn.
@@ -513,6 +533,8 @@ func start_dash(dash_velocity: Vector3, duration: float, eases := false, facing 
 	if facing == Vector3.ZERO and flight.length_squared() > 0.01:
 		facing = flight
 	_dash_facing = Vector3(facing.x, 0.0, facing.z).normalized()
+	_cancel_strike()
+	cut_whirl()
 	collision_mask &= ~ENEMY_COLLISION_BIT
 	# Enemies don't bump into the hero meanwhile either, so it slips through without shoving them.
 	if collision_layer != 0:
@@ -540,7 +562,19 @@ func is_airborne() -> bool:
 	return _model.position.y > 0.0
 
 
-## The roll and Shadow Dash: a tumble ahead, the way the body faces (see start_dash()), or back.
+## Piercing Arrow: the bow in the hero's hand for one shot.
+func hold_bow() -> HeroBow:
+	_bow = HeroBow.hold(_body, animator)
+	return _bow
+
+
+## The hero has his feet on the ground and his hands free: no roll, no leap, no arrow on the string and no
+## chain going round.
+func is_free() -> bool:
+	return not is_dashing() and not is_airborne() and not is_whirling() and not (is_instance_valid(_bow) and _bow.is_drawn())
+
+
+## The roll: a tumble ahead, the way the body faces (see start_dash()), or back.
 func play_dodge(seconds: float, backward := false) -> void:
 	animator.play_full(&"Roll_Back" if backward else &"Roll", seconds)
 
@@ -552,27 +586,23 @@ func _can_dash() -> bool:
 
 ## The hero model: turned to face -Z like the rest of the game and scaled to the collision capsule.
 func _build_model() -> void:
-	var model := MODEL_SCENE.instantiate() as Node3D
+	var model := HeroLook.create()
 	model.rotation.y = PI
-	model.scale = Vector3.ONE * MODEL_SCALE
 	_model.add_child(model)
 	_body = model
-	dress(model)
+	ModelTools.light_as_character(model)
 	# Every mesh, shown or not: gear put on later takes the hurt overlay too.
 	for mesh in model.find_children("*", "MeshInstance3D", true, false):
 		_meshes.append(mesh)
 	animator = CharacterAnimator.new()
 	model.add_child(animator)
-	animator.setup(MODEL_SCALE)
+	animator.setup(HeroLook.SCALE)
 
 
 ## Faces the mouse whichever way it moves (the legs step sideways or back). A roll or a dash turns
-## it the way it goes (a roll back keeps it facing the mouse); Whirlwind spins it.
+## it the way it goes (a roll back keeps it facing the mouse); a whirl keeps it as it was.
 func _update_facing(delta: float) -> void:
-	if _is_spinning:
-		_model.rotation.y += SPIN_SPEED * delta
-		return
-	var target := _dash_facing if is_dashing() else aim_direction()
+	var target := _dash_facing if is_dashing() else _whirl_facing if is_whirling() else aim_direction()
 	if target != Vector3.ZERO:
 		_model.rotation.y = lerp_angle(_model.rotation.y, _yaw_towards(target), 1.0 - exp(-TURN_SHARPNESS * delta))
 
@@ -671,6 +701,7 @@ func _tick_timers(delta: float) -> void:
 			_end_shield()
 	if _hurt_flash_time > 0.0:
 		_hurt_flash_time -= delta
+		_hurt_material.set_shader_parameter("strength", clampf(_hurt_flash_time / HURT_FLASH_TIME, 0.0, 1.0))
 		if _hurt_flash_time <= 0.0:
 			_set_hurt_overlay(false)
 
@@ -701,7 +732,7 @@ func _break_armor(pieces: Array[Item]) -> void:
 	var listed := names[0] if names.size() == 1 else "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
 	Fx.floating_text(global_position + Vector3.UP * 2.4, "%s broke" % listed, ARMOR_COLOR)
 	PowerFx.node().debris(global_position + Vector3.UP, 8, Vector2(0.05, 0.12), Vector2(1.5, 3.5), Vector2(2.0, 4.0),
-			Color(0.45, 0.45, 0.5), 1.0)
+			Color(0.2, 0.2, 0.22), 1.0)
 	Audio.play("gate_break", 1.6, -6.0)
 
 
@@ -718,7 +749,14 @@ func _move() -> void:
 	else:
 		var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 		_move_direction = _camera_relative(input)
-		velocity = _move_direction * move_speed * modifier(Modifier.MOVE_SPEED)
+		if is_whirling() and not _whirl_walks:
+			velocity = velocity.move_toward(Vector3.ZERO, PLANT_BRAKE * get_physics_process_delta_time())
+		else:
+			velocity = _move_direction * move_speed * modifier(Modifier.MOVE_SPEED)
+		if _step_left > 0.0:
+			_step_left -= get_physics_process_delta_time()
+			if _move_direction == Vector3.ZERO:
+				velocity = _step_velocity
 	move_and_slide()
 	if absf(global_position.y) > 0.001:
 		global_position.y = 0.0
@@ -760,40 +798,103 @@ func swing_reach() -> float:
 	return attack_reach * (1.0 + BoonLibrary.total(self, "reach")) * float(_handling["reach"])
 
 
-## Sword Swing while the attack (left click) is held: one swing toward the mouse each attack
-## interval; none while rolling, dashing or spinning.
+## Sword Swing while the attack (left click) is held: strike after strike toward the mouse; none while
+## rolling, dashing or whirling the chain.
 func _update_swing(delta: float) -> void:
 	_attack_timer = maxf(_attack_timer - delta, 0.0)
+	_chain_left = maxf(_chain_left - delta, 0.0)
+	if _blow_in >= 0.0:
+		_blow_in -= delta
+		if _blow_in < 0.0:
+			_land_strike()
 	if _swing_held and not Input.is_action_pressed(ATTACK_ACTION):
 		_swing_held = false
-	if _swing_held and _attack_timer <= 0.0 and not is_dashing() and not _is_spinning:
+	if _swing_held and _attack_timer <= 0.0 and not is_dashing() and not is_whirling():
 		swing(aim_direction())
 
 
-## One Sword Swing: a quarter ring toward direction; everyone in the arc is hit and everything
-## breakable in it smashed.
+## The next strike of the chain, toward direction. The blade lands a moment into it (_land_strike()).
 func swing(direction: Vector3) -> void:
-	_attack_timer = attack_interval / modifier(Modifier.ATTACK_SPEED) / float(_handling["speed"])
-	var reach := swing_reach()
-	var arc_degrees := minf((attack_arc_degrees + BoonLibrary.total(self, "arc")) * float(_handling["arc"]), 360.0)
-	var half_angle := deg_to_rad(arc_degrees * 0.5)
-	var damage := attack_damage * damage_multiplier() * float(_handling["damage"])
-	var hit := Game.enemies_in_cone(global_position, direction, reach, half_angle)
+	if _blow_in >= 0.0:
+		_land_strike()
+	if _chain_left <= 0.0:
+		_chain = 0
+	var strike := StringName("%s_%d" % [_weapon, _chain + 1])
+	var move: Dictionary = StrikeMoves.ALL[strike]
+	_attack_timer = attack_interval * CHAIN_TIME[_chain] / modifier(Modifier.ATTACK_SPEED) / float(_handling["speed"])
+	# A strike never plays slower than its clip; a slow weapon waits after it instead.
+	var speed := maxf(float(move["next"]) / _attack_timer, 1.0)
+	_blow_in = float(move["hit"]) / speed
+	_blow_direction = direction
+	_blow_finisher = _chain == CHAIN_TIME.size() - 1
+	_start_step(direction, float(move["step"]), _blow_in)
+	animator.play_strike(strike, speed)
+	SwordSwingFx.strike(_body, animator, strike, _strike_reach(), _strike_half_angle(), _blow_finisher)
+	Audio.play("swing", 0.8 if _blow_finisher else 1.0 + 0.08 * _chain)
+	_chain = (_chain + 1) % CHAIN_TIME.size()
+	_chain_left = _attack_timer + CHAIN_PAUSE
+
+
+func _strike_reach() -> float:
+	return swing_reach() * (FINISHER_REACH if _blow_finisher else 1.0)
+
+
+func _strike_half_angle() -> float:
+	var arc := (attack_arc_degrees + BoonLibrary.total(self, "arc")) * float(_handling["arc"])
+	return deg_to_rad(minf(arc * (FINISHER_ARC if _blow_finisher else 1.0), 360.0) * 0.5)
+
+
+## The blade lands: everyone in the strike's arc is hit and everything breakable in it smashed.
+func _land_strike() -> void:
+	_blow_in = -1.0
+	if aims_with_mouse:
+		_blow_direction = aim_direction()
+	var reach := _strike_reach()
+	var half_angle := _strike_half_angle()
+	var share := CHAIN_DAMAGE[2] if _blow_finisher else CHAIN_DAMAGE[0]
+	var damage := attack_damage * share * damage_multiplier() * float(_handling["damage"])
+	var push := attack_knockback * (FINISHER_KNOCKBACK if _blow_finisher else 1.0)
+	var hit := Game.enemies_in_cone(global_position, _blow_direction, reach, half_angle)
 	for i in hit.size():
 		var enemy := hit[i]
-		var push := enemy.global_position - global_position
-		push.y = 0.0
+		var away := enemy.global_position - global_position
+		away.y = 0.0
+		away = away.normalized()
 		if i < MAX_SWING_SPARKS:
-			SwordSwingFx.hit(enemy.global_position)
-		enemy.take_damage(damage, push.normalized() * attack_knockback)
+			SwordSwingFx.hit(enemy.global_position, away, _blow_finisher)
+		enemy.take_damage(damage, away * push, true, Color.WHITE, Enemy.Element.STEEL, _blow_finisher)
 	if Game.breakables:
-		Game.breakables.hit_cone(global_position, direction, reach, half_angle)
-	SwordSwingFx.swing(global_position, direction, reach, half_angle, _swing_index % 2 == 1)
-	animator.play_upper(SWING_ANIMATIONS[_swing_index], maxf(_attack_timer, 0.3))
-	_swing_index = (_swing_index + 1) % SWING_ANIMATIONS.size()
-	Audio.play("swing")
-	if not hit.is_empty():
-		Audio.play("hit")
+		Game.breakables.hit_cone(global_position, _blow_direction, reach, half_angle)
+	if _blow_finisher:
+		SwordSwingFx.finish(global_position, _blow_direction, _weapon, reach)
+	if hit.is_empty():
+		return
+	Audio.play("hit", 0.85 if _blow_finisher else 1.0)
+	if _blow_finisher:
+		Game.shake(0.16)
+		Game.hit_stop(0.035)
+
+
+## A strike cut short (a roll, a leap): its blade doesn't land and the chain starts over.
+func _cancel_strike() -> void:
+	_blow_in = -1.0
+	_chain_left = 0.0
+	_step_left = 0.0
+
+
+## Standing still, the hero steps (up to distance m) into a strike that lands in seconds, when what's
+## ahead is a little too far for the blade.
+func _start_step(direction: Vector3, distance: float, seconds: float) -> void:
+	_step_left = 0.0
+	if _move_direction != Vector3.ZERO or distance <= 0.0:
+		return
+	var nearest := INF
+	for enemy in Game.enemies_in_cone(global_position, direction, _strike_reach() + distance, _strike_half_angle()):
+		nearest = minf(nearest, global_position.distance_to(enemy.global_position) - enemy.body_radius)
+	if nearest == INF or nearest <= STEP_FROM:
+		return
+	_step_velocity = direction * minf(distance, nearest - STEP_FROM) / seconds
+	_step_left = seconds
 
 
 ## Boons (in-run) and permanent bonuses (equipment, core tree) are combined here.
@@ -806,6 +907,10 @@ func _recalculate_stats() -> void:
 	cooldown_multiplier = pow(1.0 - BoonLibrary.value("haste"), rank("haste")) * (1.0 - meta_value("cooldown_pct"))
 	damage_reduction = meta_value("damage_reduction_pct")
 	var weapon: Item = Profile.equipped.get("weapon")
+	var kind := weapon.base if weapon else "Sword"
+	if kind != _weapon:
+		_weapon = kind
+		_cancel_strike()
 	_handling = weapon.handling() if weapon else Item.WEAPON_HANDLING["Sword"]
 	area_multiplier = 1.0 + meta_value("area_pct")
 	health = minf(health, max_health)

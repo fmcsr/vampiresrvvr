@@ -45,14 +45,21 @@ func _strike() -> void:
 	var targets := Game.enemies_in_radius(center, final_radius)
 	var hit_damage := damage * damage_scale()
 	var point := center + Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)).normalized() * randf() * final_radius
+	var target: Enemy = null
 	if not targets.is_empty():
-		var target := targets.pick_random() as Enemy
+		target = targets.pick_random()
 		point = target.global_position
-		if choice != "b":
-			target.take_damage(hit_damage, Vector3.ZERO, true, color)
 	var splash := splash_radius * player.area_multiplier if choice == "b" else 0.0
+	SwordRainFx.drop(point, splash)
+	_after(Fx.SWORD_DROP_TIME, _land.bind(weakref(target), point, hit_damage, splash))
+
+
+## A sword reaches the ground at point: it runs the enemy it fell on through (if it's still there), or Razor
+## Rain's cuts all around it.
+func _land(fell_on: WeakRef, point: Vector3, hit_damage: float, splash: float) -> void:
+	var target := fell_on.get_ref() as Enemy
 	if splash > 0.0:
 		_blast(point, splash, hit_damage, 2.0)
-	SwordRainFx.drop(point, splash)
-	# The clang plays when the sword reaches the ground.
-	get_tree().create_timer(Fx.SWORD_DROP_TIME, false).timeout.connect(Audio.play_at.bind("sword_drop", point))
+	elif target and target.is_alive:
+		target.take_damage(hit_damage, Vector3.ZERO, true, color, element)
+	Audio.play_at("sword_drop", point)

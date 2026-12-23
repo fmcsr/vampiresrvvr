@@ -18,14 +18,15 @@ const LAVA_AMBIENCE_REACH := 16.0
 const LAVA_EMBER_CHANCE := 0.12
 const LAVA_SMOKE_CHANCE := 0.025
 const LAVA_SMOKE := Color(0.32, 0.2, 0.16, 0.5)
-## Smoke rising from chimneys and the battlefield's fires, and embers glowing in its craters, within
+## Smoke rising from the chimneys and the battlefield's craters, and the craters' glowing embers, within
 ## this distance of the hero (m); seconds between puffs.
 const SMOKE_REACH := 40.0
 const SMOKE_INTERVAL := 0.45
-const SMOKE_COLOR := Color(0.2, 0.19, 0.2, 0.6)
 ## Ash falling over the hero: how many flakes, and the box around the hero they drift down through.
 const ASH_FLAKES := 280
 const ASH_BOX := Vector3(26.0, 9.0, 20.0)
+## Flakes nearer the camera than the first can't be seen; from the second on (m) they are whole.
+const ASH_NEAR := Vector2(6.0, 12.0)
 ## Share of their max health lava burns each second: the player's, an enemy's, an elite's, a boss's.
 const LAVA_PLAYER_SHARE := 0.1
 const LAVA_ENEMY_SHARE := 0.35
@@ -54,6 +55,8 @@ const SCATTER_MODELS := {
 	"pebble": "res://models/polyhaven/rock_09/rock_09_pebble.gltf",
 }
 const ROCK_TINT := Color(0.72, 0.68, 0.64)
+## The scans' own roughness makes the rocks look wet; this dry one takes its place.
+const ROCK_ROUGHNESS := 0.88
 const SCATTER_CELL := 24.0
 ## The props the layout places.
 const PROP_MODELS := {
@@ -62,9 +65,39 @@ const PROP_MODELS := {
 	"large_iron_gate": "res://models/polyhaven/large_iron_gate/large_iron_gate_1k.gltf",
 	"stone_fire_pit": "res://models/polyhaven/stone_fire_pit/stone_fire_pit_1k.gltf",
 	"dead_tree_trunk": "res://models/polyhaven/dead_tree_trunk/dead_tree_trunk_scatter.gltf",
+	"wooden_crate_02": "res://models/polyhaven/wooden_crate_02/wooden_crate_02_1k.gltf",
+	"wine_barrel_01": "res://models/polyhaven/wine_barrel_01/wine_barrel_01_1k.gltf",
+	"wooden_bucket_01": "res://models/polyhaven/wooden_bucket_01/wooden_bucket_01_1k.gltf",
+	"large_castle_door": "res://models/polyhaven/large_castle_door/large_castle_door_light.gltf",
+	"statue_base": "res://models/polyhaven/gothic_statue/statue_base.gltf",
+	"statue_top": "res://models/polyhaven/gothic_statue/statue_top.gltf",
 }
-## Seconds between the flames rising from each burning fire pit, and from each wall torch. Torches
-## farther than TORCH_REACH m from the hero don't burn (no one sees them).
+## Props of scanned stone and wood sooted down to the fortress around them.
+const SOOTED := {"large_castle_door": Color(0.62, 0.56, 0.52), "statue_base": Color(0.72, 0.68, 0.65), "statue_top": Color(0.72, 0.68, 0.65)}
+const WOODEN_PROPS: Array[String] = ["wooden_crate_01", "wooden_barrels_01", "wooden_crate_02", "wine_barrel_01", "wooden_bucket_01"]
+## The camp's and the ruins' pieces (art/blender/camp_kit.py, ruins_kit.py) name what each part is made
+## of; these are the surfaces.
+const KIT_SURFACES := {
+	"canvas": preload("res://materials/camp/canvas.tres"),
+	"planks": preload("res://materials/camp/planks.tres"),
+	"timber": preload("res://materials/camp/timber.tres"),
+	"iron": preload("res://materials/camp/iron.tres"),
+	"rope": preload("res://materials/camp/rope.tres"),
+	"leather": preload("res://materials/camp/leather.tres"),
+	"sack": preload("res://materials/camp/sack.tres"),
+	"bone": preload("res://materials/camp/bone.tres"),
+	"stone": preload("res://materials/camp/stone.tres"),
+	"earth": preload("res://materials/camp/earth.tres"),
+	"soil": preload("res://materials/camp/soil.tres"),
+	"coals": preload("res://materials/camp/coals.tres"),
+	"flame": preload("res://materials/camp/flame.tres"),
+}
+## Pieces lying lower than this (m) cast no shadow: bones, lost swords, bedrolls.
+const LOW_PIECE := 0.35
+## The fort kit's pale stone (art/blender/fort_kit.py), sooted down to the fortress's.
+const FORT_TINT := Color(0.5, 0.46, 0.44)
+## Seconds between the flames rising from each burning fire pit, and from each wall torch, forge and the
+## altar. Those farther than TORCH_REACH m from the hero don't burn (no one sees them).
 const PIT_FLAME_INTERVAL := 0.09
 const TORCH_FLAME_INTERVAL := 0.07
 const TORCH_REACH := 32.0
@@ -91,8 +124,8 @@ var _scenery: Node3D
 ## Where fire pits burn.
 var _pits: Array[Vector3] = []
 var _pit_timer := 0.0
-## Where the wall torches burn.
-var _torches: Array[Vector3] = []
+## Where the wall torches, the forges and the altar burn; w is the flame's size, a torch's being 1.
+var _torches: Array[Vector4] = []
 var _torch_timer := 0.0
 var _smokes: Array[Vector3] = []
 ## Crater beds: center (x, y, z) and radius in w.
@@ -127,7 +160,7 @@ func _ready() -> void:
 	_scatter_rocks(data.get("scatter", {}))
 	_place_props(data.get("props", []))
 	for at: Array in data.get("flames", []):
-		_torches.append(_vector3(at))
+		_torches.append(Vector4(float(at[0]), float(at[1]), float(at[2]), float(at[3])))
 	for at: Array in data.get("smokes", []):
 		_smokes.append(_vector3(at))
 	for bed: Array in data.get("embers", []):
@@ -158,11 +191,12 @@ func _process(delta: float) -> void:
 		_torch_timer = TORCH_FLAME_INTERVAL
 		var fx := PowerFx.node()
 		var hero := Game.player.global_position
-		for at in _torches:
+		for torch in _torches:
+			var at := Vector3(torch.x, torch.y, torch.z)
 			if at.distance_squared_to(hero) > TORCH_REACH * TORCH_REACH:
 				continue
-			var size := randf_range(0.45, 0.65)
-			fx.emit(&"fire", at + PowerFx.jitter(0.05), Vector2(size, size * 1.4), Vector3.UP * 0.3, randf_range(0.3, 0.45),
+			var size := randf_range(0.45, 0.65) * torch.w
+			fx.emit(&"fire", at + PowerFx.jitter(0.05 + 0.3 * (torch.w - 1.0)), Vector2(size, size * 1.4), Vector3.UP * 0.3, randf_range(0.3, 0.45),
 					randf_range(-0.4, 0.4))
 			if randf() < 0.15:
 				fx.emit_streak(&"embers", at + Vector3.UP * 0.3, 0.025, 0.1, Vector3.UP * randf_range(1.0, 2.5) + PowerFx.jitter(0.4),
@@ -184,8 +218,8 @@ func _smoke_and_embers(delta: float) -> void:
 	for at in _smokes:
 		if at.distance_squared_to(hero) > SMOKE_REACH * SMOKE_REACH:
 			continue
-		fx.emit(&"soot", at + PowerFx.jitter(0.3), Vector2.ONE * randf_range(1.6, 2.6), Vector3.UP * randf_range(1.0, 1.6)
-				+ Vector3(0.35, 0.0, 0.1), randf_range(3.5, 5.0), randf_range(-0.4, 0.4), SMOKE_COLOR)
+		fx.emit(&"smoke", at + PowerFx.jitter(0.25), Vector2.ONE * randf_range(1.5, 2.3), Vector3.UP * randf_range(1.0, 1.6)
+				+ Vector3(0.35, 0.0, 0.1), randf_range(3.5, 5.0), randf_range(-0.4, 0.4))
 	for bed in _embers:
 		var center := Vector3(bed.x, bed.y, bed.z)
 		if center.distance_squared_to(hero) > SMOKE_REACH * SMOKE_REACH:
@@ -194,9 +228,9 @@ func _smoke_and_embers(delta: float) -> void:
 			var at := center + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * bed.w * 0.7
 			fx.emit_streak(&"embers", at, 0.03, 0.12, Vector3.UP * randf_range(1.0, 2.5) + PowerFx.jitter(0.4),
 					randf_range(0.8, 1.6))
-		if randf() < 0.3:
-			fx.emit(&"soot", center + Vector3.UP * 0.3, Vector2.ONE * randf_range(1.2, 1.8), Vector3.UP * 0.7,
-					randf_range(2.0, 3.0), randf_range(-0.4, 0.4), SMOKE_COLOR)
+		if randf() < 0.5:
+			fx.emit(&"smoke", center + Vector3.UP * 0.3 + PowerFx.jitter(0.3), Vector2.ONE * randf_range(0.6, 0.9) * bed.w, Vector3.UP * 0.8
+					+ Vector3(0.25, 0.0, 0.1), randf_range(2.5, 4.0), randf_range(-0.4, 0.4))
 
 
 ## Grey ash drifting down through the air around the hero, a few flakes still glowing.
@@ -246,6 +280,10 @@ func _make_ash() -> GPUParticles3D:
 	falloff.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
 	dot.gradient = falloff
 	material.albedo_texture = dot
+	# One drifting right past the camera would be a big bright ball.
+	material.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	material.distance_fade_min_distance = ASH_NEAR.x
+	material.distance_fade_max_distance = ASH_NEAR.y
 	flake.material = material
 	ash.draw_pass_1 = flake
 	ash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -368,6 +406,8 @@ func _scan_mesh(path: String) -> Dictionary:
 	var mesh := (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 	var material := mesh.surface_get_material(0).duplicate() as BaseMaterial3D
 	material.albedo_color = ROCK_TINT
+	material.roughness_texture = null
+	material.roughness = ROCK_ROUGHNESS
 	scene.free()
 	return {"mesh": mesh, "material": material}
 
@@ -377,13 +417,36 @@ func _place_props(props: Array) -> void:
 		if entry.get("breakable", false):
 			breakable_props.append(entry)
 			continue
-		var node := (load(PROP_MODELS[entry["model"]]) as PackedScene).instantiate() as Node3D
+		var model: String = entry["model"]
+		var node := (load(PROP_MODELS.get(model, "res://models/%s.gltf" % model)) as PackedScene).instantiate() as Node3D
+		if model.begins_with("camp/") or model.begins_with("ruins/"):
+			_dress(node)
+		elif model.begins_with("fort/"):
+			PropLook.tint(node, FORT_TINT)
+		elif model in WOODEN_PROPS:
+			PropLook.tint(node, PropLook.wood_tint(model))
+		elif SOOTED.has(model):
+			PropLook.tint(node, SOOTED[model])
+			_dress(node, false)
 		node.position = _vector3(entry["at"])
 		node.rotation.y = float(entry["yaw"])
-		node.scale = Vector3.ONE * float(entry["scale"])
+		var size: Variant = entry["scale"]
+		node.scale = _vector3(size) if size is Array else Vector3.ONE * float(size)
 		_scenery.add_child(node)
 		if entry["fire"]:
 			_pits.append(node.position)
+
+
+## Gives every part of a piece of the camp or the ruins the surface it names; all of them must (a scan
+## has its own materials beside the kit's).
+static func _dress(node: Node3D, all := true) -> void:
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		for surface in mesh.mesh.get_surface_count():
+			var name := mesh.mesh.surface_get_material(surface).resource_name
+			if all or KIT_SURFACES.has(name):
+				mesh.set_surface_override_material(surface, KIT_SURFACES[name])
+		if mesh.get_aabb().size.y < LOW_PIECE:
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _add_light(kind: String, at: Vector3) -> void:

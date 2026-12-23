@@ -13,6 +13,11 @@ const POP_SCALE := 0.6
 ## Hits this many times the Sword Swing's damage turn gold.
 const BIG_HIT_RATIO := 4.0
 const BIG_HIT_COLOR := Color(1.0, 0.82, 0.3)
+## With more numbers up than this, all of them shrink, down to CROWD_SIZE when there are CROWD_FULL: a power
+## that hits a whole horde shouldn't disappear behind its own numbers.
+const CROWD_START := 5
+const CROWD_FULL := 30
+const CROWD_SIZE := 0.55
 
 
 class Number:
@@ -29,6 +34,7 @@ class Number:
 
 var _numbers: Array[Number] = []
 var _next := 0
+var _crowd_size := 1.0
 
 
 func _ready() -> void:
@@ -75,7 +81,7 @@ func add(enemy: Enemy, amount: float, color := Color.WHITE) -> void:
 	number.label.visible = true
 
 
-## How many numbers are on screen (for the tests).
+## How many numbers are on screen.
 func active_count() -> int:
 	var count := 0
 	for number in _numbers:
@@ -85,6 +91,8 @@ func active_count() -> int:
 
 
 func _process(delta: float) -> void:
+	var crowd := clampf(inverse_lerp(CROWD_START, CROWD_FULL, active_count()), 0.0, 1.0)
+	_crowd_size = lerpf(1.0, CROWD_SIZE, sqrt(crowd))
 	for number in _numbers:
 		if number.age >= LIFETIME:
 			continue
@@ -98,7 +106,7 @@ func _process(delta: float) -> void:
 		var rise := RISE * (1.0 - pow(1.0 - t, 3.0))
 		number.label.position = number.origin + number.drift * t + Vector3.UP * rise
 		var pop := 1.0 + POP_SCALE * maxf(1.0 - number.pop_age / POP_TIME, 0.0)
-		number.label.scale = Vector3.ONE * number.size * pop
+		number.label.scale = Vector3.ONE * number.size * pop * _crowd_size
 		var alpha := clampf((1.0 - t) / 0.4, 0.0, 1.0)
 		number.label.modulate.a = alpha
 		number.label.outline_modulate.a = alpha * 0.9

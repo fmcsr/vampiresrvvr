@@ -1,7 +1,19 @@
-The skeletons are built by art/blender/skeleton.py (the bones, weapons and armor are made by the
-script and painted by art/blender/painted.py). They use the rig and animation clips of the
-Universal Animation Library and Universal Animation Library 2 by Quaternius (https://quaternius.com),
-free [Standard] versions from quaternius.itch.io, released under:
+The skeletons are built by art/blender/skeleton.py.
 
-CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
-https://creativecommons.org/publicdomain/zero/1.0/
+Their bones are scans of a real human skeleton from BodyParts3D:
+
+  BodyParts3D, (c) The Database Center for Life Science licensed under CC Attribution 4.0 International
+  https://dbarchive.biosciencedbc.jp/en/bodyparts3d/desc.html
+  https://creativecommons.org/licenses/by/4.0/
+
+Changed for the game by art/blender/bones.py and skeleton.py: posed and scaled to the animation rig,
+thickened, reduced to fewer triangles, joined, and given new colors and textures. The same bones are in
+models/bosses/bone_king.gltf and in the remains lying on the battlefield (models/camp/remains_*.gltf and
+giant_bones.gltf). This credit must stay in the game's credits.
+
+The soldiers' kite shield is "Kite Shield" by Ulan Cabanilla, from Poly Haven (https://polyhaven.com/a/kite_shield),
+CC0. The weapons, helmets, clothes and armor are made by the script.
+
+The rig and the animation clips are from the Universal Animation Library and Universal Animation
+Library 2 by Quaternius (https://quaternius.com), free [Standard] versions from quaternius.itch.io,
+released under CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/

@@ -1,10 +1,10 @@
 class_name PreparePanel
 extends HubPanel
 ## Camp home: everything you take into the next run on one screen. The hero stands in the
-## middle (drag to turn it), the three gear slots are on the left, the total bonuses on the
+## middle (drag to turn it), the gear slots are on the left, the total bonuses on the
 ## right and the four powers on keys 1–4 below. Slots and powers open their tabs when clicked.
 
-const GEAR_SLOT_SIZE := 64.0
+const GEAR_SLOT_SIZE := 56.0
 const POWER_SLOT_SIZE := 76.0
 ## A power slot's button, its name under the icon; five of them fit the camp at 1600 px.
 const POWER_SLOT_WIDTH := 112.0
@@ -64,6 +64,14 @@ class HeroPreview extends SubViewportContainer:
 		moon.light_energy = 1.0
 		moon.shadow_enabled = true
 		viewport.add_child(moon)
+		# The night's own light from the front, faint: without it the side of him turned from the fire,
+		# and his navy, would be black.
+		var fill := OmniLight3D.new()
+		fill.position = Vector3(1.8, 2.0, 3.0)
+		fill.light_color = Color(0.7, 0.8, 1.0)
+		fill.light_energy = 2.4
+		fill.omni_range = 7.0
+		viewport.add_child(fill)
 
 		var platform := CylinderMesh.new()
 		platform.top_radius = 1.55
@@ -97,11 +105,9 @@ class HeroPreview extends SubViewportContainer:
 
 		_pivot = Node3D.new()
 		viewport.add_child(_pivot)
-		_model = Player.MODEL_SCENE.instantiate() as Node3D
-		_model.scale = Vector3.ONE * Player.MODEL_SCALE
+		_model = HeroLook.create()
 		_pivot.add_child(_model)
 		_pivot.rotation.y = deg_to_rad(-18.0)
-		Player.dress(_model)
 		var player := _model.get_node("AnimationPlayer") as AnimationPlayer
 		player.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
 		player.play("Idle")
@@ -114,7 +120,7 @@ class HeroPreview extends SubViewportContainer:
 	## The gear worn changed: the hero's look follows it.
 	func refresh() -> void:
 		if _model:
-			Player.dress(_model)
+			HeroLook.dress(_model)
 
 	func _process(delta: float) -> void:
 		_time += delta
@@ -197,7 +203,7 @@ func _ready() -> void:
 	row.add_child(left)
 	left.add_child(heading("Gear you take in"))
 	_gear_box = VBoxContainer.new()
-	_gear_box.add_theme_constant_override("separation", 8)
+	_gear_box.add_theme_constant_override("separation", 6)
 	left.add_child(_gear_box)
 
 	var middle := VBoxContainer.new()

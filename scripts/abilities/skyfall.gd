@@ -4,10 +4,7 @@ extends Ability
 ## taken from the crouch to the landing. Enhanced: area +25%. Molten Crater: the crater burns
 ## for a while. Second Impact: a second, smaller shockwave hits the same spot shortly after.
 
-## How far into the hero's Swing_C clip its sword lands (0..1); the Leap clip's landing is
-## CharacterAnimator.LEAP_LANDING_AT.
-const CHOP_HIT_AT := 0.4
-## How long the burning ring takes to close on the landing spot: the cue before each impact (s).
+## How long the ground takes to heat up under the landing spot: the cue before each impact (s).
 const CUE_TIME := 0.35
 
 enum Phase { READY, CROUCH, AIRBORNE }
@@ -21,8 +18,6 @@ enum Phase { READY, CROUCH, AIRBORNE }
 @export var peak_height := 4.0
 ## Share of the leap spent rising; the fall keeps speeding up until the impact.
 @export var rise_share := 0.55
-## The chop starts this long before the impact (s).
-@export var chop_time := 0.45
 @export var knockback := 10.0
 @export var stun_duration := 0.8
 ## Molten Crater
@@ -37,7 +32,6 @@ enum Phase { READY, CROUCH, AIRBORNE }
 var _phase := Phase.READY
 var _target := Vector3.ZERO
 var _air_time := 0.0
-var _chopped := false
 var _cued := false
 var _impact_center := Vector3.ZERO
 var _impact_radius := 0.0
@@ -63,8 +57,7 @@ func activate() -> void:
 	# A dash that doesn't move: rooted and safe while crouching. The leap starts in _tick.
 	player.start_dash(Vector3.ZERO, windup)
 	player.hold_swing(windup + leap_duration)
-	# Fitted so the clip lands together with the Knight.
-	player.animator.play_full(&"Leap", (windup + leap_duration) / CharacterAnimator.LEAP_LANDING_AT)
+	player.animator.play_leap(windup + leap_duration)
 
 
 func _tick(delta: float) -> void:
@@ -82,7 +75,7 @@ func _tick(delta: float) -> void:
 	if _second_left > 0.0:
 		var before := _second_left
 		_second_left -= delta
-		# The same cue as the first impact: a ring closing in on the spot.
+		# The same cue as the first impact: the ground heating and trembling under the spot.
 		if before > CUE_TIME and _second_left <= CUE_TIME:
 			SkyfallFx.cue(_impact_center, _impact_radius * second_radius_ratio, CUE_TIME)
 		if _second_left <= 0.0:
@@ -92,7 +85,6 @@ func _tick(delta: float) -> void:
 func _take_off() -> void:
 	_phase = Phase.AIRBORNE
 	_air_time = 0.0
-	_chopped = false
 	_cued = false
 	var offset := _target - player.global_position
 	offset.y = 0.0
@@ -115,15 +107,12 @@ func _landing_spot(aim: Vector3) -> Vector3:
 	return player.global_position + query.motion * free_share
 
 
-## The model follows the arc, trailing wind on the way up and fire on the way down; a ring closes
-## in on the landing spot and the chop starts in time to land with the hero.
+## The model follows the arc, trailing wind on the way up and fire on the way down; the ground heats and
+## trembles where it will land.
 func _fly() -> void:
 	var progress := clampf(_air_time / leap_duration, 0.0, 1.0)
 	var height := _arc(progress) * peak_height
 	player.set_model_height(height)
-	if not _chopped and _air_time >= leap_duration - chop_time:
-		_chopped = true
-		player.animator.play_strike(&"Swing_C", chop_time / CHOP_HIT_AT)
 	if not _cued and _air_time >= leap_duration - CUE_TIME:
 		_cued = true
 		SkyfallFx.cue(_target, radius * player.area_multiplier, CUE_TIME)
@@ -145,7 +134,7 @@ func _land() -> void:
 	player.set_model_height(0.0)
 	_impact_center = player.global_position
 	_impact_radius = radius * player.area_multiplier
-	var hit := _blast(_impact_center, _impact_radius, damage * damage_scale(), knockback)
+	var hit := _blast(_impact_center, _impact_radius, damage * damage_scale(), knockback, true)
 	for enemy in hit:
 		if enemy.is_alive:
 			enemy.freeze(stun_duration, Enemy.Hold.STUN)
@@ -171,12 +160,15 @@ func _tick_crater(delta: float) -> void:
 	if _crater_timer > 0.0:
 		return
 	_crater_timer += crater_tick
+	# The crater burns; the landing itself is steel and stone.
+	element = Enemy.Element.FIRE
 	_blast(_impact_center, _impact_radius, crater_dps * crater_tick * damage_scale(), 0.0)
+	element = Enemy.Element.STEEL
 
 
 func _second_impact() -> void:
 	var second_radius := _impact_radius * second_radius_ratio
-	var hit := _blast(_impact_center, second_radius, damage * second_damage_ratio * damage_scale(), knockback * 0.5)
+	var hit := _blast(_impact_center, second_radius, damage * second_damage_ratio * damage_scale(), knockback * 0.5, true)
 	SkyfallFx.second(_impact_center, second_radius)
 	Audio.play("slam", 0.95, 0.0)
 	Game.shake(0.4)

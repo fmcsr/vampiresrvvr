@@ -1,9 +1,9 @@
-[gd_resource type="ShaderMaterial" load_steps=12 format=3]
+[gd_resource type="ShaderMaterial" load_steps=15 format=3]
 
 [ext_resource type="Shader" path="res://shaders/terrain_ground.gdshader" id="1_shader"]
-[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_rocks_01/brown_mud_rocks_01_diff_1k.jpg" id="2_albedo_a"]
-[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_rocks_01/brown_mud_rocks_01_nor_gl_1k.jpg" id="3_normal_a"]
-[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_rocks_01/brown_mud_rocks_01_arm_1k.jpg" id="4_arm_a"]
+[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_03/brown_mud_03_diff_2k.jpg" id="2_albedo_a"]
+[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_03/brown_mud_03_nor_gl_2k.jpg" id="3_normal_a"]
+[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_03/brown_mud_03_arm_2k.jpg" id="4_arm_a"]
 [ext_resource type="Texture2D" path="res://textures/polyhaven/burned_ground_01/burned_ground_01_diff_1k.jpg" id="5_albedo_b"]
 [ext_resource type="Texture2D" path="res://textures/polyhaven/burned_ground_01/burned_ground_01_nor_gl_1k.jpg" id="6_normal_b"]
 [ext_resource type="Texture2D" path="res://textures/polyhaven/burned_ground_01/burned_ground_01_arm_1k.jpg" id="7_arm_b"]
@@ -11,6 +11,9 @@
 [ext_resource type="Texture2D" path="res://textures/polyhaven/volcanic_rock_tiles/volcanic_rock_tiles_nor_gl_1k.jpg" id="9_normal_c"]
 [ext_resource type="Texture2D" path="res://textures/polyhaven/volcanic_rock_tiles/volcanic_rock_tiles_arm_1k.jpg" id="10_arm_c"]
 [ext_resource type="Texture2D" path="res://materials/fortress/noise_fbm.tres" id="11_noise"]
+[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_dry/brown_mud_dry_diff_2k.jpg" id="12_albedo_d"]
+[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_dry/brown_mud_dry_nor_gl_2k.jpg" id="13_normal_d"]
+[ext_resource type="Texture2D" path="res://textures/polyhaven/brown_mud_dry/brown_mud_dry_arm_2k.jpg" id="14_arm_d"]
 
 [resource]
 shader = ExtResource("1_shader")
@@ -24,15 +27,25 @@ shader_parameter/albedo_c = ExtResource("8_albedo_c")
 shader_parameter/normal_c = ExtResource("9_normal_c")
 shader_parameter/arm_c = ExtResource("10_arm_c")
 shader_parameter/mask_noise = ExtResource("11_noise")
-shader_parameter/tile_a = 3.0
+shader_parameter/albedo_d = ExtResource("12_albedo_d")
+shader_parameter/normal_d = ExtResource("13_normal_d")
+shader_parameter/arm_d = ExtResource("14_arm_d")
+shader_parameter/tile_a = 6.5
 shader_parameter/tile_b = 2.6
 shader_parameter/tile_c = 3.2
+shader_parameter/tile_d = 4.0
 shader_parameter/patch_size = 24.0
 shader_parameter/shade_size = 60.0
-shader_parameter/amount_b = 0.35
-shader_parameter/amount_c = 0.3
+shader_parameter/amount_b = 0.2
+shader_parameter/amount_c = 0.22
+shader_parameter/amount_d = 0.3
 shader_parameter/sharpness = 5.0
-shader_parameter/tint_a = Color(0.78, 0.74, 0.7, 1)
+shader_parameter/tint_a = Color(1, 0.93, 0.86, 1)
 shader_parameter/tint_b = Color(0.7, 0.68, 0.66, 1)
 shader_parameter/tint_c = Color(0.85, 0.82, 0.8, 1)
-shader_parameter/shade = 0.3
+shader_parameter/tint_d = Color(0.7, 0.66, 0.62, 1)
+shader_parameter/shade = 0.22
+shader_parameter/water = 0.35
+shader_parameter/calm = 0.68
+shader_parameter/relief = 0.45
+shader_parameter/least_roughness = 0.62

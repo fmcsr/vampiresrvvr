@@ -1,10 +1,19 @@
-The bosses are built by art/blender/bosses.py from these CC0 packs by Quaternius
+The bosses are built by art/blender/bosses.py and art/blender/boss_gear.py. Their clothes, armor, weapons
+and glowing eyes are made by the scripts, on parts of these CC0 packs by Quaternius
 (https://quaternius.com), free [Standard] versions from quaternius.itch.io:
-- Universal Base Characters (the superhero head)
-- Modular Character Outfits - Fantasy (the ranger and peasant outfits)
-- Universal Animation Library and Universal Animation Library 2 (the rig and the animation clips)
-The weapons, the glowing eyes and the Bone King (a skeleton from art/blender/skeleton.py, crowned)
-are made by the scripts.
+- Universal Animation Library and Universal Animation Library 2 (the rig and the animation clips; all three)
+- Modular Character Outfits - Fantasy (the Grave Warden's arms, legs, boots and the cut of its mail; the
+  Blood Butcher's legs and boots)
+- Universal Base Characters (the Blood Butcher's body)
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication: https://creativecommons.org/publicdomain/zero/1.0/
 
-CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
-https://creativecommons.org/publicdomain/zero/1.0/
+The surfaces are baked from CC0 scans by Poly Haven (https://polyhaven.com): Hessian 230, Rust Coarse 01,
+Brown Leather and Weathered Planks.
+
+The Bone King's bones and the Grave Warden's skull and hands are scans from BodyParts3D, (c) The Database
+Center for Life Science licensed under CC Attribution 4.0 International
+(https://creativecommons.org/licenses/by/4.0/), changed for the game; see models/skeletons/LICENSE.txt.
+
+Their walks are motion capture from The 100STYLE Dataset by Ian Mason
+(https://zenodo.org/records/8127870), CC Attribution 4.0 International, cut into loops and retargeted onto
+the rig by art/blender/mocap.py. Both credits must stay in the game's credits.

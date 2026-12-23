@@ -4,7 +4,6 @@ extends RefCounted
 ## cracks the ground under a shockwave and dust, a charge that tears up the ground, arrows that strike
 ## in puffs of green, poisoned mist, a summoning sigil, and a death that blasts dust and souls out.
 
-const ROCK := Color(0.38, 0.34, 0.3)
 const WAVE := Color(1.0, 0.75, 0.55)
 const POISON := Color(0.55, 1.0, 0.5, 0.7)
 
@@ -57,7 +56,7 @@ static func slam(center: Vector3, radius: float, color: Color) -> void:
 	fx.free_later(2.5, [cracks])
 	fx.shockwave(center, radius * 1.15, 0.4, WAVE, 0.035, 1.0)
 	fx.puff_ring(&"dust", center, 0.8, 14, Vector2(1.3, 2.0), 7.0, Vector2(0.9, 1.3))
-	fx.debris(center, 14, Vector2(0.12, 0.3), Vector2(2.0, 6.0), Vector2(4.0, 8.0), ROCK, 1.4)
+	fx.debris(center, 14, Vector2(0.12, 0.3), Vector2(2.0, 6.0), Vector2(4.0, 8.0), PowerFx.ROCK, 1.4)
 	fx.emit(&"flash", center + Vector3.UP, Vector2.ONE * radius, Vector3.ZERO, 0.2, 0.0, color)
 
 
@@ -67,7 +66,7 @@ static func charge_start(at: Vector3, direction: Vector3) -> void:
 	for i in 6:
 		fx.emit(&"dust", at + PowerFx.jitter(0.8) + Vector3.UP * 0.3, Vector2.ONE * randf_range(1.0, 1.5),
 				-direction * randf_range(2.0, 4.0) + Vector3.UP * 0.5, randf_range(0.7, 1.1), randf_range(-1.0, 1.0))
-	fx.debris(at, 5, Vector2(0.08, 0.18), Vector2(1.5, 3.5), Vector2(2.0, 4.0), ROCK, 1.0)
+	fx.debris(at, 5, Vector2(0.08, 0.18), Vector2(1.5, 3.5), Vector2(2.0, 4.0), PowerFx.ROCK, 1.0)
 
 
 ## Every frame of a charge, at the boss's feet.
@@ -78,7 +77,7 @@ static func charge_step(at: Vector3, direction: Vector3) -> void:
 		fx.emit(&"dust", at + side + Vector3.UP * 0.3, Vector2.ONE * randf_range(0.9, 1.4), -direction * 1.5 + side + Vector3.UP * 0.6,
 				randf_range(0.6, 0.9), randf_range(-1.0, 1.0))
 	if randf() < 0.25:
-		fx.debris(at, 1, Vector2(0.06, 0.14), Vector2(1.0, 2.5), Vector2(1.5, 3.0), ROCK, 0.8)
+		fx.debris(at, 1, Vector2(0.06, 0.14), Vector2(1.0, 2.5), Vector2(1.5, 3.0), PowerFx.ROCK, 0.8)
 
 
 ## Arrows strike a circle of radius m at spot: puffs of poisoned mist, dust and grit.

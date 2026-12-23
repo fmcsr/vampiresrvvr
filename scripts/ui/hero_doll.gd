@@ -5,9 +5,16 @@ extends SubViewportContainer
 ## keeps moving while the game is paused under the inventory.
 
 const TURN_PER_PIXEL := 0.01
+const STONE: BaseMaterial3D = preload("res://materials/camp/stone.tres")
+
+## The camera's height of view (degrees), its distance from the hero (m) and the stone disc's radius (m).
+const VIEW := 30.0
+const AWAY := 5.4
+const STAGE_RADIUS := 0.95
 
 var _pivot: Node3D
 var _model: Node3D
+var _stage: MeshInstance3D
 
 
 func _ready() -> void:
@@ -43,11 +50,12 @@ func _ready() -> void:
 	key.shadow_enabled = true
 	viewport.add_child(key)
 	key.look_at_from_position(Vector3(-1.6, 4.2, 3.0), Vector3(0.0, 0.6, 0.0))
-	# A soft fill from the front, so the face and the front of the gear read.
+	# A soft fill from the front, so the face and the front of the gear read; cool, or his navy would
+	# go black in the key's warm light.
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0.6, 1.6, 3.2)
-	fill.light_color = Color(1.0, 0.92, 0.85)
-	fill.light_energy = 1.6
+	fill.light_color = Color(0.82, 0.9, 1.0)
+	fill.light_energy = 2.2
 	fill.omni_range = 7.0
 	viewport.add_child(fill)
 	var rim := DirectionalLight3D.new()
@@ -58,40 +66,49 @@ func _ready() -> void:
 
 	# A dark disc of stone under the hero, the key light's pool falling on it.
 	var floor_mesh := CylinderMesh.new()
-	floor_mesh.top_radius = 0.95
-	floor_mesh.bottom_radius = 1.0
+	floor_mesh.top_radius = STAGE_RADIUS
+	floor_mesh.bottom_radius = STAGE_RADIUS + 0.05
 	floor_mesh.height = 0.08
 	floor_mesh.radial_segments = 32
-	var floor_material := StandardMaterial3D.new()
-	floor_material.albedo_color = Color(0.06, 0.055, 0.05)
-	floor_material.roughness = 0.9
+	var floor_material := STONE.duplicate() as BaseMaterial3D
+	floor_material.albedo_color = Color(0.3, 0.28, 0.26)
+	floor_material.uv1_triplanar = true
+	floor_material.uv1_scale = Vector3.ONE * 0.45
+	floor_material.metallic_specular = 0.2
 	floor_mesh.material = floor_material
-	var stage := MeshInstance3D.new()
-	stage.mesh = floor_mesh
-	stage.position.y = -0.04
-	viewport.add_child(stage)
+	_stage = MeshInstance3D.new()
+	_stage.mesh = floor_mesh
+	_stage.position.y = -0.04
+	viewport.add_child(_stage)
+	resized.connect(_fit_stage)
+	_fit_stage()
 
 	_pivot = Node3D.new()
 	viewport.add_child(_pivot)
-	_model = Player.MODEL_SCENE.instantiate() as Node3D
-	_model.scale = Vector3.ONE * Player.MODEL_SCALE
+	_model = HeroLook.create()
 	_pivot.add_child(_model)
 	_pivot.rotation.y = deg_to_rad(-20.0)
-	Player.dress(_model)
 	var animation := _model.get_node("AnimationPlayer") as AnimationPlayer
 	animation.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
 	animation.play("Idle")
 
 	var camera := Camera3D.new()
-	camera.fov = 30.0
+	camera.fov = VIEW
 	viewport.add_child(camera)
-	camera.look_at_from_position(Vector3(0.0, 1.45, 5.4), Vector3(0.0, 1.0, 0.0))
+	camera.look_at_from_position(Vector3(0.0, 1.45, AWAY), Vector3(0.0, 1.0, 0.0))
+
+
+## In a narrow window the disc is smaller, so its sides aren't cut off.
+func _fit_stage() -> void:
+	var half_width := tan(deg_to_rad(VIEW * 0.5)) * AWAY * size.x / maxf(size.y, 1.0)
+	var fits := minf(1.0, half_width * 0.9 / STAGE_RADIUS)
+	_stage.scale = Vector3(fits, 1.0, fits)
 
 
 ## The gear worn changed: the hero's look follows it.
 func refresh() -> void:
 	if _model:
-		Player.dress(_model)
+		HeroLook.dress(_model)
 
 
 func _gui_input(event: InputEvent) -> void:

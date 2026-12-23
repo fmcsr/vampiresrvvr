@@ -1,0 +1,7 @@
+The powers' shapes (kit.gltf: rocks, slabs of earth, ice, splinters, a sword, an arrow, a hook, a chain's blade and hilt)
+are made for this game in Blender (art/blender/fx_kit.py).
+The ribs, the skull and its jaw are scans of a real human skeleton from BodyParts3D, bent, reduced to fewer
+triangles and recolored:
+
+  BodyParts3D, (c) The Database Center for Life Science licensed under CC Attribution 4.0 International
+  https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html

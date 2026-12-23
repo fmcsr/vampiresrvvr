@@ -1,19 +1,21 @@
 class_name Item
 extends RefCounted
-## A piece of equipment: slot, base (what kind of thing it is: a Sword or an Axe, a Hood or a Helm),
+## A piece of equipment: slot, base (what kind of thing it is: a Sword or an Axe, a Coif or a Helm),
 ## rarity and stat bonuses. The first bonus is the slot's implicit stat; the rest are random affixes
-## that come with rarity. Armor (helmet, chest, boots) also has a durability: the armor bar is the
-## sum of what's left of it, worn down by hits in a run and repaired in the camp for gold. A weapon's
-## base sets how it handles (WEAPON_HANDLING). Stored in the profile as a dictionary.
+## that come with rarity. Armor (helmet, chest, gloves, boots) also has a durability: the armor bar is
+## the sum of what's left of it, worn down by hits in a run and repaired in the camp for gold. A weapon's
+## base sets how it handles (WEAPON_HANDLING); every base has its own look on the hero (HeroLook). Stored
+## in the profile as a dictionary.
 
 enum Rarity { COMMON, MAGIC, RARE, LEGENDARY }
 
-const SLOTS: Array[String] = ["weapon", "helmet", "chest", "boots", "trinket"]
+const SLOTS: Array[String] = ["weapon", "helmet", "chest", "gloves", "boots", "cloak", "trinket"]
 ## The slots that hold armor (with durability).
-const ARMOR_SLOTS: Array[String] = ["helmet", "chest", "boots"]
-const SLOT_NAMES := {"weapon": "Weapon", "helmet": "Helmet", "chest": "Chest armor", "boots": "Boots", "trinket": "Charm"}
-const SLOT_ICONS := {"weapon": "broadsword", "helmet": "visored-helm", "chest": "leather-armor", "boots": "boots",
-		"trinket": "gem-pendant"}
+const ARMOR_SLOTS: Array[String] = ["helmet", "chest", "gloves", "boots"]
+const SLOT_NAMES := {"weapon": "Weapon", "helmet": "Helmet", "chest": "Chest armor", "gloves": "Gloves", "boots": "Boots",
+		"cloak": "Cloak", "trinket": "Charm"}
+const SLOT_ICONS := {"weapon": "broadsword", "helmet": "visored-helm", "chest": "leather-armor", "gloves": "long-glove",
+		"boots": "boots", "cloak": "hung-cloak", "trinket": "gem-pendant"}
 ## Gold to repair one point of durability, by rarity.
 const REPAIR_COSTS: Array[float] = [0.4, 0.6, 0.9, 1.4]
 const RARITY_NAMES: Array[String] = ["Common", "Magic", "Rare", "Legendary"]
@@ -140,12 +142,20 @@ static func from_dict(data: Dictionary) -> Item:
 	item.rarity = clampi(int(data.get("rarity", 0)), Rarity.COMMON, Rarity.LEGENDARY)
 	item.title = str(data.get("title", ""))
 	item.base = str(data.get("base", ""))
+	item.free = bool(data.get("free", false))
+	# A cloak was a kind of chest armor before it got a slot of its own.
+	if item.slot == "chest" and not item.free and (item.base == "Cloak" or item.title.ends_with(" Cloak")):
+		item.slot = "cloak"
+	for old: String in ItemGenerator.RENAMED:
+		if item.base == old or item.title.ends_with(" " + old):
+			item.base = ItemGenerator.RENAMED[old]
+			item.title = item.title.trim_suffix(old) + item.base
 	if not item.base in ItemGenerator.BASES[item.slot]:
 		item.base = ItemGenerator.base_from_title(item.slot, item.title)
-	item.free = bool(data.get("free", false))
-	if item.free and item.slot == "chest" and item.title == ItemGenerator.OLD_BASIC_CHEST:
-		item.title = ItemGenerator.BASIC_TITLES["chest"]
-		item.base = ItemGenerator.BASIC_BASES["chest"]
+	# The free kit is always today's, whatever it was when it was saved.
+	if item.free:
+		item.title = ItemGenerator.BASIC_TITLES[item.slot]
+		item.base = ItemGenerator.BASIC_BASES[item.slot]
 	for affix in data.get("affixes", []):
 		item.affixes.append({"stat": str(affix["stat"]), "value": float(affix["value"])})
 	if item.is_armor():

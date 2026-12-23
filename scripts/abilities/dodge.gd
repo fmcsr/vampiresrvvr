@@ -34,5 +34,5 @@ func activate() -> void:
 	player.start_dash(direction * (distance / duration), duration, true, -direction if backward else direction)
 	player.play_dodge(duration + recover, backward)
 	player.hold_swing(duration + recover)
-	DodgeFx.roll(player, duration + 0.1)
+	DodgeFx.roll(player, duration + 0.1, direction)
 	Audio.play("swing", 0.8, 4.0)

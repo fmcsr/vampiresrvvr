@@ -22,6 +22,7 @@ var _trail_left := 0.0
 
 func _init() -> void:
 	base_cooldown = 5.0
+	element = Enemy.Element.SPIRIT
 
 
 func _configure() -> void:
@@ -32,11 +33,11 @@ func _configure() -> void:
 func activate() -> void:
 	var direction := player.aim_direction()
 	player.start_dash(direction * (distance / duration), duration)
-	player.play_dodge(duration + 0.2)
+	player.animator.play_full(&"Dash")
 	_active = true
 	_last_position = player.global_position
 	_hit.clear()
-	ShadowDashFx.start(player.global_position, direction)
+	ShadowDashFx.start(player, direction)
 	Audio.play("swing", 0.6, 8.0)
 
 
@@ -54,9 +55,9 @@ func _tick(delta: float) -> void:
 			_hit[enemy] = true
 			var push := enemy.global_position - current
 			push.y = 0.0
-			enemy.take_damage(hit_damage, push.normalized() * 4.0, true, color)
+			enemy.take_damage(hit_damage, push.normalized() * 4.0, true, color, element)
 			ShadowDashFx.slash(enemy.global_position)
-	ShadowDashFx.trail(_last_position, current)
+	ShadowDashFx.trail(player, _last_position, current)
 	_last_position = current
 	if not player.is_dashing():
 		_active = false

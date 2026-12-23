@@ -288,7 +288,7 @@ func _build(enemy_type: EnemyType) -> void:
 ## glowing eyes and a light in its aura color.
 func _dress(model: Node3D, enemy_type: EnemyType) -> void:
 	var look := enemy_type as BossType
-	_meshes = CorruptedLook.dress(model, look.tint, look.eye_color, look.aura_color, MODEL_BOUNDS)
+	_meshes = CorruptedLook.dress(model, look.tint, look.eye_color, MODEL_BOUNDS)
 	add_child(CorruptedLook.light(look.aura_color, LIGHT_ENERGY, look.size))
 
 

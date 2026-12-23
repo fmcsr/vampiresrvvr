@@ -1,0 +1,11 @@
+The fortress's ruins are built by art/blender/ruins_kit.py.
+
+The bones in cage.gltf, gibbet.gltf, open_grave.gltf and altar.gltf are scans of a real human skeleton from
+BodyParts3D, posed, reduced to fewer triangles and recolored:
+
+  BodyParts3D, (c) The Database Center for Life Science licensed under CC Attribution 4.0 International
+  https://dbarchive.biosciencedbc.jp/en/bodyparts3d/desc.html
+  https://creativecommons.org/licenses/by/4.0/
+
+Everything else is made by the script; the surfaces it wears in the game are from Poly Haven (CC0, see
+models/polyhaven/CREDITS.md).

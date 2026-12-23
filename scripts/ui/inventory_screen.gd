@@ -1,9 +1,9 @@
 class_name InventoryScreen
 extends CanvasLayer
 ## The inventory, opened with Tab during a run (Main pauses the game), laid out like Diablo's: the
-## hero in 3D (HeroDoll; drag to turn it) between the slots of what it wears, the helmet, chest armor
-## and boots on its left and the weapon and charm on its right, armor with what's left of its
-## durability; the bag of found items beside it; the gold, potions and cores carried; and the boons
+## hero in 3D (HeroDoll; drag to turn it) between the slots of what it wears, the helmet, chest armor,
+## gloves and boots on its left and the weapon, cloak and charm on its right, armor with what's left of
+## its durability; the bag of found items beside it; the gold, potions and cores carried; and the boons
 ## waiting since the last level-ups. A click (left or right) on an item in the bag wears it, what
 ## was worn going into the bag; on a worn one, puts it in the bag. Items can be dragged as well:
 ## onto a worn slot to wear, onto the bag to take off, out of the window to drop on the ground,
@@ -13,14 +13,13 @@ extends CanvasLayer
 signal toggle_requested
 signal boon_requested
 
-const SLOT_SIZE := 84.0
+const SLOT_SIZE := 78.0
 const BAG_COLUMNS := 6
 ## The worn slots on the doll's left and on its right.
-const LEFT_SLOTS: Array[String] = ["helmet", "chest", "boots"]
-const RIGHT_SLOTS: Array[String] = ["weapon", "trinket"]
-const DOLL_SIZE := Vector2(250, 340)
+const LEFT_SLOTS: Array[String] = ["helmet", "chest", "gloves", "boots"]
+const RIGHT_SLOTS: Array[String] = ["weapon", "cloak", "trinket"]
+const DOLL_SIZE := Vector2(290, 450)
 const EMPTY_ACCENT := Color(0.35, 0.33, 0.31)
-const ARMOR_FILL := Color(0.26, 0.5, 0.92)
 const TOOLTIP_WIDTH := 340.0
 ## The tooltip stands this far (px) from the item it shows.
 const TOOLTIP_GAP := 12.0
@@ -240,7 +239,8 @@ func _build() -> void:
 	UiKit.place(dim, Vector4(0, 0, 1, 1), Vector4.ZERO)
 	add_child(dim)
 	var panel := UiKit.plate(UiTheme.GOLD, 24.0)
-	UiKit.place(panel, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-590, -320, 590, 320))
+	UiKit.place(panel, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-600, -345, 600, 345))
+	UiTheme.use_on(panel)
 	add_child(panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
@@ -312,6 +312,7 @@ func _build() -> void:
 	_tooltip = PanelContainer.new()
 	_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip.custom_minimum_size.x = TOOLTIP_WIDTH
+	UiTheme.use_on(_tooltip)
 	_tooltip.add_theme_stylebox_override("panel", UiTheme.plate(UiTheme.GOLD, false, 14.0))
 	_tooltip.hide()
 	add_child(_tooltip)
@@ -321,23 +322,10 @@ func _build() -> void:
 	_tooltip.add_child(_tooltip_body)
 
 
-## A worn slot: the item (or the slot's dim icon), and for armor what's left of its durability,
-## the slot's name below.
+## A worn slot: the item, or the slot's dim icon.
 func _worn_slot(slot: String) -> Control:
 	var item: Item = Profile.equipped.get(slot)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
-	box.add_child(_item_slot(item, slot))
-	if item and item.is_armor():
-		var bar := UiKit.bar(ARMOR_FILL if not item.is_broken() else Color(0.4, 0.4, 0.42), Color(0.02, 0.03, 0.07, 0.9))
-		bar.custom_minimum_size = Vector2(SLOT_SIZE, 8)
-		bar.value = item.durability / maxf(item.max_durability, 1.0)
-		box.add_child(bar)
-	var name := UiKit.label(Item.SLOT_NAMES[slot], 13, UiTheme.TEXT_MUTED)
-	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.custom_minimum_size.x = SLOT_SIZE
-	box.add_child(name)
-	return box
+	return UiKit.worn_slot(_item_slot(item, slot), slot, item, SLOT_SIZE)
 
 
 ## A slot (worn when slot names one, else the bag's) holding item, or empty.

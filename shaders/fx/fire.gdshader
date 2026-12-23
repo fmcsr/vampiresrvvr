@@ -32,6 +32,8 @@ uniform float start_spread = 0.2;
 // How hot the fire burns (above 1 hotter), and how much cooler it is at the end of its life.
 uniform float heat_scale = 1.1;
 uniform float cooling = 0.3;
+// How much smaller it starts than it ends (0 for the same size all its life).
+uniform float swell = 0.0;
 
 varying float v_life;
 // Channel (0 red, 1 green), mirrored (0 or 1), and the blend from the first frame to the next.
@@ -55,7 +57,7 @@ void vertex() {
 	float next = min(first + 1.0, count - 1.0);
 	v_look = vec3(step(0.5, hash(seed * 17.3 + 1.7)), step(0.5, hash(seed * 29.9 + 5.3)), at - first);
 	v_frames = vec4(mod(first, cells.x), floor(first / cells.x), mod(next, cells.x), floor(next / cells.x));
-	vec2 size = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz)) * quad_scale;
+	vec2 size = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz)) * quad_scale * (1.0 - swell * pow(1.0 - v_life, 3.0));
 	float angle = INSTANCE_CUSTOM.w * INSTANCE_CUSTOM.y * INSTANCE_CUSTOM.z;
 	vec2 corner = vec2(VERTEX.x, VERTEX.y + (0.5 - base) * (1.0 - ball)) * size;
 	corner = mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle))) * corner;

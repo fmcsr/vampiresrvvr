@@ -19,6 +19,7 @@ var _pending: Array[Dictionary] = []
 
 func _init() -> void:
 	base_cooldown = 36.0
+	element = Enemy.Element.STORM
 
 
 func _configure() -> void:
@@ -59,7 +60,7 @@ func _tick(delta: float) -> void:
 
 
 func _explode(center: Vector3, blast_radius: float, blast_damage: float) -> void:
-	var hit := _blast(center, blast_radius, blast_damage * damage_scale(), knockback)
+	var hit := _blast(center, blast_radius, blast_damage * damage_scale(), knockback, true)
 	HeavensWrathFx.strike(center, blast_radius)
 	Audio.play_at("thunder", center)
 	Game.shake(0.7)

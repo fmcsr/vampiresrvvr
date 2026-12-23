@@ -4,6 +4,8 @@ extends RefCounted
 ## layout. The look itself (colors, fonts, plate styles) lives in UiTheme.
 
 const ICON_PATH := "res://ui/icons/%s.svg"
+## What's left of armor's durability, as a bar.
+const ARMOR_FILL := Color(0.26, 0.5, 0.92)
 
 
 ## Body text. outline: a dark outline for text drawn straight over the game world (the HUD).
@@ -143,6 +145,24 @@ static func item_slot(item: Item, size: float, lit := false) -> PanelContainer:
 	var frame := icon_slot(null, size, item.color(), lit)
 	frame.add_child(item_icon(item, size - 16.0))
 	return frame
+
+
+## A slot worn gear lies in (place shows it), as the inventory and the camp's Gear tab lay them out
+## round the hero: under it what's left of the item's durability if it's armor, and the slot's name.
+static func worn_slot(place: Control, slot: String, item: Item, width: float) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.add_child(place)
+	if item and item.is_armor():
+		var left := bar(ARMOR_FILL if not item.is_broken() else Color(0.4, 0.4, 0.42), Color(0.02, 0.03, 0.07, 0.9))
+		left.custom_minimum_size = Vector2(width, 8)
+		left.value = item.durability / maxf(item.max_durability, 1.0)
+		box.add_child(left)
+	var name := label(Item.SLOT_NAMES[slot], 13, UiTheme.TEXT_MUTED)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name.custom_minimum_size.x = width
+	box.add_child(name)
+	return box
 
 
 ## A PanelContainer with an iron plate (accent tints the trim).

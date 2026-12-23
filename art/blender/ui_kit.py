@@ -1,4 +1,4 @@
-"""The interface kit: ornate frames, item slots, buttons, dividers and the HUD's orbs, modelled and
+"""The interface kit: ornate frames, item slots, buttons and dividers (the HUD's bar is hud_bar.py), modelled and
 lit in Blender and rendered from straight above, so the game's menus get real metal (or stone) with
 bevels catching the light instead of flat lines. The pieces are built from profiles (a frame is its
 cross-section swept around a rectangle, with an ornament on each corner) and dressed in one of the
@@ -825,39 +825,6 @@ def piece_stud():
     return {"size": [48, 48]}
 
 
-def piece_orb_frame():
-    """The HUD orb's ring: a heavy iron molding around a round hole the liquid shows through, rivets
-    all around it, a stone set at the bottom and thorns curling up off its top. The hole's radius
-    goes in the manifest for the game to fit the liquid to."""
-    size_px = 360
-    hole = 0.6
-    profile = [(inset * 0.85, z * 1.3) for inset, z in FRAME_PROFILE]
-    ring_outer = hole + profile[-1][0]
-    built = [circle_ring("orb_ring", ring_outer, profile, segments=128)]
-    # A dark lip just inside the ring, so the liquid sits in a socket.
-    lip = circle_ring("orb_lip", hole + 0.01, [(0.0, 0.0), (0.025, -0.02), (0.04, -0.06)], segments=128)
-    built.append(lip)
-    middle = (ring_outer + hole) / 2.0
-    for k in range(12):
-        angle = math.pi / 2.0 + k * math.pi / 6.0
-        if k in (0, 6):
-            continue
-        built.append(stud(f"orb_rivet{k}", 0.028, 0.03, (math.cos(angle) * middle, math.sin(angle) * middle, 0.15)))
-    for k, angle in enumerate((math.radians(62), math.radians(118))):
-        base = (math.cos(angle) * (ring_outer - 0.03), math.sin(angle) * (ring_outer - 0.03), 0.0)
-        built.append(thorn(f"orb_thorn{k}", 0.24, 0.045, base, angle, 0.09))
-        built.append(thorn(f"orb_spur{k}", 0.13, 0.03, base, angle + (0.6 if k == 0 else -0.6), 0.08))
-    at = (0.0, -middle)
-    built.append(plate("orb_boss", 0.17, 0.17, 0.08, 0.025, location=(*at, 0.12), rotation=math.pi / 4.0))
-    stone = stud("orb_gem", 0.045, 0.035, (*at, 0.17))
-    stone["gem"] = True
-    built.append(stone)
-    top = (0.0, middle)
-    built.append(plate("orb_crest", 0.13, 0.13, 0.07, 0.02, location=(*top, 0.12), rotation=math.pi / 4.0))
-    dress(built, KIT_STYLE)
-    return {"size": [size_px, size_px], "hole": round(hole * PX)}
-
-
 def piece_banner():
     """The plate a panel's title sits on: pointed at both ends, a dark face inside an iron rim."""
     width_px, height_px, outset = 640, 112, 6
@@ -912,7 +879,6 @@ PIECES = {
     "divider_line": piece_divider_line,
     "bar_frame": piece_bar_frame,
     "stud": piece_stud,
-    "orb_frame": piece_orb_frame,
 }
 for _kind in BUTTON_FACES:
     for _state in ("normal", "hover", "pressed", "disabled"):
@@ -933,7 +899,7 @@ def export_kit(names=None):
         # The studio needs the piece's size first; the builders report it, so build into a probe.
         sizes = {"backing": (512, 512), "panel_frame": (512, 512), "card_frame": (256, 256), "slot_frame": (160, 160),
                  "banner": (640, 112), "divider": (224, 64), "divider_line": (64, 16), "bar_frame": (256, 48),
-                 "stud": (48, 48), "orb_frame": (360, 360)}
+                 "stud": (48, 48)}
         width_px, height_px = sizes.get(name, (360, 96))
         # Standard, not AgX: the kit's colors come out as they're set (AgX turns dark reds pink).
         studio(width_px, height_px, units_per_px=1.0 / PX, samples=128, view="Standard")

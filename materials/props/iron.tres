@@ -6,7 +6,7 @@
 
 [resource]
 resource_name = "iron"
-albedo_color = Color(0.75, 0.72, 0.7, 1)
+albedo_color = Color(0.42, 0.4, 0.39, 1)
 albedo_texture = ExtResource("1_albedo")
 orm_texture = ExtResource("2_orm")
 normal_enabled = true

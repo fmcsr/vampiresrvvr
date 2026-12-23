@@ -395,15 +395,17 @@ def _leg(rig):
 ARMS = ("clavicle_", "upperarm_", "lowerarm_", "hand_")
 
 
-def retarget(rig, gait, start, end, name, fps=30, hold=None, keep_arms=False):
+def retarget(rig, gait, start, end, name, fps=None, hold=None, keep_arms=False):
     """Adds an action called name to the rig: frames start..end of the gait (one cycle) as a seamless
-    in-place loop sampled at fps. hold: an action whose first frame poses the bones the mocap doesn't
+    in-place loop sampled at fps, the scene's if not given (a clip keyed at any other rate would come out
+    of the exporter longer or shorter than it was walked, and its feet would slide). hold: an action whose first frame poses the bones the mocap doesn't
     move (the fingers gripping a weapon); without one they stay at rest. keep_arms: the arms keep
     the hold's pose too, riding on the walking chest (a staff or a crossbow held steady instead of
     swinging). Returns (action, speed): speed is the ground speed (world units per second) at which
     its feet don't slide."""
     import bpy
     from mathutils import Matrix, Quaternion, Vector
+    fps = fps or bpy.context.scene.render.fps
     bvh = gait.bvh
     world_rotation = rig.matrix_world.to_3x3().normalized()
     world_scale = rig.matrix_world.to_scale()[0]
@@ -496,10 +498,207 @@ def retarget(rig, gait, start, end, name, fps=30, hold=None, keep_arms=False):
     return action, speed
 
 
-def clip(rig, style, move, name, speed="fast", fps=30, hold=None, keep_arms=False):
+def clip(rig, style, move, name, speed="fast", fps=None, hold=None, keep_arms=False):
     """retarget() of a file's cleanest cycle (best_cycle())."""
     gait, start, end = best_cycle(style, move, speed, sideways=move in ("SW", "SR"))
     return retarget(rig, gait, start, end, name, fps, hold, keep_arms)
+
+
+def restride(rig, action, name, stride=1.0, lower=0.0, lift=1.0, pitch=None, arms=None, sway=1.0):
+    """A walk or run made over: a copy of a looping action, called name, whose steps are stride times as
+    long. Every ankle's way ahead and back (measured from the hips' middle) is scaled and the legs are
+    bent to follow (two-bone IK), so the feet still plant without sliding; the feet keep their own
+    slant. lower drops the hips (world units), lift scales how high the feet come up, pitch leans bones
+    forward ({bone: degrees}; negative leans them back), arms = (hold, weight) draws the arms toward a
+    pose (hold's first frame) by weight, and sway scales the hips' bob and sway. Returns (action,
+    speed): the ground speed (world units a second) at which its feet don't slide, measured."""
+    import bpy
+    from mathutils import Matrix, Quaternion, Vector
+    scene = bpy.context.scene
+    bones = rig.data.bones
+    order = _hierarchy(rig)
+    unit = rig.matrix_world.to_scale()[0]
+    turn = rig.matrix_world.to_3x3().normalized().inverted()
+    _right, up, forward = _rest_frame(rig)
+    up, forward = (turn @ up).normalized(), (turn @ forward).normalized()
+    across = up.cross(forward).normalized()
+    lower /= unit
+
+    held = {}
+    if arms is not None:
+        _wear(rig, arms[0])
+        scene.frame_set(int(arms[0].frame_range[0]))
+        held = {bone: rig.pose.bones[bone].matrix_basis.to_quaternion() for bone in order if bone.startswith(ARMS)}
+    _wear(rig, action)
+    first, last = action.frame_range
+    seconds = (last - first) / scene.render.fps
+    count = max(2, round(last - first))
+    source = []
+    for k in range(count + 1):
+        at = first + (last - first) * k / count
+        scene.frame_set(int(at), subframe=at - int(at))
+        source.append({bone: (rig.pose.bones[bone].matrix.copy(), rig.pose.bones[bone].matrix_basis.copy()) for bone in order})
+    middle = sum((pose["pelvis"][0].translation for pose in source), Vector()) / len(source)
+    floor = {side: min(pose["foot_" + side][0].translation.dot(up) for pose in source) for side in "lr"}
+    to_rest = {bone: (bones[bone].parent.matrix_local.inverted() @ bones[bone].matrix_local) if bones[bone].parent else bones[bone].matrix_local.copy()
+               for bone in order}
+
+    keys = {bone: ([], []) for bone in order}
+    short = 0
+    for pose in source:
+        made, basis = {}, {}
+
+        def settle(bone, wanted=None):
+            """Puts a bone where its source pose (or wanted, in the armature's space) has it."""
+            parent = bones[bone].parent
+            above = (made[parent.name] @ to_rest[bone]) if parent else to_rest[bone]
+            basis[bone] = pose[bone][1].copy() if wanted is None else above.inverted() @ wanted
+            made[bone] = above @ basis[bone]
+
+        for bone in order:
+            side = bone[-1]
+            if bone.startswith("thigh_"):
+                calf, foot = "calf_" + side, "foot_" + side
+                hip0, knee0, ankle0 = (pose[b][0].translation for b in (bone, calf, foot))
+                hip = (made["pelvis"] @ to_rest[bone]).translation
+                ankle = ankle0 + forward * ((ankle0 - middle).dot(forward) * (stride - 1.0)) + up * ((ankle0.dot(up) - floor[side]) * (lift - 1.0))
+                upper, under = (knee0 - hip0).length, (ankle0 - knee0).length
+                way = ankle - hip
+                reach = way.length
+                if reach > (upper + under) * 0.998:
+                    short += 1
+                    reach = (upper + under) * 0.998
+                way.normalize()
+                ankle = hip + way * reach
+                line = (ankle0 - hip0).normalized()
+                bend = (knee0 - hip0) - line * (knee0 - hip0).dot(line)
+                bend = bend if bend.length > 0.01 * upper else forward.copy()
+                bend = (bend - way * bend.dot(way)).normalized()
+                along = (upper * upper + reach * reach - under * under) / (2.0 * reach)
+                knee = hip + way * along + bend * math.sqrt(max(upper * upper - along * along, 0.0))
+                settle(bone, _turned(pose[bone][0], (knee0 - hip0).rotation_difference(knee - hip), hip))
+                settle(calf, _turned(pose[calf][0], (ankle0 - knee0).rotation_difference(ankle - knee), knee))
+                settle(foot, _turned(pose[foot][0], Quaternion(), ankle))
+            elif bone.startswith(("calf_", "foot_")):
+                continue
+            else:
+                settle(bone)
+                if bone == "pelvis":
+                    here = made[bone].translation
+                    off = here - middle
+                    settle(bone, _turned(made[bone], Quaternion(), middle + off * sway - up * lower))
+                elif pitch and bone in pitch:
+                    settle(bone, _turned(made[bone], Quaternion(across, math.radians(pitch[bone])), made[bone].translation))
+                elif bone in held:
+                    own = basis[bone].to_quaternion()
+                    blended = own.slerp(held[bone] if own.dot(held[bone]) >= 0.0 else -held[bone], arms[1])
+                    basis[bone] = Matrix.Translation(basis[bone].translation) @ blended.to_matrix().to_4x4()
+                    parent = bones[bone].parent
+                    made[bone] = made[parent.name] @ to_rest[bone] @ basis[bone]
+        for bone in order:
+            keys[bone][0].append(basis[bone].to_quaternion())
+            keys[bone][1].append(basis[bone].translation.copy())
+    if short:
+        print("RESTRIDE %s: a leg was too short for its step in %d of %d poses" % (name, short, 2 * len(source)))
+
+    made_action = bpy.data.actions.new(name)
+    slot = made_action.slots.new(id_type='OBJECT', name=rig.name)
+    bag = made_action.layers.new("Layer").strips.new(type='KEYFRAME').channelbags.new(slot)
+    for bone in order:
+        turns, places = keys[bone]
+        for k in range(1, len(turns)):
+            if turns[k].dot(turns[k - 1]) < 0.0:
+                turns[k].negate()
+        for component in range(4):
+            _key(bag, 'pose.bones["%s"].rotation_quaternion' % bone, component, [value[component] for value in turns])
+        for component in range(3):
+            _key(bag, 'pose.bones["%s"].location' % bone, component, [value[component] for value in places])
+            _key(bag, 'pose.bones["%s"].scale' % bone, component, [1.0] * (count + 1))
+    made_action.use_frame_range = False
+    speed = planted_speed(rig, made_action, seconds)
+    print("RESTRIDE %s: %.2f s, steps x%.2f, %.2f m/s" % (name, seconds, stride, speed))
+    return made_action, speed
+
+
+def pose_clip(rig, name, poses):
+    """A clip made of single poses: [(seconds, action or its name, the second of it to take)], eased from
+    one to the next. Returns the action."""
+    import bpy
+    scene = bpy.context.scene
+    fps = scene.render.fps
+    order = _hierarchy(rig)
+    taken = []
+    for at, action, second in poses:
+        action = bpy.data.actions[action] if isinstance(action, str) else action
+        _wear(rig, action)
+        frame = action.frame_range[0] + second * fps
+        scene.frame_set(int(frame), subframe=frame - int(frame))
+        taken.append((at, {bone: (rig.pose.bones[bone].matrix_basis.to_quaternion(), rig.pose.bones[bone].matrix_basis.translation.copy()) for bone in order}))
+    count = max(2, round(taken[-1][0] * fps))
+    made = bpy.data.actions.new(name)
+    slot = made.slots.new(id_type='OBJECT', name=rig.name)
+    bag = made.layers.new("Layer").strips.new(type='KEYFRAME').channelbags.new(slot)
+    for bone in order:
+        turns, places = [], []
+        for k in range(count + 1):
+            now = taken[-1][0] * k / count
+            index = max(i for i, pose in enumerate(taken) if pose[0] <= now + 1e-6)
+            here, there = taken[index], taken[min(index + 1, len(taken) - 1)]
+            t = (now - here[0]) / (there[0] - here[0]) if there[0] > here[0] else 0.0
+            t = t * t * (3.0 - 2.0 * t)
+            a, b = here[1][bone], there[1][bone]
+            turn = a[0].slerp(b[0] if a[0].dot(b[0]) >= 0.0 else -b[0], t)
+            if turns and turn.dot(turns[-1]) < 0.0:
+                turn.negate()
+            turns.append(turn)
+            places.append(a[1].lerp(b[1], t))
+        for component in range(4):
+            _key(bag, 'pose.bones["%s"].rotation_quaternion' % bone, component, [value[component] for value in turns])
+        for component in range(3):
+            _key(bag, 'pose.bones["%s"].location' % bone, component, [value[component] for value in places])
+            _key(bag, 'pose.bones["%s"].scale' % bone, component, [1.0] * (count + 1))
+    made.use_frame_range = False
+    return made
+
+
+def planted_speed(rig, action, seconds=None):
+    """How fast (world units a second) the ground must go by under a looping action for its planted foot
+    not to slide: the median speed of the balls of the feet going back while they're down."""
+    import bpy
+    scene = bpy.context.scene
+    _wear(rig, action)
+    first, last = action.frame_range
+    seconds = seconds or (last - first) / scene.render.fps
+    _right, _up, forward = _rest_frame(rig)
+    steps = 90
+    tracks = {"l": [], "r": []}
+    for k in range(steps + 1):
+        at = first + (last - first) * k / steps
+        scene.frame_set(int(at), subframe=at - int(at))
+        for side in "lr":
+            point = rig.matrix_world @ rig.pose.bones["ball_" + side].head
+            tracks[side].append((point.dot(forward), point.z))
+    speeds = []
+    for side in "lr":
+        track = np.array(tracks[side])
+        back = -np.gradient(track[:, 0], seconds / steps)
+        down = track[:, 1] < track[:, 1].min() + 0.025
+        speeds += list(back[down & (back > 0.0)])
+    return float(np.median(speeds)) if speeds else 0.0
+
+
+def _turned(matrix, rotation, place):
+    """A bone's matrix turned (in the armature's space) and moved to place."""
+    turned = (rotation.to_matrix() @ matrix.to_3x3()).to_4x4()
+    turned.translation = place
+    return turned
+
+
+def _wear(rig, action):
+    rig.animation_data_create()
+    rig.animation_data.action = action
+    if hasattr(rig.animation_data, "action_slot") and len(action.slots):
+        rig.animation_data.action_slot = action.slots[0]
 
 
 def world_rotation_inverse(world_rotation):

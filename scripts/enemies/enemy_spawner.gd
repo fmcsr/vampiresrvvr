@@ -70,6 +70,7 @@ var _point_query := PhysicsPointQueryParameters3D.new()
 
 
 func _ready() -> void:
+	add_child(DeathFx.new(enemy_types))
 	_next_wave_time = wave_interval
 	_next_elite_time = elite_first_time
 	_point_query.collision_mask = 1

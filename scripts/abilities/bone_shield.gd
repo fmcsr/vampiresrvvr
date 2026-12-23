@@ -32,7 +32,7 @@ func activate() -> void:
 		player.set_modifier(Player.Modifier.MOVE_SPEED, SPEED_SOURCE, 1.0 + speed_bonus)
 	if is_instance_valid(_guard):
 		_guard.queue_free()
-	_guard = BoneShieldFx.raise(player)
+	_guard = BoneShieldFx.raise(player, choice == "b")
 	Audio.play("bone_shield")
 
 
@@ -44,6 +44,6 @@ func _on_shield_ended() -> void:
 	if is_instance_valid(_guard):
 		_guard.shatter(radius if choice == "a" else 0.0)
 	if choice == "a":
-		_blast(player.global_position, radius, burst_damage * damage_scale(), 8.0)
+		_blast(player.global_position, radius, burst_damage * damage_scale(), 8.0, true)
 		Audio.play("slam", 1.2, -3.0)
 		Game.shake(0.3)

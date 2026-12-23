@@ -6,11 +6,14 @@ extends RefCounted
 
 enum Source { CHEST, MINI_BOSS, FINAL_BOSS, SHOP, ELITE }
 
+## The kinds of thing each slot holds, light ones first. Each has its own model, icon and look on the hero.
 const BASES := {
 	"weapon": ["Sword", "Axe", "Staff", "Dagger"],
-	"helmet": ["Hood", "Helm", "Coif", "Sallet"],
-	"chest": ["Robe", "Hauberk", "Cloak", "Jerkin"],
-	"boots": ["Boots", "Greaves", "Treads", "Sabatons"],
+	"helmet": ["Circlet", "Cap", "Coif", "Warhat", "Helm", "Barbute", "Sallet", "Greathelm", "Hornhelm", "Wolfhead"],
+	"chest": ["Tunic", "Gambeson", "Robe", "Furs", "Brigandine", "Scalemail", "Hauberk", "Lamellar", "Cuirass", "Plate"],
+	"gloves": ["Bracers", "Gloves", "Cuffs", "Vambraces", "Gauntlets"],
+	"boots": ["Boots", "Furboots", "Greaves", "Treads", "Sabatons"],
+	"cloak": ["Cloak", "Mantle", "Drape", "Shroud", "Bearskin"],
 	"trinket": ["Charm", "Ring", "Amulet", "Talisman"],
 }
 ## The slot's implicit stat; if there are several, one is picked at random.
@@ -18,11 +21,13 @@ const IMPLICITS := {
 	"weapon": ["damage_pct"],
 	"helmet": ["max_health", "regen"],
 	"chest": ["max_health", "damage_reduction_pct"],
+	"gloves": ["attack_speed_pct"],
 	"boots": ["move_speed_pct"],
+	"cloak": ["damage_reduction_pct", "item_find_pct"],
 	"trinket": ["cooldown_pct", "pickup_pct", "gold_pct"],
 }
 ## Armor's durability on a Common piece (scaled by the rarity multiplier).
-const DURABILITY := {"helmet": 25.0, "chest": 40.0, "boots": 20.0}
+const DURABILITY := {"helmet": 22.0, "chest": 35.0, "gloves": 13.0, "boots": 15.0}
 ## Value range (min, max) on a Common item; scaled up by the rarity multiplier.
 const RANGES := {
 	"damage_pct": [0.04, 0.10],
@@ -54,13 +59,15 @@ const ADJECTIVES := {
 	"damage_reduction_pct": "Warded", "gold_pct": "Greedy", "item_find_pct": "Lucky",
 }
 const LEGENDARY_NAMES: Array[String] = ["Shadoweater", "Ember Heart", "Frost Claw", "Bone King's", "Eternal Night", "Cursed"]
-## Common items that are always for sale in the shop, and their bases: the hooded ranger the hero is
-## drawn as (a hood, a jerkin, boots), with a sword and a charm.
-const BASIC_TITLES := {"weapon": "Rusty Sword", "helmet": "Leather Hood", "chest": "Patched Jerkin", "boots": "Worn Boots",
-		"trinket": "Bone Charm"}
-const BASIC_BASES := {"weapon": "Sword", "helmet": "Hood", "chest": "Jerkin", "boots": "Boots", "trinket": "Charm"}
-## The free kit's chest armor before it became the jerkin (older saves hold it).
-const OLD_BASIC_CHEST := "Tattered Robe"
+## Common items that are always for sale in the shop, and their bases: what the hero is drawn in (a navy
+## tunic under a cloak with a wolf's pelt on its shoulders, an iron circlet, bracers and boots), with a
+## sword and a charm.
+const BASIC_TITLES := {"weapon": "Rusty Sword", "helmet": "Tarnished Circlet", "chest": "Weathered Tunic", "gloves": "Scuffed Bracers",
+		"boots": "Worn Boots", "cloak": "Ragged Cloak", "trinket": "Bone Charm"}
+const BASIC_BASES := {"weapon": "Sword", "helmet": "Circlet", "chest": "Tunic", "gloves": "Bracers", "boots": "Boots", "cloak": "Cloak",
+		"trinket": "Charm"}
+## Bases that are no more, and what became of them: older saves hold them.
+const RENAMED := {"Hood": "Circlet", "Jerkin": "Brigandine", "Longcoat": "Brigandine"}
 
 
 ## The shop's basic item: fixed name and a fixed value in the middle of the range.
@@ -122,12 +129,13 @@ static func roll_shop_stock(count: int) -> Array[Item]:
 	return stock
 
 
-static func roll(rarity: int, slot := "") -> Item:
+## A random item, of any slot and kind unless they're given.
+static func roll(rarity: int, slot := "", base := "") -> Item:
 	var item := Item.new()
 	item.id = _new_id()
 	item.slot = slot if slot != "" else Item.SLOTS.pick_random()
 	item.rarity = rarity
-	item.base = (BASES[item.slot] as Array).pick_random()
+	item.base = base if base != "" else (BASES[item.slot] as Array).pick_random()
 	var implicit: String = (IMPLICITS[item.slot] as Array).pick_random()
 	item.affixes.append(_roll_affix(implicit, rarity))
 	var pool: Array = RANGES.keys().filter(func(stat: String) -> bool: return stat != implicit)
@@ -141,7 +149,7 @@ static func roll(rarity: int, slot := "") -> Item:
 	return item
 
 
-## A random piece of armor (helmet, chest or boots) from source's rarities.
+## A random piece of armor (one of Item.ARMOR_SLOTS) from source's rarities.
 static func roll_armor(source: Source) -> Item:
 	return roll(_pick_rarity(DROP_WEIGHTS[source]), Item.ARMOR_SLOTS.pick_random())
 

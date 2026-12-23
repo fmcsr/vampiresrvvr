@@ -1,11 +1,11 @@
 class_name SkillsPanel
 extends HubPanel
-## Skills tab (Diablo-style): 11 powers arranged in tiers, with rank / Enhanced / option
+## Skills tab (Diablo-style): the powers arranged in tiers, with rank / Enhanced / option
 ## upgrades, refunds paid in gold and a 4-slot loadout. Click an ability to manage it in the right
 ## panel, where badges say what you own and buttons say what you can do.
 
 const CARD_SIZE := Vector2(232, 80)
-const TIER_LABEL_WIDTH := 124.0
+const TIER_LABEL_WIDTH := 116.0
 const LOCKED_COLOR := Color(0.36, 0.34, 0.32)
 
 var _selected := "fire_wave"
@@ -36,7 +36,7 @@ var _message_label: Label
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
+	row.add_theme_constant_override("separation", 12)
 	add_child(row)
 
 	var left := VBoxContainer.new()
@@ -208,7 +208,7 @@ func _build_info() -> Control:
 	var panel := UiKit.plate(UiTheme.GOLD, 16.0)
 	panel.custom_minimum_size.x = 360
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
+	column.add_theme_constant_override("separation", 6)
 	panel.add_child(column)
 
 	var header := HBoxContainer.new()
@@ -268,16 +268,14 @@ func _build_info() -> Control:
 
 	column.add_child(HSeparator.new())
 	for choice in ["a", "b"]:
-		var option := HBoxContainer.new()
-		option.add_theme_constant_override("separation", 10)
+		# The name has the panel's width to itself, over what it does and its button: the panel has to stay
+		# low enough for the Start Run button under it.
+		var option := VBoxContainer.new()
+		option.add_theme_constant_override("separation", 0)
 		column.add_child(option)
-		var texts := VBoxContainer.new()
-		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		texts.add_theme_constant_override("separation", 0)
-		option.add_child(texts)
 		var title_row := HBoxContainer.new()
 		title_row.add_theme_constant_override("separation", 8)
-		texts.add_child(title_row)
+		option.add_child(title_row)
 		var title := UiKit.title("", 15, UiTheme.TEXT, false, 700)
 		# Long option names wrap instead of widening the panel.
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -288,13 +286,17 @@ func _build_info() -> Control:
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		title_row.add_child(badge)
 		_choice_badges[choice] = badge
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		option.add_child(row)
 		var text := UiKit.wrapped("", 14, DIM_COLOR)
-		texts.add_child(text)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(text)
 		_choice_texts[choice] = text
 		var button := UiKit.button("", UiTheme.Kind.SECONDARY, 13)
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.pressed.connect(_on_choice_pressed.bind(choice))
-		option.add_child(button)
+		row.add_child(button)
 		_choice_buttons[choice] = button
 
 	column.add_child(HSeparator.new())
@@ -326,7 +328,7 @@ func _update_info() -> void:
 	var learned: bool = state["rank"] > 0
 	var cost := Profile.refund_cost()
 	UiKit.clear(_info_icon)
-	_info_icon.add_child(UiKit.icon_slot(SkillLibrary.icon(_selected), 76.0, accent, learned))
+	_info_icon.add_child(UiKit.icon_slot(SkillLibrary.icon(_selected), 68.0, accent, learned))
 	var tier_title: String = SkillLibrary.TIERS[SkillLibrary.tier(_selected)]["title"]
 	_info_tier.text = tier_title + ("  ·  ultimate: one per loadout" if SkillLibrary.is_ultimate(_selected) else "")
 	_info_title.text = info["title"]
@@ -346,7 +348,7 @@ func _update_info() -> void:
 	(_enhanced_badge.get_child(0) as Label).text = "Owned"
 	_enhanced_badge.visible = state["enhanced"]
 	if state["enhanced"]:
-		_enhanced_button.text = "Refund  %d gold" % cost
+		_enhanced_button.text = "Refund  %d" % cost
 	else:
 		_enhanced_button.text = "Take  ·  1 point"
 	_enhanced_button.disabled = not learned
@@ -378,6 +380,7 @@ func _update_info() -> void:
 		_slot_buttons[i].tooltip_text = ("Put this power on this key (press again to take it off)" if slotted
 				else "No slot needed: once learned, it is on %s" % UiKit.key_name(Player.DASH_ACTION).capitalize())
 	_message_label.text = _message
+	_message_label.visible = _message != ""
 
 
 func _on_enhanced_pressed() -> void:

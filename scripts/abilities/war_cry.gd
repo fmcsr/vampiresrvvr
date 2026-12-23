@@ -4,6 +4,8 @@ extends Ability
 ## Battle Fury: cooldowns recharge faster while the effect lasts.
 
 const SOURCE := "war_cry"
+## The shout breaks out when the hero's chest is thrown out, this long into the cast (s).
+const RELEASE := 0.2
 
 ## Buff that grows with rank (0.25 = 25%).
 @export var bonus := 0.25
@@ -32,16 +34,21 @@ func activate() -> void:
 	if choice == "b":
 		player.set_modifier(Player.Modifier.COOLDOWN_RATE, SOURCE, cooldown_rate)
 	_buff_left = duration
+	WarCryFx.wind_up(player, RELEASE)
+	WarCryFx.fury(player, duration)
+	_after(RELEASE, _shout)
+	Audio.play("war_cry")
+
+
+func _shout() -> void:
 	var radius := push_radius * player.area_multiplier
 	var strength := push_strength * (2.0 if choice == "a" else 1.0)
 	for enemy in _blast(player.global_position, radius, 0.0, strength):
 		if choice == "a" and enemy.is_alive:
 			enemy.freeze(fear_duration, Enemy.Hold.FEAR)
 			WarCryFx.terror(enemy.global_position)
-	WarCryFx.shout(player.global_position, radius)
-	WarCryFx.fury(player, duration)
-	Audio.play("war_cry")
-	Game.shake(0.3)
+	WarCryFx.shout(player, radius)
+	Game.shake(0.35)
 
 
 func _tick(delta: float) -> void:
