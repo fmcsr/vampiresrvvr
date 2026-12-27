@@ -1,6 +1,6 @@
 shader_type spatial;
-// Something solid that a power calls up: Sword Rain's swords, Bone Shield's ribs, the Piercing Arrow. Old
-// steel, wood or bone lit by the scene, with spirit light caught in its edges and running along it, that is
+// Something solid that a power calls up: Soul Chain's hooks, the Piercing Arrow. Old
+// steel and wood lit by the scene, with spirit light caught in its edges and running along it, that is
 // eaten away from noise as `dissolve` goes from 0 to 1, its edges burning in the spirit's color. The vertex
 // colors are the kit's (art/blender/fx_kit.py): green occlusion, blue the part (0 the blade, 0.5 the
 // fittings, 1 the grip or the vanes).

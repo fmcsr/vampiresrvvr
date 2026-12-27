@@ -30,14 +30,16 @@ const ICE := preload("res://shaders/fx/ice.gdshader")
 const CONJURED := preload("res://shaders/fx/conjured.gdshader")
 const LIGHTNING := preload("res://shaders/fx/lightning.gdshader")
 const CHAIN := preload("res://shaders/fx/chain.gdshader")
-const FORGED := preload("res://shaders/fx/chain_blade.gdshader")
+const FORGED := preload("res://shaders/fx/hot_links.gdshader")
 const WHIRL := preload("res://shaders/fx/whirl_trail.gdshader")
 const WAKE := preload("res://shaders/fx/wake.gdshader")
+const COIL := preload("res://shaders/fx/coil.gdshader")
+const AIM_LINE := preload("res://shaders/fx/aim_line.gdshader")
+const LEAF := preload("res://shaders/fx/gold_leaf.gdshader")
 const SHADE := preload("res://shaders/fx/shade.gdshader")
-const WRAITH := preload("res://shaders/fx/wraith.gdshader")
 const BEAM := preload("res://shaders/fx/light_beam.gdshader")
-const BLADE := preload("res://shaders/fx/blade_arc.gdshader")
 const WARNING := preload("res://shaders/fx/warning.gdshader")
+const RING := preload("res://shaders/fx/light_ring.gdshader")
 ## The fire shader's flipbooks, a flame and a burst simulated in Blender (art/blender/fire_flipbook.py).
 const FIRE_FLIPBOOK := preload("res://textures/fx/fire_flipbook.png")
 const FIRE_BURST := preload("res://textures/fx/fire_burst.png")
@@ -51,6 +53,7 @@ const GROUND := 0.05
 const ROCK := Color(0.1, 0.082, 0.063)
 ## Tints dust paler than what blows raise, so a small cloud of it still shows against the mud.
 const PALE := Color(2.6, 2.45, 2.25)
+const VAPOR := Color(3.0, 2.85, 2.5, 0.8)
 ## What molten ground glows like, and how long slabs take to sink back and crystals to break (s).
 const MAGMA := Color(1.0, 0.42, 0.12)
 const SINKING := 0.9
@@ -120,6 +123,9 @@ const KINDS := {
 	&"motes": {"shader": GLOW, "amount": 256, "priority": 6, "sorted": false,
 			"motion": {"gravity": Vector3(0.0, 0.4, 0.0), "drag": 1.2, "wander": 1.5},
 			"look": {"intensity": 2.5, "flicker": 0.5, "flash": 0.0}},
+	# Leaf: flakes of gold leaf that flutter down, flashing as they turn.
+	&"leaf": {"shader": LEAF, "amount": 256, "priority": 6, "sorted": false,
+			"motion": {"gravity": Vector3(0.0, -1.3, 0.0), "drag": 1.7, "wander": 3.4}, "look": {}},
 	# Debris: solid lumps of rock and earth in the particle's color. An alpha below 1 makes them hot coals.
 	&"debris": {"shape": &"rock_a", "shader": CHUNK, "amount": 256, "priority": 2, "sorted": false, "motion": {}, "look": {}},
 	# Chips: splinters of bone or wood in the particle's color.
@@ -130,6 +136,8 @@ const KINDS := {
 			"motion": {"rest": 0.05, "bounce": 0.4}, "look": {"roughness_value": 0.12, "specular_value": 0.8, "rim_light": 0.9}},
 	# Flashes: a big soft light that swells and fades in a moment.
 	&"flash": {"shader": GLOW, "amount": 16, "priority": 7, "sorted": false, "motion": {}, "look": {"intensity": 2.0}},
+	# Glints: steel or light catching the eye for a moment, a star of thin points.
+	&"glint": {"shader": GLOW, "amount": 48, "priority": 7, "sorted": false, "motion": {}, "look": {"intensity": 3.0, "glint": 1.0}},
 }
 
 static var _noise: ImageTexture
@@ -139,7 +147,7 @@ static var _current: PowerFx
 var _systems: Dictionary[StringName, GPUParticles3D] = {}
 
 
-## Every material drawn with the fire shader (the camp's fire pit too) plays its flipbooks.
+## Every material drawn with the fire shader plays its flipbooks.
 static func _static_init() -> void:
 	FIRE.set_default_texture_parameter(&"flipbook", FIRE_FLIPBOOK)
 	FIRE.set_default_texture_parameter(&"burst", FIRE_BURST)
@@ -241,10 +249,11 @@ func _warm_up() -> void:
 	var at := Vector3.DOWN * 0.6 + (Game.player.global_position if Game.player else Vector3.ZERO)
 	var near := {"start": at, "end": at + Vector3.RIGHT * 0.1, "top": at, "bottom": at + Vector3.RIGHT * 0.1, "width": 0.05, "stray": 0.0}
 	var things: Array = []
-	for shader: Shader in [SCORCH, CRACKS, FROST, HAZE, SHOCK, SIGIL, BURN, BLADE, WARNING]:
+	for shader: Shader in [SCORCH, CRACKS, FROST, HAZE, SHOCK, SIGIL, BURN, WARNING, RING, ReapingThrustFx.GALE, BloodBondFx.PULSE]:
 		things.append(ground(shader, at, Vector3.FORWARD, 0.2, PI, 0))
-	for pair: Array in [[&"lightning", LIGHTNING], [&"strip", WAKE], [&"rib_a", CONJURED], [&"skull", WRAITH], [&"rock_a", SHADE],
-			[&"dart", FORGED], [&"strip", WHIRL]]:
+	for pair: Array in [[&"lightning", LIGHTNING], [&"strip", WAKE], [&"bolt", CONJURED], [&"rock_a", SHADE],
+			[&"strip", WHIRL], [&"strip", AIM_LINE], [&"coil", COIL], [&"strip", MeteorRainFx.COMET],
+			[&"rock_a", MeteorRainFx.METEOR], [&"strip", BloodBondFx.THREAD], [&"rock_a", BloodBondFx.BLADE], [&"rock_a", WarCryFx.BLADE], [&"rock_a", DeathFx.GHOST]]:
 		things.append(mesh(FxShapes.shape(pair[0]), pair[1], at, 0, near))
 		node_of(things.back()).scale = Vector3.ONE * 0.1
 	things.append(front(at, Vector3.FORWARD, 0.2, 0.5))
@@ -508,11 +517,44 @@ func stretch(ribbon: ShaderMaterial, start: Vector3, end: Vector3) -> void:
 		(node as GeometryInstance3D).custom_aabb = AABB(start, Vector3.ZERO).expand(end).grow(1.5)
 
 
+## Two ribbons of light wound about the way of something that flies from start for span m at speed m/s (coil.gdshader;
+## params: its look). They wind on behind it, open and fray away, and free themselves.
+func coil(start: Vector3, way: Vector3, span: float, speed: float, params := {}) -> void:
+	var ribbons := mesh(FxShapes.shape(&"coil"), COIL, Vector3.ZERO, 6, {"start": start, "way": way, "span": span, "speed": speed, "seed": randf()})
+	for key: String in params:
+		ribbons.set_shader_parameter(key, params[key])
+	node_of(ribbons).custom_aabb = AABB(start, Vector3.ZERO).expand(start + way * span).grow(1.0)
+	var seconds := span / speed + float(params.get("lasting", 0.7))
+	over(seconds, func(progress: float) -> void:
+		ribbons.set_shader_parameter("flown", progress * seconds * speed)
+	, node_of(ribbons).queue_free)
+
+
+## A ring of wind opening to radius (m) about an axis along way, over seconds: the air bent, and a ring of vapor.
+func wind_ring(at: Vector3, way: Vector3, radius: float, seconds: float, color: Color) -> void:
+	var ring := mesh(Fx.flat_mesh(0.0, radius + 0.5, PI, 40), SHOCK, at, 0, {"radius": 0.1, "width": 0.4, "strength": 0.05, "amount": 1.0,
+			"color": color, "brightness": 0.4, "ragged": 0.1})
+	var up := way.normalized()
+	var side := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
+	node_of(ring).global_basis = Basis(side, up, side.cross(up))
+	var tween := create_tween().set_parallel()
+	tween.tween_property(ring, "shader_parameter/radius", radius, seconds).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tween.tween_property(ring, "shader_parameter/amount", 0.0, seconds).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(node_of(ring).queue_free)
+	for i in 12:
+		var spoke := side.rotated(up, (i + randf_range(-0.3, 0.3)) * TAU / 12.0)
+		emit(&"dust", at + spoke * radius * 0.3, Vector2.ONE * radius * randf_range(0.3, 0.45), spoke * radius * 3.2 + way * 1.2,
+				seconds * randf_range(1.5, 2.2), randf_range(-2.0, 2.0), VAPOR)
+
+
 ## Light gathering into a moving point before a blow: for seconds, streaks of kind and a glow drawn in from
 ## radius m around where at() says it is, in color, swelling to energy.
 func gather(at: Callable, radius: float, seconds: float, kind: StringName, color: Color, energy: float) -> void:
 	var lamp := light(at.call(), color, 0.0, radius * 3.5)
 	over(seconds, func(progress: float) -> void:
+		# (Whoever it gathers into may be gone before it's done.)
+		if not at.is_valid():
+			return
 		var point: Vector3 = at.call()
 		lamp.global_position = point
 		lamp.light_energy = energy * progress * progress

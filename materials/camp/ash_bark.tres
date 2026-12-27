@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" load_steps=6 format=3]
+
+[ext_resource type="Shader" path="res://shaders/ash_bark.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://textures/ash_tree/bark_color.png" id="2"]
+[ext_resource type="Texture2D" path="res://textures/ash_tree/bark_normal.png" id="3"]
+[ext_resource type="Texture2D" path="res://textures/ash_tree/bark_ocr.png" id="4"]
+[ext_resource type="Texture2D" path="res://materials/fortress/noise_fbm.tres" id="5"]
+
+[resource]
+resource_name = "ash_bark"
+shader = ExtResource("1")
+shader_parameter/bark_color = ExtResource("2")
+shader_parameter/bark_normal = ExtResource("3")
+shader_parameter/bark_ocr = ExtResource("4")
+shader_parameter/drift = ExtResource("5")
+shader_parameter/brightness = 1.5

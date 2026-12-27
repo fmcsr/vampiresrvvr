@@ -8,7 +8,7 @@ enum Source { CHEST, MINI_BOSS, FINAL_BOSS, SHOP, ELITE }
 
 ## The kinds of thing each slot holds, light ones first. Each has its own model, icon and look on the hero.
 const BASES := {
-	"weapon": ["Sword", "Axe", "Staff", "Dagger"],
+	"weapon": ["Sword", "Axe", "Spear", "Daggers"],
 	"helmet": ["Circlet", "Cap", "Coif", "Warhat", "Helm", "Barbute", "Sallet", "Greathelm", "Hornhelm", "Wolfhead"],
 	"chest": ["Tunic", "Gambeson", "Robe", "Furs", "Brigandine", "Scalemail", "Hauberk", "Lamellar", "Cuirass", "Plate"],
 	"gloves": ["Bracers", "Gloves", "Cuffs", "Vambraces", "Gauntlets"],
@@ -52,6 +52,16 @@ const DROP_WEIGHTS := {
 	Source.SHOP: [0.0, 65.0, 30.0, 5.0],
 	Source.ELITE: [0.0, 45.0, 45.0, 10.0],
 }
+## How likely a boss, an elite or a chest is to leave a rune.
+const RUNE_CHANCES := {Source.CHEST: 0.12, Source.MINI_BOSS: 1.0, Source.FINAL_BOSS: 1.0, Source.ELITE: 0.5}
+## A rune's rarity weights: they turn up Common too.
+const RUNE_WEIGHTS := {
+	Source.CHEST: [50.0, 35.0, 13.0, 2.0],
+	Source.MINI_BOSS: [0.0, 55.0, 38.0, 7.0],
+	Source.FINAL_BOSS: [0.0, 0.0, 65.0, 35.0],
+	Source.SHOP: [40.0, 40.0, 17.0, 3.0],
+	Source.ELITE: [20.0, 50.0, 26.0, 4.0],
+}
 ## The adjective in an item's name is chosen by its first extra affix.
 const ADJECTIVES := {
 	"damage_pct": "Keen", "max_health": "Sturdy", "move_speed_pct": "Nimble", "cooldown_pct": "Wise",
@@ -67,13 +77,13 @@ const BASIC_TITLES := {"weapon": "Rusty Sword", "helmet": "Tarnished Circlet", "
 const BASIC_BASES := {"weapon": "Sword", "helmet": "Circlet", "chest": "Tunic", "gloves": "Bracers", "boots": "Boots", "cloak": "Cloak",
 		"trinket": "Charm"}
 ## Bases that are no more, and what became of them: older saves hold them.
-const RENAMED := {"Hood": "Circlet", "Jerkin": "Brigandine", "Longcoat": "Brigandine"}
+const RENAMED := {"Hood": "Circlet", "Jerkin": "Brigandine", "Longcoat": "Brigandine", "Staff": "Spear", "Dagger": "Daggers"}
 
 
 ## The shop's basic item: fixed name and a fixed value in the middle of the range.
 static func basic(slot: String) -> Item:
 	var item := Item.new()
-	item.id = _new_id()
+	item.id = new_id()
 	item.slot = slot
 	item.rarity = Item.Rarity.COMMON
 	item.base = BASIC_BASES[slot]
@@ -122,17 +132,29 @@ static func roll_drop(source: Source) -> Item:
 	return roll(_pick_rarity(DROP_WEIGHTS[source]))
 
 
-static func roll_shop_stock(count: int) -> Array[Item]:
+## The shop's wares: count things to wear, and rune_count runes, each of another bough.
+static func roll_shop_stock(count: int, rune_count: int) -> Array[Item]:
 	var stock: Array[Item] = []
 	for i in count:
 		stock.append(roll_drop(Source.SHOP))
+	var boughs := Rune.KINDS.keys()
+	boughs.shuffle()
+	for i in mini(rune_count, boughs.size()):
+		stock.append(Rune.make(boughs[i], _pick_rarity(RUNE_WEIGHTS[Source.SHOP])))
 	return stock
+
+
+## A rune from source, or null if there's none this time.
+static func roll_rune(source: Source) -> Item:
+	if randf() >= RUNE_CHANCES[source]:
+		return null
+	return Rune.make(Rune.KINDS.keys().pick_random(), _pick_rarity(RUNE_WEIGHTS[source]))
 
 
 ## A random item, of any slot and kind unless they're given.
 static func roll(rarity: int, slot := "", base := "") -> Item:
 	var item := Item.new()
-	item.id = _new_id()
+	item.id = new_id()
 	item.slot = slot if slot != "" else Item.SLOTS.pick_random()
 	item.rarity = rarity
 	item.base = base if base != "" else (BASES[item.slot] as Array).pick_random()
@@ -188,5 +210,5 @@ static func _pick_rarity(weights: Array) -> int:
 	return weights.size() - 1
 
 
-static func _new_id() -> String:
+static func new_id() -> String:
 	return "%d-%d" % [Time.get_ticks_usec(), randi()]

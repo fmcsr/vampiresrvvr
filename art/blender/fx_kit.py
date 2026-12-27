@@ -1,27 +1,23 @@
 """What the powers throw about: real shapes for their effects, lit like everything else on the ground
-instead of drawn on flat cards. Slabs of broken earth and lumps of rock, splinters of bone and the great
-ribs and skull of Bone Shield (scanned bones, bones.py), ice crystals, Sword Rain's greatsword, the
-Piercing Arrow's bolt, Soul Chain's hook and the blade and hilt of the Whirlwind's chain. All of them go
-into one model, models/fx/kit.gltf, each a mesh of its own named after its piece; scripts/fx/fx_shapes.gd
-takes them out of it and shaders/fx/ dresses them, so they carry no materials. A vertex's color says what the shaders need to know about the spot:
+instead of drawn on flat cards. Slabs of broken earth and lumps of rock, splinters of bone, ice
+crystals, the Piercing Arrow's bolt and Soul Chain's hook. All of them go into one model,
+models/fx/kit.gltf, each a mesh of its own named after its piece; scripts/fx/fx_shapes.gd takes them out of
+it and shaders/fx/ dresses them, so they carry no materials. A vertex's color says what the shaders need to
+know about the spot:
   red: how far up the piece it lies (0 at its foot, 1 at its tip), or on a slab how much it is ground
        (1) rather than broken earth (0)
   green: ambient occlusion
-  blue: a value of its own for every piece of a cluster (a crystal), or the part of a sword, arrow or
-       hook (0 blade, 0.25 enamel, 0.5 fittings, 1 grip or vanes)
+  blue: a value of its own for every piece of a cluster (a crystal), or the part of an arrow
+       or hook (0 blade, 0.5 fittings, 1 grip or vanes)
 The rocks and splinters are thrown as particles, whose tint multiplies the vertex colors: theirs are plain
 occlusion.
 
 blender --background --factory-startup --python art/blender/fx_kit.py -- [--export] [--render <file>]
 --render lays the pieces out in rows, seen like in the game.
-
-The bones are BodyParts3D, (c) The Database Center for Life Science, licensed under CC Attribution 4.0
-International: credit it wherever the game ships (see bones.py).
 """
 import math
 import os
 import random
-import re
 import sys
 
 import bmesh
@@ -30,7 +26,6 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bones as B  # noqa: E402
 from stamp import stamp  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -203,159 +198,7 @@ def splinter(name, long, girth, bend):
     return finish(name, bm, blue=rng.random(), smooth=0.7)
 
 
-def scanned():
-    """The scan's bones the kit uses, everything else thrown away."""
-    finer = [("rib$", 260), ("tooth", 26), ("Mandible", 900), ("maxilla", 620), ("Frontal|parietal", 560), ("temporal", 360), ("Occipital", 320),
-             ("zygomatic", 300), ("Sphenoid|Ethmoid", 240), ("nasal|lacrimal|palatine|Vomer|concha", 60)]
-    B.TRIANGLES[:0] = finer
-    found = B.load(1.0, light_skull=True)
-    del B.TRIANGLES[:len(finer)]
-    return found
-
-
-def rib(found, name, bone):
-    """A great rib standing like a claw, 1 m from foot to tip: its foot (the end at the spine) on the origin,
-    its tip above it, bowed out along +X."""
-    obj = found[bone]
-    points = np.array([v.co for v in obj.data.vertices])
-    # The end at the spine is the thick one with the head on it; the two ends are the points furthest apart.
-    middle = points.mean(axis=0)
-    first = points[np.argmax(((points - middle) ** 2).sum(axis=1))]
-    second = points[np.argmax(((points - first) ** 2).sum(axis=1))]
-    foot, tip = sorted((first, second), key=lambda p: -p[1] if points[:, 1].mean() < 0 else p[1])
-    foot, tip = Vector(foot), Vector(tip)
-    up = (tip - foot)
-    length = up.length
-    up.normalize()
-    bow = Vector(middle) - (foot + tip) * 0.5
-    bow = (bow - up * bow.dot(up)).normalized()
-    side = up.cross(bow)
-    stand = Matrix((bow, side, up)).to_4x4()
-    obj.data.transform(Matrix.Scale(1.0 / length, 4) @ stand @ Matrix.Translation(-foot))
-    # A scan's rib is a hand's breadth thick next to its length only if it's fattened: these are seen from far.
-    return dress(obj, name, thicken=0.009)
-
-
-def dress(obj, name, thicken=0.0):
-    mesh = obj.data
-    obj.name = mesh.name = name
-    if thicken:
-        mesh.update()
-        normals = [v.normal.copy() for v in mesh.vertices]
-        for v, n in zip(mesh.vertices, normals):
-            v.co += n * thicken
-    for polygon in mesh.polygons:
-        polygon.use_smooth = True
-    mesh.materials.clear()
-    for old in list(mesh.color_attributes):
-        mesh.color_attributes.remove(old)
-    colors = mesh.color_attributes.new("Color", 'FLOAT_COLOR', 'CORNER')
-    low, high = min(v.co.z for v in mesh.vertices), max(v.co.z for v in mesh.vertices)
-    values = np.ones((len(mesh.loops), 4), dtype=np.float32)
-    for loop in mesh.loops:
-        values[loop.index, 0] = (mesh.vertices[loop.vertex_index].co.z - low) / (high - low)
-    values[:, 2] = rng.random()
-    colors.data.foreach_set("color", values.ravel())
-    return obj
-
-
-def skull(found):
-    """The skull and the jaw, each an object of its own so the jaw can drop: 1 m tall together, looking along
-    -Y (the game's +Z), the skull's middle on the origin; the jaw hangs from its hinge."""
-    head = [obj for name, obj in found.items() if re.search("|".join(B.SKULL + B.SKULL_SIDES) + "|upper .* tooth", name)]
-    chin = [obj for name, obj in found.items() if name == "Mandible" or re.search("lower .* tooth", name)]
-    points = np.concatenate([np.array([v.co for v in obj.data.vertices]) for obj in head + chin])
-    low, high = points.min(axis=0), points.max(axis=0)
-    front = np.array([v.co for v in found["Mandible"].data.vertices])
-    teeth = np.concatenate([np.array([v.co for v in obj.data.vertices]) for obj in chin if "tooth" in obj.name.lower()] or [front])
-    looks = 1.0 if teeth[:, 1].mean() > points[:, 1].mean() else -1.0
-    turn = Matrix.Rotation(math.pi if looks > 0.0 else 0.0, 4, 'Z')
-    size = 1.0 / (high[2] - low[2])
-    place = Matrix.Scale(size, 4) @ turn @ Matrix.Translation(-Vector((low + high) * 0.5))
-    for obj in head + chin:
-        obj.data.transform(place)
-        obj.data.materials.clear()
-    head, chin = join(head, "skull"), join(chin, "jaw")
-    # The jaw turns about the joints at its two upper back corners.
-    back = np.array([v.co for v in chin.data.vertices])
-    joint = back[np.argsort(-back[:, 2] - back[:, 1] * 0.8 * 1.0)[:20]].mean(axis=0)
-    hinge = Vector((0.0, joint[1], joint[2]))
-    chin.data.transform(Matrix.Translation(-hinge))
-    dress(head, "skull", 0.004)
-    dress(chin, "jaw", 0.004)
-    print("JAW HINGE (game axes) %.3f %.3f %.3f" % (hinge.x, hinge.z, -hinge.y))
-    return [head, chin]
-
-
 # --- Steel --------------------------------------------------------------------------------------------
-
-def greatsword():
-    """An old headsman's sword, point down on the origin and pommel up, 1.9 m long: a broad blade with a
-    fuller down its middle, a cross whose arms flare and droop toward the blade, a bound grip and a heavy
-    pommel."""
-    parts = []
-    bm = bmesh.new()
-    rings, steps, length = [], 16, 1.36
-    for k in range(steps + 1):
-        t = k / steps
-        z = 0.1 + (length - 0.1) * t
-        w = 0.058 + 0.02 * t
-        if t < 0.12:
-            w *= 0.62 + 0.38 * (t / 0.12) ** 0.6
-        thick = 0.011 + 0.006 * t
-        fuller = max(0.0, min(1.0, (t - 0.3) / 0.12)) * 0.62
-        ring = []
-        for x, y in ((1.0, 0.0), (0.6, 0.72), (0.3, 1.0), (0.14, 1.0 - fuller), (-0.14, 1.0 - fuller), (-0.3, 1.0), (-0.6, 0.72),
-                     (-1.0, 0.0), (-0.6, -0.72), (-0.3, -1.0), (-0.14, -1.0 + fuller), (0.14, -1.0 + fuller), (0.3, -1.0), (0.6, -0.72)):
-            nick = rng.uniform(-0.0035, 0.0015) if abs(x) == 1.0 and rng.random() < 0.5 else 0.0
-            ring.append(bm.verts.new((x * (w + nick), y * thick, z)))
-        rings.append(ring)
-    tip = bm.verts.new((0.0, 0.0, 0.0))
-    sides = len(rings[0])
-    for lower, upper in zip(rings, rings[1:]):
-        for k in range(sides):
-            j = (k + 1) % sides
-            bm.faces.new((lower[k], lower[j], upper[j], upper[k]))
-    for k in range(sides):
-        bm.faces.new((rings[0][(k + 1) % sides], rings[0][k], tip))
-    bmesh.ops.triangulate(bm, faces=bm.faces)
-    red = lambda p: p.z / 1.9
-    parts.append(finish("blade", bm, red=red, blue=0.0, smooth=0.5))
-
-    def tube(points, radii, sides=8, blue=0.5, squash=1.0):
-        bm = bmesh.new()
-        rings = []
-        for (x, z), r in zip(points, radii):
-            rings.append([bm.verts.new((x, math.cos(math.tau * k / sides) * r * squash, z + math.sin(math.tau * k / sides) * r)) for k in range(sides)])
-        for a, b in zip(rings, rings[1:]):
-            for k in range(sides):
-                bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
-        bm.faces.new(rings[0][::-1])
-        bm.faces.new(rings[-1])
-        return finish("tube", bm, red=red, blue=blue, smooth=0.6)
-
-    def lathe(profile, sides=8, blue=0.5, squash=1.0):
-        bm = bmesh.new()
-        rings = [[bm.verts.new((math.cos(math.tau * k / sides) * r, math.sin(math.tau * k / sides) * r * squash, z)) for k in range(sides)] for r, z in profile]
-        for a, b in zip(rings, rings[1:]):
-            for k in range(sides):
-                bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
-        bm.faces.new(rings[0][::-1])
-        bm.faces.new(rings[-1])
-        return finish("lathe", bm, red=red, blue=blue, smooth=0.6)
-
-    for side in (-1.0, 1.0):
-        arm = [(side * x, 1.4 - 0.1 * (x / 0.27) ** 2.2) for x in (0.0, 0.07, 0.14, 0.2, 0.25, 0.285)]
-        parts.append(tube(arm, [0.034, 0.026, 0.022, 0.024, 0.034, 0.02], squash=0.8))
-    parts.append(lathe([(0.05, 1.36), (0.062, 1.385), (0.062, 1.425), (0.045, 1.45)], squash=0.62))
-    wrap = []
-    for k in range(9):
-        z = 1.45 + 0.29 * k / 8
-        wrap += [(0.0235, z), (0.0275, z + 0.018)]
-    parts.append(lathe(wrap, blue=1.0))
-    parts.append(lathe([(0.02, 1.758), (0.052, 1.785), (0.066, 1.825), (0.052, 1.868), (0.016, 1.9)], blue=0.5, squash=0.72))
-    return join(parts, "greatsword")
-
 
 def bolt():
     """The Piercing Arrow: a long war arrow flying along -Y (the game's +Z turned by the script), its point on
@@ -413,112 +256,6 @@ def hook():
     return join(parts, "hook")
 
 
-# --- The Whirlwind's chained blade ---------------------------------------------------------------------
-
-ENAMEL = 0.25
-
-
-def rod(points, radii, sides, red, blue, closed=False):
-    """A round bar through points (a ring, closed), as thick as radii say (one number: all the way)."""
-    count = len(points)
-    radii = [radii] * count if isinstance(radii, float) else radii
-    bm = bmesh.new()
-    rings, side = [], None
-    for k, (p, r) in enumerate(zip(points, radii)):
-        ahead = points[(k + 1) % count] if closed else points[min(k + 1, count - 1)]
-        behind = points[k - 1] if closed else points[max(k - 1, 0)]
-        along = (ahead - behind).normalized()
-        if side is None:
-            side = along.cross(Vector((0.13, 0.31, 0.94))).normalized()
-        side = (side - along * side.dot(along)).normalized()
-        up = along.cross(side)
-        rings.append([bm.verts.new(p + (side * math.cos(math.tau * i / sides) + up * math.sin(math.tau * i / sides)) * r) for i in range(sides)])
-    for k in range(count if closed else count - 1):
-        a, b = rings[k], rings[(k + 1) % count]
-        for i in range(sides):
-            bm.faces.new((a[i], a[(i + 1) % sides], b[(i + 1) % sides], b[i]))
-    if not closed:
-        bm.faces.new(rings[0][::-1])
-        bm.faces.new(rings[-1])
-    return finish("rod", bm, red=red, blue=blue, smooth=0.7)
-
-
-def dart():
-    """The blade on the Whirlwind's chain, a piece of the longsword on its own: flying like the bolt and 1 m
-    long, a slim leaf with a ridge down its middle, a small guard swept toward the point, a collar inlaid
-    with red enamel and an eye with a ring for the chain."""
-    red = lambda p: 1.0 - p.y
-    parts = []
-    bm = bmesh.new()
-    leaf = [(0.05, 0.024, 0.010), (0.13, 0.050, 0.018), (0.22, 0.071, 0.024), (0.31, 0.081, 0.028), (0.39, 0.078, 0.030),
-            (0.47, 0.062, 0.031), (0.54, 0.043, 0.031), (0.6, 0.034, 0.031)]
-    rings = []
-    for y, wide, thick in leaf:
-        # Hollow ground: from the ridge the faces dip toward the edges.
-        rings.append([bm.verts.new((x * wide, y, z * thick)) for x, z in
-                      ((1.0, 0.0), (0.72, 0.17), (0.3, 0.48), (0.0, 1.0), (-0.3, 0.48), (-0.72, 0.17), (-1.0, 0.0), (-0.72, -0.17),
-                       (-0.3, -0.48), (0.0, -1.0), (0.3, -0.48), (0.72, -0.17))])
-    tip = bm.verts.new((0.0, 0.0, 0.0))
-    sides = len(rings[0])
-    for a, b in zip(rings, rings[1:]):
-        for k in range(sides):
-            bm.faces.new((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]))
-    for k in range(sides):
-        bm.faces.new((rings[0][(k + 1) % sides], rings[0][k], tip))
-    bm.faces.new(rings[-1])
-    parts.append(finish("leaf", bm, red=red, blue=0.0, smooth=0.3))
-    for side in (-1.0, 1.0):
-        arm = [Vector((side * x, y, 0.0)) for x, y in ((0.02, 0.625), (0.075, 0.612), (0.12, 0.575), (0.148, 0.515), (0.158, 0.47))]
-        parts.append(rod(arm, [0.034, 0.026, 0.022, 0.02, 0.005], 6, red, 0.5))
-    parts.append(rod([Vector((0.0, y, 0.0)) for y in (0.585, 0.605, 0.7, 0.72)], [0.036, 0.05, 0.047, 0.03], 8, red, 0.5))
-    for side in (-1.0, 1.0):
-        bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=10, v_segments=6, radius=0.034)
-        for v in bm.verts:
-            v.co = Vector((v.co.x, v.co.y * 1.15 + 0.653, v.co.z * 0.6 + side * 0.042))
-        parts.append(finish("bead", bm, red=red, blue=ENAMEL, smooth=1.0))
-    parts.append(rod([Vector((0.0, y, 0.0)) for y in (0.71, 0.76, 0.83)], [0.028, 0.022, 0.026], 6, red, 0.5))
-    ring = [Vector((math.sin(math.tau * k / 14) * 0.068, 0.9 + math.cos(math.tau * k / 14) * 0.078, 0.0)) for k in range(14)]
-    parts.append(rod(ring, 0.021, 6, red, 0.5, closed=True))
-    return join(parts, "dart")
-
-
-def hilt():
-    """What stays in the hand of the weapon that turned into the chain: the longsword's grip and its wheel
-    pommel with red enamel, and over the stub of its guard a swivel with the ring the chain runs from. Life
-    size, the middle of the grip on the origin like every weapon's, the chain's end up (+Z)."""
-    red = lambda p: (p.z + 0.125) / 0.27
-    parts = []
-
-    def turned(profile, sides, blue, flat=0.82):
-        obj = rod([Vector((0.0, 0.0, z)) for _r, z in profile], [r for r, _z in profile], sides, red, blue)
-        for v in obj.data.vertices:
-            v.co.y *= flat
-        return obj
-    cord = []
-    for k in range(12):
-        z = -0.064 + 0.128 * k / 11
-        r = 0.0152 + 0.0022 * math.sin(math.pi * k / 11)
-        cord += [(r - 0.0018, z - 0.0035), (r + 0.0006, z + 0.002)]
-    parts.append(turned(cord, 12, 1.0))
-    for z in (-0.069, 0.07):
-        parts.append(turned([(0.0135, z - 0.005), (0.0185, z - 0.003), (0.0185, z + 0.003), (0.0135, z + 0.005)], 12, 0.5))
-    # The wheel pommel, its flat sides ahead and behind.
-    parts.append(rod([Vector((0.0, y, -0.097)) for y in (-0.0145, -0.011, 0.011, 0.0145)], [0.021, 0.0275, 0.0275, 0.021], 10, red, 0.5))
-    for side in (-1.0, 1.0):
-        bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=6, radius=0.0145)
-        for v in bm.verts:
-            v.co = Vector((v.co.x, v.co.y * 0.42 + side * 0.0135, v.co.z - 0.097))
-        parts.append(finish("inlay", bm, red=red, blue=ENAMEL, smooth=1.0))
-        arm = [Vector((side * x, 0.0, z)) for x, z in ((0.004, 0.083), (0.03, 0.086), (0.05, 0.095), (0.06, 0.109))]
-        parts.append(rod(arm, [0.0125, 0.0092, 0.0078, 0.0028], 7, red, 0.5))
-    parts.append(turned([(0.014, 0.076), (0.0185, 0.081), (0.0175, 0.093), (0.0095, 0.099), (0.0075, 0.108), (0.0095, 0.112)], 10, 0.5, 1.0))
-    ring = [Vector((math.sin(math.tau * k / 12) * 0.0165, 0.0, 0.126 + math.cos(math.tau * k / 12) * 0.0185)) for k in range(12)]
-    parts.append(rod(ring, 0.0052, 6, red, 0.5, closed=True))
-    return join(parts, "hilt")
-
-
 # --- The kit --------------------------------------------------------------------------------------------
 
 def occlude(obj, distance):
@@ -551,20 +288,15 @@ def build():
     scene.world = bpy.data.worlds.new("world")
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 32
-    found = scanned()
-    pieces = [rib(found, "rib_a", "Right fifth rib"), rib(found, "rib_b", "Right seventh rib"), rib(found, "rib_c", "Left fourth rib")]
-    pieces += skull(found)
-    for obj in [o for o in scene.objects if o not in pieces]:
-        bpy.data.objects.remove(obj)
-    pieces += [rock("rock_a", (1.0, 0.8, 0.66), 7), rock("rock_b", (0.8, 1.0, 0.75), 8), rock("rock_c", (1.0, 0.7, 0.5), 7)]
+    pieces = [rock("rock_a", (1.0, 0.8, 0.66), 7), rock("rock_b", (0.8, 1.0, 0.75), 8), rock("rock_c", (1.0, 0.7, 0.5), 7)]
     pieces += [slab("slab_a", 1.0, 1.1, 0.3), slab("slab_b", 1.0, 0.8, 0.34), slab("slab_c", 1.0, 1.35, 0.26)]
     pieces += [ice_cluster("ice_a", 4, 0.13), ice_cluster("ice_b", 3, 0.12), ice_cluster("ice_c", 5, 0.15)]
     pieces += [splinter("splinter_a", 1.0, 0.13, 0.05), splinter("splinter_b", 1.0, 0.1, -0.08)]
-    pieces += [greatsword(), bolt(), hook(), dart(), hilt()]
+    pieces += [bolt(), hook()]
     for obj in pieces:
         for other in pieces:
             other.hide_render = other != obj
-        occlude(obj, 0.03 if obj.name == "hilt" else 0.25)
+        occlude(obj, 0.25)
         print("PIECE %-12s %5d triangles  %.2f x %.2f x %.2f m" % (obj.name, sum(len(p.vertices) - 2 for p in obj.data.polygons), *obj.dimensions))
     for obj in pieces:
         obj.hide_render = False

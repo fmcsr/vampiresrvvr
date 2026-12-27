@@ -1,23 +1,14 @@
-extends Ability
-## Skyfall (ultimate): the Knight crouches, leaps high and crashes down on the aim point like a
+extends Leap
+## Skyfall (a great power): the hero crouches, leaps high and crashes down on the aim point like a
 ## meteor, chopping as it lands: heavy area damage, knockback and a short stun. No damage is
-## taken from the crouch to the landing. Enhanced: area +25%. Molten Crater: the crater burns
-## for a while. Second Impact: a second, smaller shockwave hits the same spot shortly after.
+## taken from the crouch to the landing. Molten Crater: the crater burns for a while. Second Impact: a second, smaller
+## shockwave hits the same spot shortly after. Twice Fallen: he can leap once more right after.
 
 ## How long the ground takes to heat up under the landing spot: the cue before each impact (s).
 const CUE_TIME := 0.35
 
-enum Phase { READY, CROUCH, AIRBORNE }
-
 @export var damage := 180.0
-@export var radius := 5.5
-@export var max_distance := 12.0
-## The crouch before the jump (s); the player stands still and takes no damage meanwhile.
-@export var windup := 0.15
-@export var leap_duration := 0.8
-@export var peak_height := 4.0
-## Share of the leap spent rising; the fall keeps speeding up until the impact.
-@export var rise_share := 0.55
+@export var radius := 6.2
 @export var knockback := 10.0
 @export var stun_duration := 0.8
 ## Molten Crater
@@ -28,50 +19,54 @@ enum Phase { READY, CROUCH, AIRBORNE }
 @export var second_delay := 0.6
 @export var second_damage_ratio := 0.6
 @export var second_radius_ratio := 0.85
+## Twice Fallen: how long he has for the second leap (s), and what it's worth.
+@export var again_time := 4.0
+@export var again_share := 0.5
 
-var _phase := Phase.READY
-var _target := Vector3.ZERO
-var _air_time := 0.0
 var _cued := false
 var _impact_center := Vector3.ZERO
 var _impact_radius := 0.0
 var _crater_left := 0.0
 var _crater_timer := 0.0
 var _second_left := 0.0
+## He may leap again for so long; this is that second leap, and what the first left of the cooldown.
+var _again_left := 0.0
+var _is_second := false
+var _cooling := 0.0
 
 
 func _init() -> void:
 	base_cooldown = 32.0
+	max_distance = 12.0
+	windup = 0.15
+	leap_duration = 0.8
+	peak_height = 4.0
 
 
-func _configure() -> void:
-	if enhanced:
-		radius *= 1.25
+func try_activate(asked := false) -> bool:
+	if _again_left <= 0.0:
+		_is_second = false
+		return super(asked)
+	if player.is_dashing() or player.is_airborne():
+		return false
+	_cooling = cooldown_left
+	cooldown_left = 0.0
+	_is_second = true
+	_again_left = 0.0
+	var leaps := super()
+	cooldown_left = _cooling
+	return leaps
 
 
-func activate() -> void:
-	var offset := player.aim_point - player.global_position
-	offset.y = 0.0
-	_target = _landing_spot(player.global_position + offset.limit_length(max_distance))
-	_phase = Phase.CROUCH
-	# A dash that doesn't move: rooted and safe while crouching. The leap starts in _tick.
-	player.start_dash(Vector3.ZERO, windup)
-	player.hold_swing(windup + leap_duration)
-	player.animator.play_leap(windup + leap_duration)
+## The second leap's cooldown is the first one's.
+func cooldown_ratio() -> float:
+	return 0.0 if _again_left > 0.0 else super()
 
 
 func _tick(delta: float) -> void:
-	match _phase:
-		Phase.CROUCH:
-			if not player.is_dashing():
-				_take_off()
-		Phase.AIRBORNE:
-			_air_time += delta
-			if player.is_dashing():
-				_fly()
-			else:
-				_land()
+	super(delta)
 	_tick_crater(delta)
+	_again_left = maxf(_again_left - delta, 0.0)
 	if _second_left > 0.0:
 		var before := _second_left
 		_second_left -= delta
@@ -83,72 +78,40 @@ func _tick(delta: float) -> void:
 
 
 func _take_off() -> void:
-	_phase = Phase.AIRBORNE
-	_air_time = 0.0
 	_cued = false
-	var offset := _target - player.global_position
-	offset.y = 0.0
-	player.start_dash(offset / leap_duration, leap_duration)
 	SkyfallFx.take_off(player.global_position)
 	Audio.play("swing", 0.5, 6.0)
 
 
-## Where the leap really ends: a wall, a pillar or the boss ring's wall on the way stops it
-## short (the leap passes over enemies), so the warning ring shows where it will land.
-func _landing_spot(aim: Vector3) -> Vector3:
-	var body := player.get_node("CollisionShape3D") as CollisionShape3D
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = body.shape
-	query.transform = body.global_transform
-	query.motion = aim - player.global_position
-	query.collision_mask = player.collision_mask & ~Player.ENEMY_COLLISION_BIT
-	query.exclude = [player.get_rid()]
-	var free_share := player.get_world_3d().direct_space_state.cast_motion(query)[0]
-	return player.global_position + query.motion * free_share
-
-
-## The model follows the arc, trailing wind on the way up and fire on the way down; the ground heats and
-## trembles where it will land.
-func _fly() -> void:
-	var progress := clampf(_air_time / leap_duration, 0.0, 1.0)
-	var height := _arc(progress) * peak_height
-	player.set_model_height(height)
+## He trails wind on the way up and fire on the way down; the ground heats and trembles where he will land.
+func _fly(progress: float, height: float) -> void:
 	if not _cued and _air_time >= leap_duration - CUE_TIME:
 		_cued = true
 		SkyfallFx.cue(_target, radius * player.area_multiplier, CUE_TIME)
 	SkyfallFx.trail(player.global_position + Vector3.UP * (height + 1.2), progress >= rise_share)
 
 
-## Height of the leap (0..1) at progress 0..1: a quick rise that slows at the top, then a fall
-## that keeps speeding up until the impact.
-func _arc(progress: float) -> float:
-	if progress < rise_share:
-		var rise := progress / rise_share
-		return 1.0 - (1.0 - rise) * (1.0 - rise)
-	var fall := (progress - rise_share) / (1.0 - rise_share)
-	return 1.0 - fall * fall * fall
-
-
 func _land() -> void:
-	_phase = Phase.READY
-	player.set_model_height(0.0)
 	_impact_center = player.global_position
 	_impact_radius = radius * player.area_multiplier
-	var hit := _blast(_impact_center, _impact_radius, damage * damage_scale(), knockback, true)
+	var share := again_share if _is_second else 1.0
+	var hit := _blast(_impact_center, _impact_radius, damage * share * damage_scale(), knockback, true)
 	for enemy in hit:
 		if enemy.is_alive:
 			enemy.freeze(stun_duration, Enemy.Hold.STUN)
-	SkyfallFx.impact(_impact_center, _impact_radius, crater_duration if choice == "a" else 0.0)
+	SkyfallFx.impact(_impact_center, _impact_radius, crater_duration if form == "a" else 0.0)
 	Audio.play("slam", 0.75, 4.0)
 	Audio.play("thunder", 0.6, -2.0)
 	Game.shake(0.7)
 	if not hit.is_empty():
 		Game.hit_stop(0.08)
-	if choice == "a":
+	if form == "a":
 		_crater_left = crater_duration
 		_crater_timer = crater_tick
-	elif choice == "b":
+	elif form == "b":
 		_second_left = second_delay
+	elif form == "c" and not _is_second:
+		_again_left = again_time
 
 
 ## Molten Crater: enemies standing in the crater burn every tick.

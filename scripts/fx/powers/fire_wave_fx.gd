@@ -71,6 +71,38 @@ static func play(origin: Vector3, direction: Vector3, reach: float, half_angle: 
 	fx.free_later(SWEEP + COOLING * 0.85 + FADING + 0.05, [scorch])
 
 
+## Dragon's Breath, as long as he breathes it: a stream of flame out of the hand, out to reach (m) within half_angle, that
+## billows at its end and throws embers and soot. Called every step (delta s).
+static func breathe(origin: Vector3, direction: Vector3, reach: float, half_angle: float, delta: float) -> void:
+	var fx := PowerFx.node()
+	var hand := origin + direction * HAND_FORWARD + Vector3.UP * HAND_HEIGHT
+	var life := 0.42
+	for i in _so_many(70.0 * delta):
+		var way := direction.rotated(Vector3.UP, randf_range(-half_angle, half_angle) * sqrt(randf()))
+		fx.emit(&"fireball", hand + way * randf_range(0.0, 0.3), Vector2.ONE * randf_range(0.7, 1.5), way * reach / life * randf_range(0.7, 1.0)
+				+ Vector3.DOWN * randf_range(0.6, 2.2), life * randf_range(0.8, 1.1), randf_range(-3.0, 3.0))
+	for i in _so_many(26.0 * delta):
+		var way := direction.rotated(Vector3.UP, randf_range(-half_angle, half_angle))
+		var size := randf_range(1.0, 1.7)
+		fx.emit(&"fire", origin + way * reach * randf_range(0.35, 0.95), Vector2(size, size * 1.2), way * randf_range(1.5, 3.5) + Vector3.UP * 0.6,
+				randf_range(0.35, 0.65), randf_range(-0.5, 0.5))
+	for i in _so_many(60.0 * delta):
+		var way := direction.rotated(Vector3.UP, randf_range(-half_angle, half_angle) * 1.1)
+		fx.emit_streak(&"embers", hand + way * randf_range(0.5, reach * 0.6), 0.04, 0.22, way * randf_range(6.0, 15.0) + Vector3.UP * randf_range(-1.0, 2.5),
+				randf_range(0.4, 0.9))
+	for i in _so_many(9.0 * delta):
+		var way := direction.rotated(Vector3.UP, randf_range(-half_angle, half_angle))
+		fx.emit(&"soot", origin + way * reach * randf_range(0.7, 1.05) + Vector3.UP * 1.2, Vector2.ONE * randf_range(1.5, 2.4), way * 1.4 + Vector3.UP * 1.5,
+				randf_range(1.0, 1.7), randf_range(-0.5, 0.5))
+	if randf() < 12.0 * delta:
+		fx.flare(origin + direction * reach * randf_range(0.3, 0.6) + Vector3.UP * 1.4, LIGHT, randf_range(2.6, 4.0), reach * 1.1, 0.22)
+
+
+## A whole number that comes out at expected in the long run.
+static func _so_many(expected: float) -> int:
+	return int(expected + randf())
+
+
 ## How far the wave has rolled (m) at time s.
 static func _front(time: float, reach: float) -> float:
 	return reach * (1.0 - exp(-DRAG * time)) / (1.0 - exp(-DRAG * SWEEP))

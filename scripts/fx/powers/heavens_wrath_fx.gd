@@ -89,6 +89,17 @@ static func strike(center: Vector3, radius: float) -> void:
 					Vector2.ONE * randf_range(0.9, 1.5), Vector3.UP * randf_range(0.5, 1.0), randf_range(1.4, 2.2), randf_range(-0.4, 0.4)))
 
 
+## Open Sky: one bolt comes down on `at`.
+static func bolt(at: Vector3) -> void:
+	var fx := PowerFx.node()
+	fx.lightning(at + Vector3(randf_range(-2.0, 2.0), SKY, randf_range(-2.0, 2.0)), at, [0.0, 0.06], 0.2, {"width": 1.0, "stray": 1.7, "color": HOLY, "intensity": 1.0})
+	fx.flare(at + Vector3.UP * 2.0, GLARE, 6.0, 9.0, 0.3)
+	fx.shockwave(at, 2.0, 0.24, HOLY, 0.03, 0.6, 0.3)
+	fx.spray(&"sparks", at + Vector3.UP * 0.3, 10, Vector2(2.0, 6.0), Vector2(1.0, 6.0), 0.05, 0.4, Vector2(0.3, 0.6), SPARK)
+	_scatter(fx, at, 5)
+	fx.emit(&"smoke", at + Vector3.UP * 0.3, Vector2.ONE * 1.3, Vector3.UP * 0.8, 1.4, 0.3)
+
+
 ## The figure burned into the ground: light runs out along it and cools, slabs torn up in its middle.
 static func _burned(fx: PowerFx, center: Vector3, radius: float) -> void:
 	var figure := fx.ground(PowerFx.BURN, center, Vector3.FORWARD, radius + 0.6, PI, 0,

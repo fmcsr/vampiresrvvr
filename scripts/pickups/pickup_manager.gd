@@ -5,7 +5,7 @@ extends Node3D
 ## - souls (XP): pale grey-violet wisps that rise out of a body and hover there, flickering;
 ## - gold: small heaps of coins that hop out and lie glinting on the ground;
 ## - health globes: blood-red orbs that heal; they come to the hero only while it is hurt;
-## - healing potions (red flasks): they come to the hero while it has room for one (Player.MAX_POTIONS);
+## - healing potions (red flasks): they come to the hero while it has room for one (Player.max_potions());
 ## - items (their base's model: a sword or an axe, a cap or a helm, a robe, gloves, boots, a ring..., under a
 ##   beam in their rarity's color):
 ##   they come to the hero if it can take them (RunDirector.can_take: worn at once in an empty or
@@ -24,7 +24,7 @@ const BEAM_SHADER := preload("res://shaders/fx/light_beam.gdshader")
 const HOVER := [0.6, 0.0, 0.42, 0.0, 0.0]
 const POTION_SIZE := 2.0
 ## Items lie on the ground ITEM_SIZE times their size, kept between ITEM_GROUND_SIZE.x and .y m long
-## (a ring grows to be seen, a staff is cut down).
+## (a ring grows to be seen, a spear is cut down).
 const ITEM_SIZE := 1.5
 const ITEM_GROUND_SIZE := Vector2(0.6, 1.6)
 ## How far a helmet or boots on the ground are tipped back, to show the camera their face or side (rad).
@@ -97,7 +97,9 @@ func _ready() -> void:
 	# Every item model dressed now, not when the first one drops.
 	for slot: String in ItemGenerator.BASES:
 		for base: String in ItemGenerator.BASES[slot]:
-			PropLook.item_mesh(base)
+			PropLook.ground_mesh(base)
+	for bough: String in Rune.KINDS:
+		PropLook.ground_mesh("rune_" + bough)
 	_beam_mesh.top_radius = BEAM_RADIUS
 	_beam_mesh.bottom_radius = BEAM_RADIUS * 1.6
 	_beam_mesh.height = BEAM_HEIGHT
@@ -155,7 +157,7 @@ func spawn_item(at: Vector3, item: Item, dropped := false) -> void:
 	var pickup := _take(Kind.ITEM)
 	pickup.item = item
 	pickup.held_off = dropped
-	var mesh := PropLook.item_mesh(item.base)
+	var mesh := PropLook.ground_mesh(item.model())
 	pickup.mesh = mesh
 	pickup.basis = _ground_basis(item.slot)
 	var length := mesh.get_aabb().get_longest_axis_size()
@@ -281,7 +283,7 @@ func _can_pull(pickup: Pickup, hurt: bool) -> bool:
 		Kind.GOLD:
 			return pickup.settled
 		Kind.POTION:
-			return pickup.settled and Game.player.potions < Player.MAX_POTIONS
+			return pickup.settled and Game.player.potions < Player.max_potions()
 		Kind.ITEM:
 			return pickup.settled and Game.director != null and Game.director.can_take(pickup.item)
 	return pickup.settled and hurt

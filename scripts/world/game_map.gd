@@ -36,15 +36,25 @@ const LAVA_BOSS_SHARE := 0.02
 const LAVA_AFTERBURN := 1.0
 ## The lava grid reaches this far past the playable edge (cracks run under the walls).
 const LAVA_MARGIN := 3.0
-## Fire lights by kind (the layout lists where they are). None casts shadows.
+## Fire lights by kind (the layout lists where they are; the lava's own follow it, LAVA_LIGHT_STEP m apart and
+## LAVA_LIGHT_HEIGHT m over it). haze: how brightly the air about one glows. Those farther than LIGHT_REACH m from the
+## camera go out over LIGHT_FADE m.
 const LIGHTS := {
-	"lava": {"color": Color(1.0, 0.42, 0.14), "energy": 2.0, "range": 9.0},
-	"forge": {"color": Color(1.0, 0.56, 0.26), "energy": 2.8, "range": 10.0},
-	"keep": {"color": Color(1.0, 0.56, 0.26), "energy": 2.4, "range": 9.0},
-	"sea": {"color": Color(1.0, 0.32, 0.1), "energy": 5.0, "range": 40.0},
-	"pit": {"color": Color(1.0, 0.55, 0.25), "energy": 2.2, "range": 7.0},
-	"torch": {"color": Color(1.0, 0.58, 0.28), "energy": 3.5, "range": 9.0},
+	"lava": {"color": Color(1.0, 0.3, 0.07), "energy": 3.0, "range": 7.5, "haze": 1.2},
+	"forge": {"color": Color(1.0, 0.56, 0.26), "energy": 6.0, "range": 13.0, "haze": 1.5},
+	"keep": {"color": Color(1.0, 0.56, 0.26), "energy": 6.0, "range": 13.0, "haze": 1.5},
+	"sea": {"color": Color(1.0, 0.3, 0.08), "energy": 4.0, "range": 40.0, "haze": 1.0},
+	"pit": {"color": Color(1.0, 0.55, 0.25), "energy": 5.5, "range": 11.0, "haze": 1.5},
+	"torch": {"color": Color(1.0, 0.58, 0.28), "energy": 5.5, "range": 11.0, "haze": 2.0},
 }
+const LAVA_LIGHT_STEP := 5.0
+const LAVA_LIGHT_HEIGHT := 0.8
+const LIGHT_REACH := 46.0
+const LIGHT_FADE := 8.0
+## The fires nearest to the hero (this many, within SHADOW_REACH m) cast shadows; they come and go over SHADOW_FADE s.
+const SHADOWED := 2
+const SHADOW_REACH := 15.0
+const SHADOW_FADE := 0.6
 ## The scanned rocks the layout scatters, lightened by art/blender/scan_props.py. They are drawn
 ## darker, like the fortress's basalt, in squares SCATTER_CELL m across, so only the squares near
 ## the camera are drawn.
@@ -92,8 +102,10 @@ const KIT_SURFACES := {
 	"coals": preload("res://materials/camp/coals.tres"),
 	"flame": preload("res://materials/camp/flame.tres"),
 }
-## Pieces lying lower than this (m) cast no shadow: bones, lost swords, bedrolls.
+## Pieces lying lower than this (m) cast no shadow (bones, lost swords, bedrolls), nor do those that hold a flame:
+## it would throw theirs, huge, over the ground.
 const LOW_PIECE := 0.35
+const FLAME_HOLDERS: Array[String] = ["ruins/sconce"]
 ## The fort kit's pale stone (art/blender/fort_kit.py), sooted down to the fortress's.
 const FORT_TINT := Color(0.5, 0.46, 0.44)
 ## Seconds between the flames rising from each burning fire pit, and from each wall torch, forge and the
@@ -137,6 +149,8 @@ var _navigation_ready := false
 var _lava_timer := 0.0
 var _lights: Array[OmniLight3D] = []
 var _light_energy := PackedFloat32Array()
+## The lights whose fire can cast shadows.
+var _fires: Array[OmniLight3D] = []
 var _time := 0.0
 
 
@@ -153,7 +167,9 @@ func _ready() -> void:
 	for entry: Dictionary in data["colliders"]:
 		_add_collider(entry)
 	for entry: Dictionary in data["lights"]:
-		_add_light(entry["kind"], _vector3(entry["at"]))
+		if entry["kind"] != "lava":
+			_add_light(entry["kind"], _vector3(entry["at"]))
+	_light_lava(data["lava_cracks"], data["lava_rings"])
 	_scenery = Node3D.new()
 	_scenery.name = "Scenery"
 	add_child(_scenery)
@@ -175,6 +191,7 @@ func _process(delta: float) -> void:
 	for i in _lights.size():
 		var phase := _time * 6.0 + i * 11.3
 		_lights[i].light_energy = _light_energy[i] * (0.9 + 0.07 * sin(phase) + 0.04 * sin(phase * 2.7 + 1.3))
+	_cast_shadows(delta)
 	_pit_timer -= delta
 	if _pit_timer <= 0.0 and not _pits.is_empty() and Game.world:
 		_pit_timer = PIT_FLAME_INTERVAL
@@ -256,10 +273,10 @@ func _make_ash() -> GPUParticles3D:
 	process.scale_min = 0.6
 	process.scale_max = 1.4
 	var colors := Gradient.new()
-	colors.set_color(0, Color(0.6, 0.58, 0.56, 0.0))
-	colors.add_point(0.15, Color(0.6, 0.58, 0.56, 0.75))
-	colors.add_point(0.85, Color(0.55, 0.53, 0.52, 0.75))
-	colors.set_color(colors.get_point_count() - 1, Color(0.5, 0.48, 0.47, 0.0))
+	colors.set_color(0, Color(0.13, 0.12, 0.12, 0.0))
+	colors.add_point(0.15, Color(0.13, 0.12, 0.12, 0.8))
+	colors.add_point(0.85, Color(0.12, 0.11, 0.11, 0.8))
+	colors.set_color(colors.get_point_count() - 1, Color(0.1, 0.1, 0.1, 0.0))
 	var ramp := GradientTexture1D.new()
 	ramp.gradient = colors
 	process.color_ramp = ramp
@@ -417,17 +434,7 @@ func _place_props(props: Array) -> void:
 		if entry.get("breakable", false):
 			breakable_props.append(entry)
 			continue
-		var model: String = entry["model"]
-		var node := (load(PROP_MODELS.get(model, "res://models/%s.gltf" % model)) as PackedScene).instantiate() as Node3D
-		if model.begins_with("camp/") or model.begins_with("ruins/"):
-			_dress(node)
-		elif model.begins_with("fort/"):
-			PropLook.tint(node, FORT_TINT)
-		elif model in WOODEN_PROPS:
-			PropLook.tint(node, PropLook.wood_tint(model))
-		elif SOOTED.has(model):
-			PropLook.tint(node, SOOTED[model])
-			_dress(node, false)
+		var node := make_piece(entry["model"])
 		node.position = _vector3(entry["at"])
 		node.rotation.y = float(entry["yaw"])
 		var size: Variant = entry["scale"]
@@ -435,6 +442,25 @@ func _place_props(props: Array) -> void:
 		_scenery.add_child(node)
 		if entry["fire"]:
 			_pits.append(node.position)
+
+
+## A piece that stands on a map (a name in PROP_MODELS or a path under res://models/), with the surfaces it wears
+## here.
+static func make_piece(model: String) -> Node3D:
+	var node := (load(PROP_MODELS.get(model, "res://models/%s.gltf" % model)) as PackedScene).instantiate() as Node3D
+	if model.begins_with("camp/") or model.begins_with("ruins/"):
+		_dress(node)
+		if model in FLAME_HOLDERS:
+			for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif model.begins_with("fort/"):
+		PropLook.tint(node, FORT_TINT)
+	elif model in WOODEN_PROPS:
+		PropLook.tint(node, PropLook.wood_tint(model))
+	elif SOOTED.has(model):
+		PropLook.tint(node, SOOTED[model])
+		_dress(node, false)
+	return node
 
 
 ## Gives every part of a piece of the camp or the ruins the surface it names; all of them must (a scan
@@ -456,11 +482,58 @@ func _add_light(kind: String, at: Vector3) -> void:
 	light.light_color = look["color"]
 	light.light_energy = look["energy"]
 	light.omni_range = look["range"]
-	light.omni_attenuation = 1.2
+	light.omni_attenuation = 1.4
+	light.light_volumetric_fog_energy = look["haze"]
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = LIGHT_REACH
+	light.distance_fade_length = LIGHT_FADE
 	light.shadow_enabled = false
+	light.shadow_opacity = 0.0
 	add_child(light)
 	_lights.append(light)
 	_light_energy.append(look["energy"])
+	if kind != "lava" and kind != "sea":
+		_fires.append(light)
+
+
+## The lava lights what stands beside it, all along its way but not on its bridges.
+func _light_lava(cracks: Array, rings: Array) -> void:
+	var places: Array[Vector2] = []
+	for crack: Dictionary in cracks:
+		var points: Array = crack["points"]
+		var left := LAVA_LIGHT_STEP * 0.5
+		for i in points.size() - 1:
+			var from := Vector2(float(points[i][0]), float(points[i][1]))
+			var to := Vector2(float(points[i + 1][0]), float(points[i + 1][1]))
+			while left < from.distance_to(to):
+				places.append(from.move_toward(to, left))
+				left += LAVA_LIGHT_STEP
+			left -= from.distance_to(to)
+	for ring: Dictionary in rings:
+		var center := Vector2(float(ring["center"][0]), float(ring["center"][1]))
+		var count := roundi(TAU * float(ring["radius"]) / LAVA_LIGHT_STEP)
+		for i in count:
+			places.append(center + Vector2.RIGHT.rotated(TAU * i / count) * float(ring["radius"]))
+	for place in places:
+		var at := Vector3(place.x, LAVA_LIGHT_HEIGHT, place.y)
+		if lava.is_lava(at):
+			_add_light("lava", at)
+
+
+## The fires nearest to the hero cast shadows.
+func _cast_shadows(delta: float) -> void:
+	if Game.player == null:
+		return
+	var hero := Game.player.global_position
+	var near := _fires.filter(func(fire: OmniLight3D) -> bool: return fire.global_position.distance_squared_to(hero) < SHADOW_REACH * SHADOW_REACH)
+	near.sort_custom(func(a: OmniLight3D, b: OmniLight3D) -> bool:
+		return a.global_position.distance_squared_to(hero) < b.global_position.distance_squared_to(hero))
+	for fire in _fires:
+		var place := near.find(fire)
+		var goal := 1.0 if place >= 0 and place < SHADOWED else 0.0
+		if fire.shadow_opacity != goal:
+			fire.shadow_opacity = move_toward(fire.shadow_opacity, goal, delta / SHADOW_FADE)
+			fire.shadow_enabled = fire.shadow_opacity > 0.0
 
 
 ## Bakes the navigation mesh on a worker thread from the colliders and the ground. The ground has no

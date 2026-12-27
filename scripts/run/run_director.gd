@@ -20,7 +20,7 @@ const PORTAL_SPACING := 25.0
 const FINAL_BOSS_ITEMS := 2
 ## Healing potions every boss leaves when it dies.
 const BOSS_POTIONS := 3
-## How many found items the run's bag holds.
+## How many found items the run's bag holds (Deep Bag: more).
 const BAG_SIZE := 12
 ## The clock ticks every second for the last this many seconds before the gate closes.
 const TICK_SECONDS := 10
@@ -65,6 +65,11 @@ var _portal_request := PortalRequest.NONE
 var _has_last_portal := false
 var _last_portal_position := Vector3.ZERO
 var _last_tick := -1
+## Old Map: where the next gate will open, chosen in advance, and the faint sign that marks it.
+var _next_site := Vector3.INF
+var _site_mark: GateMark
+## Dev mode (temporary): the weapons put in the bag to be tried.
+var _dev_weapons: Array[Item] = []
 
 
 func _ready() -> void:
@@ -72,6 +77,14 @@ func _ready() -> void:
 	arena.name = "BossArena"
 	add_child(arena)
 	arena.boss_arrived.connect(_on_boss_arrived)
+
+
+## The run has begun (main calls it once everything is in place): what the roots of the core tree have ready.
+func begin() -> void:
+	if Profile.is_awake("ash_road"):
+		_portal_request = PortalRequest.EARLY
+	else:
+		_mark_next_site(PortalRequest.EARLY)
 
 
 func _physics_process(delta: float) -> void:
@@ -101,6 +114,19 @@ func _physics_process(delta: float) -> void:
 			end_run(false, "The gate closed")
 
 
+## How many items the bag holds.
+static func bag_size() -> int:
+	return BAG_SIZE + roundi(Profile.root_value("deep_bag"))
+
+
+## Victory Feast: a boss or an elite has fallen.
+func feast() -> void:
+	if Profile.is_awake("victory_feast"):
+		var player := Game.player
+		player.heal(player.max_health * Profile.root_value("victory_feast"))
+		RuleFx.feast(player.global_position + player.facing_direction() * 1.5, player)
+
+
 ## The Gold find bonus is applied here; returns the gold added. announce: show it above `at` (the
 ## pickups show a run of small heaps as one sum instead).
 func add_gold(amount: int, at: Vector3, announce := true) -> int:
@@ -116,7 +142,7 @@ func add_gold(amount: int, at: Vector3, announce := true) -> int:
 ## An item can be taken if it's worn at once (its slot empty, or holding broken armor) or the bag
 ## has room.
 func can_take(item: Item) -> bool:
-	return _wears_at_once(item) or items.size() < BAG_SIZE
+	return _wears_at_once(item) or items.size() < bag_size()
 
 
 ## A found item: worn at once if its slot is empty or holds broken armor (which goes into the bag
@@ -125,11 +151,11 @@ func take_item(item: Item, at: Vector3) -> bool:
 	var text := item.title
 	if _wears_at_once(item):
 		var old := Profile.wear(item.slot, item)
-		if old and items.size() < BAG_SIZE:
+		if old and items.size() < bag_size():
 			items.append(old)
 		Game.player.refresh_equipment()
 		text = "%s (worn)" % item.title
-	elif items.size() < BAG_SIZE:
+	elif items.size() < bag_size():
 		items.append(item)
 	else:
 		return false
@@ -140,14 +166,9 @@ func take_item(item: Item, at: Vector3) -> bool:
 	return true
 
 
-## Kept for callers that hand over an item directly (a test, a reward).
-func add_item(item: Item, at: Vector3) -> void:
-	take_item(item, at)
-
-
 ## Inventory: wears an item from the bag; what was worn there goes into the bag in its place.
 func wear_from_bag(item: Item) -> void:
-	if not items.has(item):
+	if not items.has(item) or item.is_rune():
 		return
 	items.erase(item)
 	var old := Profile.wear(item.slot, item)
@@ -161,7 +182,7 @@ func wear_from_bag(item: Item) -> void:
 ## Inventory: takes off what's worn in slot into the bag; false if the bag is full.
 func take_off(slot: String) -> bool:
 	var worn: Item = Profile.equipped.get(slot)
-	if worn == null or items.size() >= BAG_SIZE:
+	if worn == null or items.size() >= bag_size():
 		return false
 	Profile.wear(slot, null)
 	items.append(worn)
@@ -187,7 +208,30 @@ func drop(item: Item) -> bool:
 	return true
 
 
+## Dev mode (temporary): one of every kind of weapon that isn't in his hand goes into the bag, to be tried.
+func add_dev_weapons() -> void:
+	for kind: String in ItemGenerator.BASES["weapon"]:
+		if kind != HeroLook.weapon_worn():
+			_dev_weapons.append(ItemGenerator.roll(Item.Rarity.MAGIC, "weapon", kind))
+	items.append_array(_dev_weapons)
+	loot_changed.emit()
+
+
+## Dev mode (temporary): the next kind of weapon there is in the bag takes the place of the one in his hand.
+func next_dev_weapon() -> void:
+	var kinds: Array = ItemGenerator.BASES["weapon"]
+	var held := kinds.find(HeroLook.weapon_worn())
+	for step in range(1, kinds.size()):
+		for item in items:
+			if item.base == kinds[(held + step) % kinds.size()]:
+				wear_from_bag(item)
+				Game.announce(item.base)
+				return
+
+
 func _wears_at_once(item: Item) -> bool:
+	if item.is_rune():
+		return false
 	var worn: Item = Profile.equipped.get(item.slot)
 	return worn == null or worn.is_broken()
 
@@ -197,6 +241,8 @@ func end_run(success: bool, reason: String) -> void:
 		return
 	_ended = true
 	countdown_left = -1.0
+	for item in _dev_weapons:
+		items.erase(item)
 	if success:
 		Audio.play("extract")
 	Audio.play_music("")
@@ -231,6 +277,10 @@ func _on_boss_died(enemy: Enemy) -> void:
 	Game.pickups.spawn_xp(at, boss.boss_type.xp_value)
 	for i in BOSS_POTIONS:
 		Game.pickups.spawn_potion(at)
+	feast()
+	var rune := ItemGenerator.roll_rune(ItemGenerator.Source.FINAL_BOSS if boss.boss_type.is_final else ItemGenerator.Source.MINI_BOSS)
+	if rune:
+		Game.pickups.spawn_item(at, rune)
 	if boss.boss_type.is_final:
 		core_secured = true
 		secured_cores += boss.boss_type.core_reward
@@ -264,11 +314,36 @@ func _open_portal(is_final: bool) -> void:
 		portal.close()
 	portal = ExitPortal.new()
 	portal.is_final = is_final
-	portal.position = _pick_portal_point(is_final)
+	portal.channel_time *= 1.0 - Profile.root_value("open_road")
+	portal.position = _next_site if _next_site != Vector3.INF else _pick_portal_point(is_final)
+	_next_site = Vector3.INF
+	if _site_mark:
+		_site_mark.end()
+		_site_mark = null
 	add_child(portal)
 	portal.extracted.connect(end_run.bind(true, "Escaped"))
 	Fx.burst(&"glints", portal.global_position + Vector3.UP, portal.color())
 	Audio.play("gong")
+	if not is_final:
+		_mark_next_site(PortalRequest.FINAL if _next_mini_boss >= mini_bosses.size() else PortalRequest.EARLY)
+
+
+## Old Map: chooses where the next gate opens now and marks it.
+func _mark_next_site(request: PortalRequest) -> void:
+	if not Profile.is_awake("old_map") or core_secured:
+		return
+	_has_last_portal = portal != null
+	if portal:
+		_last_portal_position = portal.global_position
+	_next_site = _pick_portal_point(request == PortalRequest.FINAL)
+	_site_mark = GateMark.new()
+	_site_mark.position = _next_site
+	add_child(_site_mark)
+
+
+## Where the next gate will open, or INF if that isn't known.
+func next_site() -> Vector3:
+	return _next_site
 
 
 func _pick_portal_point(is_final: bool) -> Vector3:

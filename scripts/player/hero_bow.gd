@@ -1,19 +1,20 @@
 class_name HeroBow
 extends BoneAttachment3D
 ## The bow Piercing Arrow calls into the hero's left hand to shoot once (models/hero/bow.gltf, built by
-## art/blender/bow.py). It follows the Bow clip: it takes shape out of light from the grip outward, bends
-## as the right hand brings the string back with an arrow on it, snaps straight when the arrow leaves, and
-## burns away. The weapon in the right hand is put away meanwhile. Frees itself.
+## art/blender/bow.py), dark lacquer under worn gold leaf. It follows the Bow clip: it takes shape out of light from
+## the grip outward, bends as the right hand brings the string back with an arrow on it, stays bent as long as he
+## holds it there, snaps straight when the arrow leaves, and burns away. The weapon in the right hand is put away
+## meanwhile. Frees itself.
 
 const MODEL := preload("res://models/hero/bow.gltf")
 const SHADER := preload("res://shaders/fx/bow.gdshader")
 const STRING_SHADER := preload("res://shaders/fx/bow_string.gdshader")
 const CLIP := &"Bow"
-const LIGHT := Color(0.62, 0.92, 0.72)
-## (color, metallic, roughness) of what the model's parts are made of.
+const LIGHT := Color(1.0, 0.72, 0.3)
+## What the model's parts are made of: (color, metallic, roughness, how much gold leaf lies over it).
 const PARTS := {
-	"wood": [Color(0.17, 0.115, 0.075), 0.0, 0.55], "horn": [Color(0.36, 0.31, 0.23), 0.0, 0.4], "leather": [Color(0.13, 0.085, 0.06), 0.0, 0.7],
-	"steel": [Color(0.42, 0.43, 0.46), 0.8, 0.4], "feather": [Color(0.62, 0.62, 0.56), 0.0, 0.9], "rune": [LIGHT, 0.0, 0.5],
+	"wood": [Color(0.09, 0.03, 0.022), 0.0, 0.32, 0.62], "horn": [Color(0.5, 0.43, 0.32), 0.0, 0.4, 0.45], "leather": [Color(0.24, 0.03, 0.025), 0.0, 0.65, 0.0],
+	"steel": [Color(1.0, 0.71, 0.29), 0.95, 0.25, 1.0], "feather": [Color(0.86, 0.8, 0.66), 0.0, 0.9, 0.3], "rune": [LIGHT, 0.0, 0.5, 0.0],
 }
 ## The model's space is Blender's turned to stand up in Godot; the hand's bone is still Blender's.
 const TO_BONE := Basis(Vector3(1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, -1.0, 0.0))
@@ -86,7 +87,7 @@ func _ready() -> void:
 		half.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_bow.add_child(half)
 		_strings.append(half)
-	ModelTools.light_as_character(model)
+	ModelTools.light_as_character(model, ModelTools.CHARACTER_LAYERS | ModelTools.HERO_LAYER)
 	if _weapon:
 		_weapon.visible = false
 	_pose()
@@ -98,10 +99,12 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	_time += delta
-	# (A strike or a cast that cuts the shot short takes the bow away early.)
-	if _time > 0.05 and _animator.shown_strike() != CLIP:
-		_time = maxf(_time, BURN_FROM)
+	var at := _animator.time_in(CLIP)
+	if at >= 0.0:
+		_time = at
+	else:
+		# (A strike or a cast that cuts the shot short takes the bow away early.)
+		_time = maxf(_time + delta, BURN_FROM)
 		release()
 	if _time >= BURNT:
 		queue_free()
@@ -164,6 +167,7 @@ static func _dress(mesh: MeshInstance3D, axis: Vector3, extent: float) -> Array[
 		material.set_shader_parameter("albedo", look[0])
 		material.set_shader_parameter("metallic", look[1])
 		material.set_shader_parameter("roughness", look[2])
+		material.set_shader_parameter("gilded", look[3])
 		material.set_shader_parameter("rune", 1.0 if name == "rune" else 0.0)
 		material.set_shader_parameter("light_color", LIGHT)
 		material.set_shader_parameter("axis", axis)

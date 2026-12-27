@@ -37,22 +37,28 @@ TRIANGLES = [("tooth", 10), ("Mandible", 340), ("maxilla", 200), ("Frontal|parie
              (".", 14)]
 
 
+def scans(archive):
+    """(English name, path) of every scan in it."""
+    for path in archive.namelist():
+        if path.endswith(".obj"):
+            with archive.open(path) as file:
+                head = file.read(1500).decode("utf8", "replace")
+            found = re.search(r"English name\s*:\s*(.*)", head)
+            if found:
+                yield found.group(1).strip(), path
+
+
 def _names():
     """Scan file of every bone, by its English name."""
     names = {}
     with zipfile.ZipFile(SCAN) as archive:
-        for path in archive.namelist():
-            if path.endswith(".obj"):
-                with archive.open(path) as file:
-                    head = file.read(1500).decode("utf8", "replace")
-                found = re.search(r"English name\s*:\s*(.*)", head)
-                if found:
-                    names.setdefault(found.group(1).strip(), path)
+        for name, path in scans(archive):
+            names.setdefault(name, path)
     return names
 
 
-def _mesh(archive, path, name, triangles):
-    """One bone as a light mesh, in metres."""
+def scan(archive, path, name, triangles=20000):
+    """One scan as a mesh of no more triangles than that, in metres."""
     vertices, faces = [], []
     for line in archive.read(path).decode("utf8", "replace").splitlines():
         if line.startswith("v "):
@@ -111,7 +117,7 @@ def load(detail=1.0, light_skull=False):
     with zipfile.ZipFile(SCAN) as archive:
         for name in wanted:
             if name in names:
-                bones[name] = _mesh(archive, names[name], name, 1 << 30 if whole.search(name) else triangles_for(name, detail))
+                bones[name] = scan(archive, names[name], name, 1 << 30 if whole.search(name) else triangles_for(name, detail))
     return bones
 
 

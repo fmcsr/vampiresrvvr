@@ -5,14 +5,14 @@ extends RefCounted
 ## combat's own looks are in scripts/fx/powers/ and scripts/fx/combat/.
 
 const GROUND_HEIGHT := 0.06
-## How long a Sword Rain sword (or a volley arrow) takes to reach the ground (s).
-const SWORD_DROP_TIME := 0.12
+## How long a volley's arrows take to reach the ground (s).
+const VOLLEY_DROP_TIME := 0.12
 const ARROWS_PER_CIRCLE := 4
 ## Floating texts within TEXT_STACK_REACH m of each other and TEXT_STACK_TIME s apart stack up
 ## TEXT_STACK_STEP m each.
 const TEXT_STACK_TIME := 0.6
 const TEXT_STACK_REACH := 1.5
-const TEXT_STACK_STEP := 0.55
+const TEXT_STACK_STEP := 1.05
 
 ## The floating texts that came up a moment ago: [where, when].
 static var _recent_texts: Array = []
@@ -75,7 +75,7 @@ static func floating_text(at: Vector3, text: String, color: Color) -> void:
 	label.font = UiTheme.title_font(800)
 	label.font_size = 56
 	label.outline_size = 14
-	label.pixel_size = 0.012
+	label.pixel_size = 0.0095
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -88,7 +88,7 @@ static func floating_text(at: Vector3, text: String, color: Color) -> void:
 	tween.chain().tween_callback(label.queue_free)
 
 
-## Arrows falling into a circle (the Grave Warden's volley); they land SWORD_DROP_TIME after the
+## Arrows falling into a circle (the Grave Warden's volley); they land VOLLEY_DROP_TIME after the
 ## call and stay stuck in the ground for a moment.
 static func arrow_rain(center: Vector3, radius: float, color: Color) -> void:
 	var shaft := BoxMesh.new()
@@ -100,7 +100,7 @@ static func arrow_rain(center: Vector3, radius: float, color: Color) -> void:
 		var node := _spawn(shaft, unshaded_material(bright, true), spot + Vector3.UP * 7.0)
 		node.rotation = Vector3(randf_range(-0.2, 0.2), 0.0, randf_range(-0.2, 0.2))
 		var tween := node.create_tween()
-		tween.tween_property(node, "position:y", node.position.y - 6.5, SWORD_DROP_TIME).set_ease(Tween.EASE_IN)
+		tween.tween_property(node, "position:y", node.position.y - 6.5, VOLLEY_DROP_TIME).set_ease(Tween.EASE_IN)
 		tween.tween_interval(0.35)
 		tween.tween_property(node.material_override, "albedo_color:a", 0.0, 0.3)
 		tween.tween_callback(node.queue_free)

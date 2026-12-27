@@ -65,8 +65,8 @@ background_color = Color(0.015, 0.012, 0.012, 1)
 sky = SubResource("Sky_night")
 reflected_light_source = 2
 ambient_light_source = 2
-ambient_light_color = Color(0.45, 0.47, 0.56, 1)
-ambient_light_energy = 0.55
+ambient_light_color = Color(0.36, 0.45, 0.66, 1)
+ambient_light_energy = 0.26
 tonemap_mode = 4
 tonemap_exposure = 1.5
 ssao_enabled = true
@@ -79,11 +79,11 @@ fog_enabled = true
 fog_light_color = Color(0.07, 0.055, 0.05, 1)
 fog_density = 0.003
 volumetric_fog_enabled = true
-volumetric_fog_density = 0.005
+volumetric_fog_density = 0.007
 volumetric_fog_albedo = Color(0.62, 0.56, 0.52, 1)
 volumetric_fog_length = 64.0
 adjustment_enabled = true
-adjustment_contrast = 1.16
+adjustment_contrast = 1.2
 adjustment_saturation = 1.0
 
 [node name="Main" type="Node3D"]
@@ -94,19 +94,21 @@ environment = SubResource("Environment_night")
 
 [node name="Moon" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-50, -35, 0)
-light_color = Color(0.6, 0.67, 0.86, 1)
-light_energy = 1.6
+light_color = Color(0.5, 0.63, 0.95, 1)
+light_energy = 0.7
+light_volumetric_fog_energy = 0.25
 sky_mode = 1
 shadow_enabled = true
-shadow_opacity = 0.9
 shadow_blur = 1.6
-directional_shadow_max_distance = 60.0
+directional_shadow_mode = 0
+directional_shadow_max_distance = 48.0
 
 [node name="CharacterRim" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-38, 160, 0)
 light_color = Color(0.7, 0.78, 1, 1)
-light_energy = 1.6
+light_energy = 0.9
 light_specular = 0.7
+light_volumetric_fog_energy = 0.0
 light_cull_mask = 2
 sky_mode = 1
 

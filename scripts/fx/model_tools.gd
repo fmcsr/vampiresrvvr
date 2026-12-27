@@ -6,6 +6,9 @@ extends RefCounted
 ## shines on nothing else, so they stand out from the dark ground; the light a boss or an elite carries
 ## leaves it out (CorruptedLook).
 const CHARACTER_LAYERS := 0b10
+## The hero is on this one too: a small light of his own (HeroLight in player.tscn) keeps his dark clothes from
+## drowning in the night.
+const HERO_LAYER := 0b100
 ## Which parts of a model (by the mesh's name) are cloth, and which are wood and metal; the rest is bone.
 ## A merged mesh keeps it in its vertices' color (red: BONE, CLOTH or GEAR), for the way each burns.
 const CLOTH_PARTS: Array[String] = ["Mantle", "Skirt", "Hood"]
@@ -15,10 +18,10 @@ const CLOTH := 0.5
 const GEAR := 1.0
 
 
-## Puts every mesh of a character on the characters' render layer.
-static func light_as_character(model: Node) -> void:
+## Puts every mesh of a character on the characters' render layer, or on more.
+static func light_as_character(model: Node, layers := CHARACTER_LAYERS) -> void:
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		mesh.layers = CHARACTER_LAYERS
+		mesh.layers = layers
 
 
 ## Fur is cut out of its texture: this lets the multisampling smooth the cuts, which would crawl otherwise.

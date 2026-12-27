@@ -12,13 +12,18 @@ angles in degrees):
               ahead and + is left, reach 1 is a straight arm
   elbow_r/_l  turns the elbow about the line from shoulder to wrist (0: it hangs down and out)
   blade       (azimuth, elevation) the weapon in the right hand points
+  blade_l     (azimuth, elevation) a second weapon in the left hand points, as far as blade_l_on (0..1) says
   hand_l, palm_l  (azimuth, elevation) the left hand's fingers point and its palm faces, as far as
               hand_l_on (0..1) says; without it the hand goes on from the forearm
+  over        1: the weapon in the right hand is turned over, its blade leaving the fist on the little finger's side
+              (the game turns it, HeroLook.turn_over); it changes from one frame to the next
+  loose       0..1: how far a weapon may point where a wrist can't bend: only in the blink of a cut
   grip        0..1: how far the left hand holds on to the weapon, `grip_at` m along it from the right
   foot_r/_l   (r, f, yaw): where the ball of the foot stands and the way it points
   heel_r/_l   how far the heel is lifted (degrees; negative lifts the toes)
   lift_r/_l   how high the ball of the foot is off the ground (m)
   fist_l      0 open .. 1 closed left hand
+  open_r      0 closed round the weapon .. 1 open right hand
 """
 import math
 
@@ -35,12 +40,29 @@ ELBOW_SHARE = 0.3
 FOREARM_SHARE = 0.55
 # How fast the left hand turns in its wrist while it lets go of the weapon or takes hold (degrees a frame).
 HAND_STEP = 32.0
+# Holding on with the left hand: how often the wrist's place is worked out again, how close the two fists come (m),
+# and from how far a bent wrist (degrees) the haft lies aslant in the palm instead, and by how much at most.
+HOLD_STEPS = 4
+FISTS_APART = 0.1
+# A weapon lies aslant in the fist: it leans so far (degrees) from square across the hand toward the fingers.
+TILT = 20.0
+# How far a wrist bends before it resists, and how much farther at most (degrees): pointing the weapon on along the
+# forearm, and cocking it back.
+POINTING, COCKING, RESISTING = 26.0, 24.0, 13.0
+# With both hands on a haft it lies slanter in them, so it points so much farther along the forearm.
+TWO_HANDED = 14.0
+# How fast (degrees a frame) a weapon that would point along the forearm changes the side of it it lies on.
+SIDE_STEP = 30.0
+# How much farther than the wrist the hand holding on reaches (m).
+HAND_REACH = 0.03
+ASLANT_FROM = 25.0
+ASLANT_MOST = 32.0
 DEFAULTS = {
     "hips": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "chest": (0.0, 0.0, 0.0), "head": (0.0, 0.0, 0.0),
     "arm_r": (-20.0, -70.0, 0.9), "arm_l": (20.0, -70.0, 0.9), "elbow_r": (0.0,), "elbow_l": (0.0,),
-    "blade": (0.0, 30.0), "hand_l": (0.0, 0.0), "palm_l": (-90.0, 0.0), "hand_l_on": (0.0,), "grip": (0.0,), "grip_at": (-0.1,),
+    "blade": (0.0, 30.0), "blade_l": (0.0, 30.0), "blade_l_on": (0.0,), "hand_l": (0.0, 0.0), "palm_l": (-90.0, 0.0), "hand_l_on": (0.0,), "over": (0.0,), "loose": (0.0,), "grip": (0.0,), "grip_at": (-0.1,),
     "foot_r": (0.12, 0.0, -12.0), "foot_l": (-0.12, 0.0, 12.0), "heel_r": (0.0,), "heel_l": (0.0,),
-    "lift_r": (0.0,), "lift_l": (0.0,), "fist_l": (0.5,),
+    "lift_r": (0.0,), "lift_l": (0.0,), "fist_l": (0.5,), "open_r": (0.0,),
 }
 
 
@@ -61,6 +83,13 @@ def turn(yaw, pitch, roll):
             @ Quaternion(Vector((0.0, 1.0, 0.0)), math.radians(-roll)))
 
 
+def held(side, over=False):
+    """The way a weapon in that hand points in the rest pose, and the way the hand's fingers do."""
+    out = -1.0 if side == "r" else 1.0
+    tilt = math.radians(TILT)
+    return Vector((out * math.sin(tilt), math.cos(tilt) * (1.0 if over else -1.0), 0.0)), Vector((out, 0.0, 0.0))
+
+
 def frame(primary, secondary):
     """A right-handed frame: x along primary, z as near to secondary as it gets."""
     x = primary.normalized()
@@ -79,8 +108,8 @@ class Rig:
     """The rig's rest pose, and how a set of channel values poses it."""
 
     def __init__(self, armature, finger_poses):
-        """finger_poses: {"grip": {bone: quaternion}, "open": ..., "fist": ...} local rotations of the
-        right hand's fingers round a weapon and of the left hand open and closed."""
+        """finger_poses: {"grip": {bone: quaternion}, "free": ..., "open": ..., "fist": ...} local rotations of
+        the right hand's fingers round a weapon and open, and of the left hand's open and closed."""
         self.armature = armature
         self.rest = {bone.name: bone.matrix_local.copy() for bone in armature.data.bones}
         self.parent = {bone.name: bone.parent.name if bone.parent else None for bone in armature.data.bones}
@@ -96,6 +125,7 @@ class Rig:
         self.shin = (head["foot_r"] - head["calf_r"]).length
         # The middle of the weapon's grip in the hand bone's space (hero.py: SWORD_OFFSET from its tail).
         self.grip_in_hand = Vector((-0.025, armature.data.bones["hand_r"].length + 0.03, 0.0))
+        self.grip_in_left = Vector((0.025, self.grip_in_hand.y, 0.0))
 
     def _place(self, pose, name, delta):
         """Puts a bone on its parent with the given rotation from its rest orientation (None: it goes on
@@ -131,8 +161,8 @@ class Rig:
         self._place(pose, "neck_01", chest.slerp(head, 0.45))
         self._place(pose, "Head", head)
         grip_point = self._weapon_arm(pose, c, chest, memory)
-        self._free_arm(pose, c, chest, grip_point, memory)
-        notes = {"grip": grip_point, "stretch": max(self._leg(pose, c, side, hips) for side in ("r", "l"))}
+        second = self._free_arm(pose, c, chest, grip_point, memory)
+        notes = {"grip": grip_point, "grip_l": second, "stretch": max(self._leg(pose, c, side, hips) for side in ("r", "l"))}
         for name in self.order:
             if name not in pose:
                 self._place(pose, name, None)
@@ -146,7 +176,8 @@ class Rig:
         if kind not in FINGERS:
             return None
         if name.endswith("_r"):
-            return self.fingers["grip"].get(name)
+            a, b = self.fingers["grip"].get(name), self.fingers["free"].get(name)
+            return a.slerp(b, min(max(c["open_r"][0], 0.0), 1.0)) if a and b else a
         closed = max(c["fist_l"][0], c["grip"][0])
         a, b = self.fingers["open"].get(name), self.fingers["fist"].get(name)
         return a.slerp(b, min(max(closed, 0.0), 1.0)) if a and b else None
@@ -210,73 +241,142 @@ class Rig:
         return forearm, plain
 
     def _reach(self, pose, side, target, direction, chest, elbow, orient, memory):
-        """The arm to a wrist position with the hand as orient(forearm, plain) turns it: the elbow gives
+        """The arm to a wrist position with the hand as orient(forearm, plain, memory) turns it: the elbow gives
         way to a turned hand, and the forearm and the wrist share what's left."""
         forearm, plain = self._arm(pose, side, target, direction, chest, elbow)
-        hand = orient(forearm, plain)
+        hand = orient(forearm, plain, dict(memory))
         swivel = _share(_roll(forearm, plain, hand), ELBOW_SHARE)
         forearm, plain = self._arm(pose, side, target, direction, chest, elbow, swivel, memory)
+        hand = orient(forearm, plain, memory)
         self._place(pose, "lowerarm_" + side, Quaternion(forearm, _share(_roll(forearm, plain, hand), FOREARM_SHARE)) @ plain)
         self._place(pose, "hand_" + side, hand)
 
+    def _in_hand(self, side, forearm, blade, loose, memory, hold=0.0):
+        """The way a weapon really points that is asked to point along blade: as near to that as the wrist bends,
+        past it only as far as loose (0..1) says. hold: how far the other hand is on it too."""
+        across = _across(blade, forearm) if forearm.cross(blade).length > 0.02 else None
+        before = memory.get("side_" + side)
+        if before is not None:
+            before = _across(before, forearm)
+            if across is None:
+                across = before
+            angle = math.atan2(forearm.dot(before.cross(across)), before.dot(across))
+            # Nearly along the forearm any side of it will do, so it hardly changes.
+            most = math.radians(SIDE_STEP) * min(max((forearm.cross(blade).length - 0.05) / 0.4, 0.0), 1.0)
+            across = Quaternion(forearm, min(max(angle, -most), most)) @ before
+        elif across is None:
+            across = _across(UP, forearm)
+        memory["side_" + side] = across
+        wrist = 90.0 - math.degrees(forearm.angle(blade)) - TILT
+        most = POINTING + TWO_HANDED * hold
+        if wrist > most:
+            wrist = most + RESISTING * (1.0 - math.exp((most - wrist) / RESISTING))
+        elif wrist < -COCKING:
+            wrist = -COCKING - RESISTING * (1.0 - math.exp((wrist + COCKING) / RESISTING))
+        bend = math.radians(wrist + TILT)
+        natural = forearm * math.sin(bend) + across * math.cos(bend)
+        return natural.slerp(blade, min(max(loose, 0.0), 1.0)).normalized()
+
+    def _knuckles(self, side, forearm, blade, memory):
+        """Which way the knuckles of a hand holding a weapon along blade face: as near ahead of the forearm as
+        that allows, and carried on from the frame before where the weapon goes on from the forearm and any
+        way would do."""
+        natural = forearm - blade * forearm.dot(blade)
+        strength = natural.length
+        before = memory.get("knuckles_" + side)
+        if before is not None:
+            carried = before - blade * before.dot(blade)
+            carried = carried.normalized() if carried.length > 1e-5 else natural
+            pull = min(max((strength - 0.12) / 0.5, 0.0), 1.0) * 0.35
+            knuckles = _toward(carried, natural.normalized() if strength > 1e-5 else carried, blade, pull)
+        else:
+            knuckles = natural.normalized()
+        memory["knuckles_" + side] = knuckles
+        return knuckles
+
     def _weapon_arm(self, pose, c, chest, memory):
         """The right arm: the wrist where arm_r says, the hand turned so the weapon points along blade,
-        knuckles as near ahead of the forearm as that allows. Returns the weapon's grip and direction."""
+        knuckles as near ahead of the forearm as that allows. With both hands on the weapon it stays where the
+        left one reaches it too. Returns the weapon's grip and direction."""
         azimuth, elevation, reach = c["arm_r"]
         direction = aim(azimuth, elevation)
         shoulder = self._shoulder(pose, "r", direction, chest)
         target = shoulder + direction * (self.upper + self.lower) * reach
-        blade = aim(*c["blade"])
+        asked = aim(*c["blade"])
+        blade = asked
+        hold = _smooth(min(max(c["grip"][0], 0.0), 1.0))
 
-        def orient(forearm, _plain):
-            # In the rest pose the right hand's fingers point right (-X) and the weapon ahead (-Y).
-            natural = forearm - blade * forearm.dot(blade)
-            strength = natural.length
-            before = memory.get("knuckles")
-            if before is not None:
-                carried = before - blade * before.dot(blade)
-                carried = carried.normalized() if carried.length > 1e-5 else natural
-                pull = min(max((strength - 0.12) / 0.5, 0.0), 1.0) * memory.get("pull", 0.35)
-                knuckles = _toward(carried, natural.normalized() if strength > 1e-5 else carried, blade, pull)
-            else:
-                knuckles = natural.normalized()
-            memory["knuckles"] = knuckles
-            return turned(Vector((0.0, -1.0, 0.0)), Vector((-1.0, 0.0, 0.0)), blade, knuckles)
+        def orient(forearm, _plain, memory):
+            nonlocal blade
+            blade = self._in_hand("r", forearm, asked, c["loose"][0], memory, hold)
+            return turned(*held("r", c["over"][0] > 0.5), blade, self._knuckles("r", forearm, blade, memory))
 
+        before = dict(memory)
+        for _ in range(HOLD_STEPS if hold > 0.0 else 0):
+            self._reach(pose, "r", target, direction, chest, c["elbow_r"][0], orient, memory)
+            memory.clear()
+            memory.update(before)
+            other = self._shoulder(pose, "l", aim(*c["arm_l"][:2]), chest)
+            back = other - self._on_haft(other, pose["hand_r"] @ self.grip_in_hand, blade, c["grip_at"][0])
+            beyond = back.length - (self.upper + self.lower) * 0.985 - HAND_REACH
+            if beyond <= 0.0:
+                break
+            target = target + back.normalized() * beyond * hold
+            direction = (target - shoulder).normalized()
         self._reach(pose, "r", target, direction, chest, c["elbow_r"][0], orient, memory)
         return pose["hand_r"] @ self.grip_in_hand, blade
 
     def _free_arm(self, pose, c, chest, weapon, memory):
-        """The left arm: where arm_l says, or holding on to the weapon as far as grip says."""
+        """The left arm: where arm_l says, or holding on to the weapon as far as grip says. Returns where the
+        middle of a weapon of its own would be, and the way that points."""
         azimuth, elevation, reach = c["arm_l"]
         direction = aim(azimuth, elevation)
         shoulder = self._shoulder(pose, "l", direction, chest)
         target = shoulder + direction * (self.upper + self.lower) * reach
         hold = min(max(c["grip"][0], 0.0), 1.0)
         point, blade = weapon
-        at = point + blade * c["grip_at"][0]
-        if hold > 0.0:
-            # The wrist sits behind the fist that's round the haft, toward the shoulder.
-            back = (shoulder - at)
-            back = (back - blade * back.dot(blade)).normalized()
-            target = shoulder + _round_front(target - shoulder, at + back * 0.075 - shoulder, chest, _smooth(hold))
-            direction = (target - shoulder).normalized()
-            shoulder = self._shoulder(pose, "l", direction, chest)
+        own, asked = min(max(c["blade_l_on"][0], 0.0), 1.0), aim(*c["blade_l"])
+        second = asked
 
-        def orient(forearm, plain):
+        def holding(forearm, _plain, _memory):
+            """The hand round the haft: the fingers across it, the haft lying a little aslant in the palm where
+            the forearm runs along it, so the wrist needn't bend all the way."""
+            # (A forearm along the haft says nothing of the side it comes from; the shoulder does.)
+            knuckles = (forearm - blade * forearm.dot(blade) - aside * 0.35).normalized()
+            # The left thumb lies along the weapon the way the right one does.
+            hand = turned(Vector((0.0, -1.0, 0.0)), Vector((1.0, 0.0, 0.0)), -blade if c["over"][0] > 0.5 else blade, knuckles)
+            bent = knuckles.angle(forearm)
+            slant = min(max(bent - math.radians(ASLANT_FROM), 0.0) * 0.6, math.radians(ASLANT_MOST))
+            axis = knuckles.cross(forearm)
+            return Quaternion(axis.normalized(), slant) @ hand if axis.length > 1e-5 else hand
+
+        if hold > 0.0:
+            at = self._on_haft(shoulder, point, blade, c["grip_at"][0])
+            # The wrist goes where it puts the fist round the haft; how the hand turns depends on that in turn.
+            back = shoulder - at
+            aside = (back - blade * back.dot(blade)).normalized()
+            wrist = at + aside * self.grip_in_left.y
+            for _ in range(HOLD_STEPS):
+                self._reach(pose, "l", wrist, (wrist - shoulder).normalized(), chest, c["elbow_l"][0], holding, dict(memory))
+                wrist = wrist + at - pose["hand_l"] @ self.grip_in_left
+            target = shoulder + _round_front(target - shoulder, wrist - shoulder, chest, _smooth(hold))
+            direction = (target - shoulder).normalized()
+
+        def orient(forearm, plain, memory):
+            nonlocal second
             hand = plain
             if c["hand_l_on"][0] > 0.0:
                 # In the rest pose the left hand's fingers point left (+X) and its palm faces down.
                 hand = plain.slerp(turned(Vector((1.0, 0.0, 0.0)), Vector((0.0, 0.0, -1.0)), aim(*c["hand_l"]), aim(*c["palm_l"])),
                                    min(c["hand_l_on"][0], 1.0))
+            if own > 0.0:
+                second = self._in_hand("l", forearm, asked, c["loose"][0], memory)
+                hand = hand.slerp(turned(*held("l"), second, self._knuckles("l", forearm, second, memory)), own)
             if hold > 0.0:
-                knuckles = forearm - blade * forearm.dot(blade)
-                knuckles = knuckles.normalized() if knuckles.length > 1e-4 else blade.orthogonal().normalized()
-                # The left thumb lies along the weapon the way the right one does.
-                hand = hand.slerp(turned(Vector((0.0, -1.0, 0.0)), Vector((1.0, 0.0, 0.0)), blade, knuckles), _smooth(hold))
+                hand = hand.slerp(holding(forearm, plain, memory), _smooth(hold))
             relative = plain.inverted() @ hand
             before = memory.get("hand_l")
-            if before is not None and hold < 1.0:
+            if before is not None and hold < 1.0 and own < 1.0:
                 angle = before.rotation_difference(relative).angle
                 angle = min(angle, 2.0 * math.pi - angle)
                 if angle > math.radians(HAND_STEP):
@@ -285,6 +385,18 @@ class Rig:
             return plain @ relative
 
         self._reach(pose, "l", target, direction, chest, c["elbow_l"][0], orient, memory)
+        return pose["hand_l"] @ self.grip_in_left, second
+
+    def _on_haft(self, shoulder, point, blade, at):
+        """Where the left hand holds on to a weapon held at point: at metres along it. A haft that would take
+        the hand out of the arm's reach slides through it, as far as the right hand."""
+        reach = self.upper + self.lower
+        nearest = (shoulder - point).dot(blade)
+        away = (point + blade * nearest - shoulder).length
+        slack = math.sqrt(max(reach * reach - away * away, 0.0))
+        side = 1.0 if at > 0.0 else -1.0
+        held = min(max(at, nearest - slack), nearest + slack)
+        return point + blade * side * max(held * side, FISTS_APART)
 
     def _leg(self, pose, c, side, hips):
         """A leg from the hip to the foot on its spot; returns how much too far it reached (1: just)."""
@@ -488,9 +600,8 @@ def finger_poses(action_grip, action_open):
             if bone.split("_")[0] in FINGERS and bone.endswith(side):
                 poses.setdefault(bone, [1.0, 0.0, 0.0, 0.0])[curve.array_index] = curve.evaluate(start)
         return {bone: Quaternion(values).normalized() for bone, values in poses.items()}
-    grip = local(action_grip, "_r")
-    # The left fist mirrors the right one: the rig's sides mirror across X, which flips two axes.
-    fist = {}
-    for bone, q in grip.items():
-        fist[bone[:-2] + "_l"] = Quaternion((q.w, q.x, -q.y, -q.z))
-    return {"grip": grip, "open": local(action_open, "_l"), "fist": fist}
+    def other(poses, side):
+        # The rig's sides mirror across X, which flips two axes.
+        return {bone[:-2] + side: Quaternion((q.w, q.x, -q.y, -q.z)) for bone, q in poses.items()}
+    grip, opened = local(action_grip, "_r"), local(action_open, "_l")
+    return {"grip": grip, "free": other(opened, "_r"), "open": opened, "fist": other(grip, "_l")}

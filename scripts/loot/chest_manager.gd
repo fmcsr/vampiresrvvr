@@ -32,6 +32,8 @@ const GOLD_HEAPS := 5
 @export_range(0.0, 1.0) var item_chance := 0.25
 ## Chance that a chest holds a piece of armor (a helmet, chest armor or boots of its own durability).
 @export_range(0.0, 1.0) var armor_chance := 0.35
+## Whether there may be a rune in one too (how often: ItemGenerator.roll_rune()).
+@export var has_runes := true
 
 var _chests: Array[Node3D] = []
 var _respawn_timer := 0.0
@@ -44,12 +46,12 @@ func _physics_process(delta: float) -> void:
 		return
 	if not _started:
 		_started = true
-		for i in initial_count:
+		for i in initial_count + _more():
 			_spawn_chest(player.global_position)
 	_respawn_timer += delta
 	if _respawn_timer >= respawn_interval:
 		_respawn_timer = 0.0
-		if _chests.size() < max_count:
+		if _chests.size() < max_count + _more():
 			_spawn_chest(player.global_position)
 	var open_squared := open_distance * open_distance
 	for i in range(_chests.size() - 1, -1, -1):
@@ -61,9 +63,9 @@ func _physics_process(delta: float) -> void:
 			_open(chest)
 
 
-## Closed chests waiting to be opened.
-func closed_chests() -> Array[Node3D]:
-	return _chests
+## Treasure Nose: so many more.
+static func _more() -> int:
+	return roundi(Profile.root_value("treasure_nose"))
 
 
 func _spawn_chest(avoid: Vector3) -> void:
@@ -111,6 +113,9 @@ func _open(chest: Node3D) -> void:
 		Game.pickups.spawn_item(at + Vector3.UP * 0.55, ItemGenerator.roll_drop(ItemGenerator.Source.CHEST))
 	if randf() < armor_chance:
 		Game.pickups.spawn_item(at + Vector3.UP * 0.55, ItemGenerator.roll_armor(ItemGenerator.Source.CHEST))
+	var rune := ItemGenerator.roll_rune(ItemGenerator.Source.CHEST) if has_runes else null
+	if rune:
+		Game.pickups.spawn_item(at + Vector3.UP * 0.55, rune)
 	var fx := PowerFx.node()
 	fx.shockwave(at, 2.2, 0.3, RunDirector.GOLD_COLOR, 0.015, 0.6)
 	fx.emit(&"flash", at + Vector3.UP * 0.7, Vector2.ONE * 1.6, Vector3.ZERO, 0.25, 0.0, RunDirector.GOLD_COLOR)

@@ -1,28 +1,20 @@
 extends Control
-## Camp (base) screen between runs: prepare, gear, skills, shop, core tree and settings, picked
-## from the menu on the left. Runs start from here.
+## The camp between runs: prepare, gear, skills, shop, core tree and settings, picked from the menu on the left. The
+## camp itself, with the hero at its fire, lies behind it all (CampView). Runs start from here.
 
 enum Tab { PREPARE, GEAR, SKILLS, SHOP, CORE_TREE, SETTINGS }
 
 const RUN_SCENE := "res://scenes/main.tscn"
-## Tab name and icon, in Tab order.
-const TABS := [["Prepare", "campfire"], ["Gear", "backpack"], ["Skills", "spell-book"], ["Shop", "shop"],
-		["Core Tree", "crystal-growth"], ["Settings", "cog"]]
-const NAV_WIDTH := 220.0
-## Campfire glow behind everything, flickering a little.
-const BACKGROUND_SHADER := "
-shader_type canvas_item;
-uniform vec3 glow : source_color = vec3(0.6, 0.27, 0.08);
-void fragment() {
-	vec2 p = UV - vec2(0.5, 0.7);
-	p.x *= 1.78;
-	float flicker = 0.92 + 0.08 * sin(TIME * 3.1) * sin(TIME * 1.7 + 1.3);
-	float light = smoothstep(1.0, 0.0, length(p)) * 0.3 * flicker;
-	float vignette = smoothstep(0.35, 1.1, length(UV - 0.5) * 1.4);
-	COLOR = vec4((vec3(0.03, 0.026, 0.026) + glow * light) * (1.0 - 0.6 * vignette), 1.0);
-}
-"
+## The tabs' names, in Tab order.
+const TABS: Array[String] = ["Prepare", "Gear", "Skills", "Shop", "Core tree", "Settings"]
+## The menu's width, the screen's margin, and where the tabs' contents begin and end (px from the top and the foot).
+const NAV_WIDTH := 196.0
+const MARGIN := 28.0
+const TOP := 104.0
+const FOOT := 112.0
+const NOTICE_TIME := 5.0
 
+var _camp: CampView
 var _gold_label: Label
 var _core_label: Label
 var _level_label: Label
@@ -30,11 +22,8 @@ var _xp_bar: ProgressBar
 var _xp_label: Label
 var _record_label: Label
 var _notice: Label
-var _warning: Label
-var _warning_icon: TextureRect
+var _notice_fade: Tween
 var _tab_buttons: Array[Button] = []
-var _tab_labels: Array[Label] = []
-var _tab_icons: Array[TextureRect] = []
 var _tab_badges: Array[PanelContainer] = []
 var _panels: Array[HubPanel] = []
 ## Dev mode (temporary): shown in the header while the dev save is in use.
@@ -52,9 +41,15 @@ func _ready() -> void:
 	_build()
 	# Deferred so the UI isn't rebuilt from inside a button's own signal.
 	Profile.changed.connect(_refresh, CONNECT_DEFERRED)
+	Profile.power_fell.connect(_on_power_fell)
+	add_child(Pointer.new())
+	_camp.show_view(Tab.PREPARE, true)
 	show_tab(Tab.PREPARE)
+	if Profile.news != "":
+		UiKit.tell(self, "The tree has changed", Profile.news)
+		Profile.news = ""
 	if not Profile.abandoned_summary.is_empty():
-		var lost := _valuable(Profile.abandoned_summary.get("lost_equipment", []))
+		var lost: Array = Profile.abandoned_summary.get("lost_equipment", []).filter(func(item: Item) -> bool: return not item.free)
 		_notice.text = "Your last run was abandoned: %s lost." % UiKit.count_text(lost.size(), "equipped item was", "equipped items were")
 		if lost.is_empty():
 			_notice.text = "Your last run was abandoned; only free basic gear was lost."
@@ -64,61 +59,48 @@ func _ready() -> void:
 
 func show_tab(index: int) -> void:
 	_current_tab = index
+	_camp.show_view(index)
 	for i in _panels.size():
-		var selected := i == index
-		_panels[i].visible = selected
-		_tab_buttons[i].set_pressed_no_signal(selected)
-		_tab_labels[i].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if selected else UiTheme.TEXT_DIM)
-		_tab_icons[i].self_modulate = UiTheme.GOLD_BRIGHT if selected else UiTheme.GOLD_DIM
+		_panels[i].visible = i == index
+		_tab_buttons[i].set_pressed_no_signal(i == index)
 	_refresh()
 
 
 func _refresh() -> void:
+	_camp.refresh()
 	# Dev mode (temporary): the dev save's gold and cores never run out.
 	_dev_tag.visible = Profile.in_dev_save
-	_gold_label.text = "∞" if Profile.in_dev_save else str(Profile.gold)
-	_core_label.text = "∞" if Profile.in_dev_save else str(Profile.cores)
+	_gold_label.text = "%s gold" % ("∞" if Profile.in_dev_save else str(Profile.gold))
+	_core_label.text = "∞ cores" if Profile.in_dev_save else UiKit.count_text(Profile.cores, "core", "cores")
 	_level_label.text = "Level %d" % Profile.char_level
 	_xp_bar.value = float(Profile.char_xp) / maxf(Profile.xp_to_next_level(), 1.0)
-	_xp_label.text = "%d / %d XP" % [Profile.char_xp, Profile.xp_to_next_level()]
-	_record_label.text = "Runs %d  ·  Escapes %d  ·  Losses %d" % [Profile.runs, Profile.extractions, Profile.failures]
+	_xp_label.text = "%d of %d XP" % [Profile.char_xp, Profile.xp_to_next_level()]
+	_record_label.text = "%s, %d escaped" % [UiKit.count_text(Profile.runs, "run", "runs"), Profile.extractions]
 	if Profile.in_dev_save:
 		_set_badge(Tab.SKILLS, "∞")
 	else:
 		_set_badge(Tab.SKILLS, str(Profile.skill_points_free()) if Profile.skill_points_free() > 0 else "")
-	_set_badge(Tab.CORE_TREE, str(_unlockable_nodes()) if _unlockable_nodes() > 0 else "")
+	var ready := CoreTree.NODES.keys().filter(func(id: String) -> bool: return CoreTree.can_wake(id, Profile.unlocked, Profile.cores)).size()
+	_set_badge(Tab.CORE_TREE, str(ready) if ready > 0 and not Profile.in_dev_save else "")
 	_set_badge(Tab.SHOP, "free" if _free_kit_waiting() else "")
-	var at_risk := _valuable(Profile.equipped.values())
-	_warning_icon.texture = UiKit.icon_texture("padlock" if at_risk.is_empty() else "skull-crossed-bones")
-	if not at_risk.is_empty():
-		var names: Array[String] = []
-		for item: Item in at_risk:
-			names.append(item.title)
-		_warning.text = "Die or let the gate close and you lose %s." % ", ".join(names)
-		_warning.add_theme_color_override("font_color", Color(1.0, 0.68, 0.52))
-		_warning_icon.self_modulate = UiTheme.DANGER
-	elif not Profile.equipped.is_empty():
-		_warning.text = "Only free basic gear equipped: nothing of value is at risk."
-		_warning.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
-		_warning_icon.self_modulate = UiTheme.GOLD_DIM
-	else:
-		_warning.text = "You're going in without gear. Take the free basic kit in Gear or the Shop."
-		_warning.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
-		_warning_icon.self_modulate = UiTheme.GOLD_DIM
 	_panels[_current_tab].refresh()
 
 
-## Items that cost something; the free basic kit is not a real loss.
-static func _valuable(items: Array) -> Array:
-	return items.filter(func(item: Item) -> bool: return not item.free)
+## A great power left its key because what bore it did.
+func _on_power_fell(skill_id: String) -> void:
+	_tell("%s left your keys: it needs two other %s powers there." % [SkillLibrary.title(skill_id), SkillTree.bough_title(SkillLibrary.bough(skill_id))])
 
 
-func _unlockable_nodes() -> int:
-	var count := 0
-	for node_id: String in CoreTree.NODES:
-		if CoreTree.can_unlock(node_id, Profile.unlocked, Profile.cores):
-			count += 1
-	return count
+## A word at the top of the screen, for a while.
+func _tell(text: String) -> void:
+	_notice.text = text
+	_notice.modulate.a = 1.0
+	_notice.show()
+	if _notice_fade:
+		_notice_fade.kill()
+	_notice_fade = create_tween()
+	_notice_fade.tween_interval(NOTICE_TIME)
+	_notice_fade.tween_property(_notice, "modulate:a", 0.0, 0.6)
 
 
 ## A slot is empty and its free basic item is still there to take.
@@ -147,180 +129,103 @@ func _set_badge(tab: int, text: String) -> void:
 
 
 func _build() -> void:
-	var background := ColorRect.new()
-	var shader := Shader.new()
-	shader.code = BACKGROUND_SHADER
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	background.material = material
-	UiKit.place(background, Vector4(0, 0, 1, 1), Vector4.ZERO)
-	add_child(background)
-	add_child(_embers())
+	_camp = CampView.new()
+	add_child(_camp)
+	add_child(_camp.veil())
+	_build_header()
+	_build_nav()
 
-	var margin := MarginContainer.new()
-	UiKit.place(margin, Vector4(0, 0, 1, 1), Vector4.ZERO)
-	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 24)
-	add_child(margin)
-
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	margin.add_child(column)
-	column.add_child(_build_header())
-
-	_notice = UiKit.label("", 17, UiTheme.DANGER)
-	_notice.hide()
-	column.add_child(_notice)
-
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 16)
-	column.add_child(body)
-	body.add_child(_build_nav())
-
-	var content := UiKit.plate(UiTheme.GOLD, 20.0)
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(content)
-	for panel: HubPanel in [PreparePanel.new(), EquipmentPanel.new(), SkillsPanel.new(), ShopPanel.new(),
-			CoreTreePanel.new(), SettingsTab.new()]:
-		content.add_child(panel)
+	var panels: Array[HubPanel] = [PreparePanel.new(), EquipmentPanel.new(), SkillsPanel.new(), ShopPanel.new(), CoreTreePanel.new(), SettingsTab.new()]
+	for panel in panels:
+		panel.camp = _camp
 		panel.navigate_requested.connect(_on_navigate)
+		var left := MARGIN + NAV_WIDTH + 24.0
+		if panel.width > 0.0:
+			UiKit.place(panel, Vector4(0, 0, 0, 1), Vector4(left, TOP, left + panel.width, -FOOT))
+		else:
+			UiKit.place(panel, Vector4(0, 0, 1, 1), Vector4(left, TOP, -MARGIN, -FOOT))
+		add_child(panel)
 		_panels.append(panel)
 
-	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override("separation", 12)
-	column.add_child(footer)
-	_warning_icon = UiKit.icon(UiKit.icon_texture("padlock"), 26.0, UiTheme.GOLD_DIM)
-	_warning_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	footer.add_child(_warning_icon)
-	_warning = UiKit.label("", 18)
-	_warning.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_warning.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	footer.add_child(_warning)
-	var start := UiKit.big_button("Start Run", "crossed-swords", UiTheme.Kind.PRIMARY, 26)
-	start.custom_minimum_size = Vector2(340, 66)
+	var start := UiKit.button("Start run", UiTheme.Kind.PRIMARY, 32)
 	start.pressed.connect(_start_run)
-	footer.add_child(start)
+	UiKit.place(start, Vector4(1, 1, 1, 1), Vector4(-350 - MARGIN, -92, -MARGIN - 12.0, -24))
+	add_child(start)
+
+	_notice = UiKit.label("", 18, UiTheme.DANGER, true)
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.hide()
+	UiKit.place(_notice, Vector4(0, 0, 1, 0), Vector4(320, 30, -320, 60))
+	add_child(_notice)
 
 
-## Sparks drifting up from the campfire behind the menus.
-func _embers() -> CPUParticles2D:
-	var embers := CPUParticles2D.new()
-	embers.amount = 36
-	embers.lifetime = 7.0
-	embers.preprocess = 7.0
-	embers.position = Vector2(800.0, 930.0)
-	embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	embers.emission_rect_extents = Vector2(700.0, 10.0)
-	embers.direction = Vector2.UP
-	embers.spread = 18.0
-	embers.gravity = Vector2(0.0, -6.0)
-	embers.initial_velocity_min = 40.0
-	embers.initial_velocity_max = 110.0
-	embers.scale_amount_min = 1.5
-	embers.scale_amount_max = 3.5
-	var fade := Gradient.new()
-	fade.set_color(0, Color(1.0, 0.65, 0.3, 0.0))
-	fade.set_color(1, Color(1.0, 0.35, 0.1, 0.0))
-	fade.add_point(0.15, Color(1.0, 0.6, 0.25, 0.8))
-	embers.color_ramp = fade
-	return embers
-
-
-func _build_header() -> HBoxContainer:
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 14)
-	var fire := UiKit.icon(UiKit.icon_texture("campfire"), 40.0, UiTheme.GOLD)
-	fire.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(fire)
-	header.add_child(UiKit.title("Camp", 42))
+## The hero's level on the left, what he owns on the right.
+func _build_header() -> void:
+	var level := VBoxContainer.new()
+	level.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	level.add_theme_constant_override("separation", 4)
+	UiKit.place(level, Vector4(0, 0, 0, 0), Vector4(MARGIN, 20, MARGIN + 250.0, 84))
+	add_child(level)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 12)
+	level.add_child(row)
+	_level_label = UiKit.title("", 30, UiTheme.TITLE, true, 500)
+	row.add_child(_level_label)
+	_xp_label = UiKit.label("", 15, UiTheme.TEXT_DIM, true)
+	_xp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_xp_label.size_flags_vertical = Control.SIZE_SHRINK_END
+	_xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(_xp_label)
+	_xp_bar = UiKit.bar(UiTheme.XP.darkened(0.2))
+	_xp_bar.custom_minimum_size.y = 10
+	level.add_child(_xp_bar)
 	# Dev mode (temporary)
 	_dev_tag = UiKit.badge("Dev save", UiTheme.DANGER)
-	_dev_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_dev_tag.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dev_tag.tooltip_text = "Dev mode is on: this is a copy of your save with unlimited gold, cores and skill points and gear of every kind in the stash. Turn dev mode off in Settings to get your real save back."
-	header.add_child(_dev_tag)
-	var spacer := Control.new()
-	spacer.custom_minimum_size.x = 26
-	header.add_child(spacer)
+	UiKit.place(_dev_tag, Vector4(0, 0, 0, 0), Vector4(MARGIN + 266.0, 26, MARGIN + 266.0, 26))
+	add_child(_dev_tag)
 
-	var level := VBoxContainer.new()
-	level.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	level.add_theme_constant_override("separation", 3)
-	header.add_child(level)
-	var level_row := HBoxContainer.new()
-	level_row.add_theme_constant_override("separation", 12)
-	level.add_child(level_row)
-	_level_label = UiKit.title("", 18, UiTheme.TEXT, false, 600)
-	level_row.add_child(_level_label)
-	_xp_label = UiKit.label("", 15, UiTheme.TEXT_MUTED)
-	_xp_label.size_flags_vertical = Control.SIZE_SHRINK_END
-	level_row.add_child(_xp_label)
-	_xp_bar = UiKit.bar(UiTheme.XP.darkened(0.2))
-	_xp_bar.custom_minimum_size = Vector2(260, 9)
-	level.add_child(_xp_bar)
-
-	var filler := Control.new()
-	filler.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(filler)
-	_gold_label = _currency(header, "two-coins", UiTheme.GOLD_COIN, "Gold: buys gear in the Shop and pays for refunds")
-	_core_label = _currency(header, "crystal-cluster", UiTheme.CORE, "Cores: unlock nodes in the Core Tree")
-	return header
+	var purse := HBoxContainer.new()
+	purse.alignment = BoxContainer.ALIGNMENT_END
+	purse.add_theme_constant_override("separation", 26)
+	UiKit.place(purse, Vector4(1, 0, 1, 0), Vector4(-460 - MARGIN, 22, -MARGIN, 62))
+	add_child(purse)
+	_gold_label = UiKit.title("", 26, UiTheme.GOLD_COIN, true)
+	_gold_label.tooltip_text = "Buys gear in the shop and pays for repairs and refunds"
+	_core_label = UiKit.title("", 26, UiTheme.CORE, true)
+	_core_label.tooltip_text = "Wake the roots of the core tree"
+	for label: Label in [_gold_label, _core_label]:
+		label.mouse_filter = Control.MOUSE_FILTER_STOP
+		purse.add_child(label)
 
 
-## An icon and a large number; returns the number label.
-func _currency(parent: HBoxContainer, icon_name: String, color: Color, tooltip: String) -> Label:
-	var box := HBoxContainer.new()
-	box.tooltip_text = tooltip
-	box.mouse_filter = Control.MOUSE_FILTER_STOP
-	box.add_theme_constant_override("separation", 8)
-	parent.add_child(box)
-	var icon := UiKit.icon(UiKit.icon_texture(icon_name), 30.0, color)
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	box.add_child(icon)
-	var label := UiKit.title("", 28, color)
-	box.add_child(label)
-	var gap := Control.new()
-	gap.custom_minimum_size.x = 14
-	box.add_child(gap)
-	return label
-
-
-## The menu: one button per tab with its icon, name and a badge for things waiting there.
-func _build_nav() -> VBoxContainer:
+## The menu: a name per tab, and a badge for what waits there.
+func _build_nav() -> void:
 	var nav := VBoxContainer.new()
-	nav.custom_minimum_size.x = NAV_WIDTH
-	nav.add_theme_constant_override("separation", 4)
+	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nav.add_theme_constant_override("separation", 6)
+	UiKit.place(nav, Vector4(0, 0, 0, 1), Vector4(MARGIN - 12.0, TOP, MARGIN + NAV_WIDTH, -30))
+	add_child(nav)
 	for i in TABS.size():
-		var button := UiKit.button("", UiTheme.Kind.QUIET, 18)
+		var button := UiKit.button(TABS[i], UiTheme.Kind.TAB, 25)
 		button.toggle_mode = true
-		button.custom_minimum_size = Vector2(NAV_WIDTH, 50)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.custom_minimum_size.y = 50
 		button.pressed.connect(show_tab.bind(i))
 		nav.add_child(button)
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 12)
-		UiKit.place(row, Vector4(0, 0, 1, 1), Vector4(16, 0, -12, 0))
-		button.add_child(row)
-		var icon := UiKit.icon(UiKit.icon_texture(TABS[i][1]), 26.0, UiTheme.GOLD_DIM)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(icon)
-		var label := UiKit.title(TABS[i][0], 18, UiTheme.TEXT_DIM, false, 600)
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(label)
-		var badge := UiKit.badge("", UiTheme.GOOD if i != Tab.SHOP else UiTheme.GOLD)
-		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var badge := UiKit.badge("", UiTheme.EMBER)
+		badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		badge.grow_vertical = Control.GROW_DIRECTION_BOTH
 		badge.hide()
-		row.add_child(badge)
+		UiKit.place(badge, Vector4(1, 0.5, 1, 0.5), Vector4(-26, 0, -26, 0))
+		button.add_child(badge)
 		_tab_buttons.append(button)
-		_tab_labels.append(label)
-		_tab_icons.append(icon)
 		_tab_badges.append(badge)
 	var filler := Control.new()
+	filler.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	filler.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	nav.add_child(filler)
-	_record_label = UiKit.label("", 15, UiTheme.TEXT_MUTED)
-	_record_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_record_label = UiKit.label("", 16, UiTheme.TEXT_MUTED, true)
 	nav.add_child(_record_label)
-	return nav

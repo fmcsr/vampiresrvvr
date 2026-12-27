@@ -1,7 +1,7 @@
-"""The hero's moves. Most are made here, key by key (posing.py turns the keys into poses): the guard, the
-runs in eight directions, each weapon's chain of three strikes, the Whirlwind's spin, the bow shot and
-the casts. A few still come from the Universal Animation Library. hero.py calls build() when it exports
-the model; the clips go into models/hero/hero.gltf under the game's names.
+"""The hero's moves. Most are made here, key by key (posing.py turns the keys into poses): how he stands and
+runs in eight directions with each weapon, each weapon's chain of three strikes and its special move, the
+bow shot and the casts. A few still come from the Universal Animation Library. hero.py calls build() when it
+exports the model; the clips go into models/hero/hero.gltf under the game's names.
 
 Everything is in the model's own space: r = its right, f = ahead, u = up, angles in degrees, seconds at
 the hero's base speed. See posing.py for what each channel means.
@@ -40,33 +40,163 @@ def wrap(angle):
 
 # --- Standing and running ----------------------------------------------------------------------------
 
-# The guard: side on, weight low, the sword low on the right with its point toward the enemy.
+# The sword's guard: side on, weight low, the hand by his right hip and the sword up before him, its point at the
+# enemy's throat. The moves every weapon shares (a cast, a leap) start from it and end in it, unless the game goes on
+# into the guard of the weapon in hand first (SETTLE).
 GUARD = {
     "hips": (0.01, -0.03, -0.075), "hips_rot": (-24, 5, 0), "chest": (-28, 7, 1), "head": (0, 3, 0),
-    "arm_r": (-44, -58, 0.84), "elbow_r": 8, "blade": (-16, -20), "arm_l": (34, -52, 0.60), "elbow_l": 0, "fist_l": 0.55,
-    "hand_l_on": 0, "grip": 0, "grip_at": -0.1,
+    "arm_r": (-30, -54, 0.70), "elbow_r": 6, "blade": (6, 34), "arm_l": (30, -50, 0.60), "elbow_l": 0, "fist_l": 0.55,
+    "hand_l_on": 0, "over": 0, "loose": 0, "grip": 0, "grip_at": -0.1,
     "foot_l": (-0.12, 0.20, 4), "foot_r": (0.17, -0.22, -46), "heel_r": 8, "heel_l": 0, "lift_r": 0, "lift_l": 0,
+    "blade_l": (0, 30), "blade_l_on": 0,
+}
+# The axes, one in each hand: weight low and broad on his feet, the left one ahead of him, the right one drawn back and up
+# by his shoulder.
+AXE_GUARD = {
+    **GUARD, "hips": (0.0, -0.03, -0.115), "hips_rot": (-20, 6, 0), "chest": (-24, 10, -1), "head": (2, 2, 0),
+    "arm_r": (-58, -26, 0.68), "elbow_r": 10, "blade": (-14, 62), "arm_l": (14, -34, 0.68), "elbow_l": 8, "fist_l": 1,
+    "blade_l": (-22, 44), "blade_l_on": 1, "foot_l": (-0.17, 0.23, 8), "foot_r": (0.21, -0.22, -46), "heel_r": 8,
+}
+# The daggers, one in each hand: crouched and nearly square on, the left one ahead, the right one low by the hip.
+DAGGERS_GUARD = {
+    **GUARD, "hips": (0.0, -0.01, -0.145), "hips_rot": (-12, 9, 0), "chest": (-14, 17, 0), "head": (0, 0, 0),
+    "arm_r": (-38, -52, 0.68), "elbow_r": 14, "blade": (12, 30), "arm_l": (16, -34, 0.70), "elbow_l": 10, "fist_l": 1,
+    "blade_l": (-30, 46), "blade_l_on": 1, "foot_l": (-0.17, 0.22, 12), "foot_r": (0.21, -0.22, -44), "heel_r": 14,
+}
+# The spear, level at the hip and pointing at the enemy: turned well to the side, the left hand ahead on the haft.
+SPEAR_GUARD = {
+    **GUARD, "hips": (0.02, -0.03, -0.11), "hips_rot": (-36, 5, 0), "chest": (-46, 8, 0), "head": (4, 3, 0),
+    "arm_r": (-128, -62, 0.72), "elbow_r": 0, "blade": (6, 5), "grip": 1, "grip_at": 0.40, "fist_l": 1, "arm_l": (0, -40, 0.8),
+    "foot_l": (-0.10, 0.27, 2), "foot_r": (0.17, -0.27, -58), "heel_r": 0,
+}
+GUARDS = {"Sword": GUARD, "Axe": AXE_GUARD, "Daggers": DAGGERS_GUARD, "Spear": SPEAR_GUARD}
+# Breathing out and in while he stands: what moves, on top of the guard.
+IDLE = {
+    "Sword": ({"hips": (0.018, -0.035, -0.084), "chest": (-29, 9, 1.5), "head": (0, 2, 0), "arm_r": (-31, -52, 0.71), "blade": (8, 37), "arm_l": (31, -48, 0.61)},
+              {"hips": (-0.004, -0.024, -0.072), "chest": (-27, 6, 0), "arm_r": (-29, -55, 0.695), "blade": (4, 32), "arm_l": (29, -51, 0.595)}),
+    "Axe": ({"hips": (0.020, -0.036, -0.127), "chest": (-26, 12, 0), "head": (4, 1, 0), "arm_r": (-60, -24, 0.69), "blade": (-18, 66), "arm_l": (12, -32, 0.70), "blade_l": (-26, 49)},
+            {"hips": (-0.012, -0.024, -0.107), "chest": (-22, 8, -2), "head": (0, 3, 0), "arm_r": (-56, -28, 0.67), "blade": (-10, 58), "arm_l": (16, -37, 0.66), "blade_l": (-18, 39)}),
+    "Daggers": ({"hips": (0.022, -0.016, -0.158), "chest": (-17, 19, 1), "head": (2, -2, 0), "arm_r": (-40, -50, 0.69), "blade": (16, 34), "arm_l": (14, -32, 0.72), "blade_l": (-34, 50)},
+                {"hips": (-0.016, -0.004, -0.138), "chest": (-11, 16, -1), "head": (-2, 1, 0), "arm_r": (-36, -54, 0.67), "blade": (8, 27), "arm_l": (18, -37, 0.68), "blade_l": (-26, 42)}),
+    "Spear": ({"hips": (0.030, -0.036, -0.120), "chest": (-47, 10, 1), "head": (4, 2, 0), "arm_r": (-128, -60, 0.73), "blade": (5, 7)},
+              {"hips": (0.004, -0.022, -0.106), "chest": (-45, 7, 0), "head": (4, 4, 0), "arm_r": (-128, -64, 0.715), "blade": (7, 3)}),
 }
 
 
-def idle_keys():
-    """Slow breath and a shift of the weight; the sword's point drifts a little."""
-    breath = {"hips": (0.018, -0.035, -0.084), "chest": (-29, 9, 1.5), "head": (0, 2, 0), "arm_r": (-45, -56.5, 0.85),
-              "blade": (-14, -17), "arm_l": (35, -50, 0.61)}
-    sway = {"hips": (-0.004, -0.024, -0.072), "chest": (-27, 6, 0), "arm_r": (-43, -58.5, 0.835), "blade": (-18, -22),
-            "arm_l": (33, -53, 0.595)}
-    return [(0.0, GUARD), (0.9, breath), (1.9, sway), (2.8, GUARD)], 2.8
+# At rest, in the camp and the inventory: he stands up straight and at his ease, showing what he's armed with. The
+# sword stands on its point before him, turned over in his hands, one axe lies on his shoulder and the other hangs in
+# his left hand, the daggers hang in both, and the spear stands by his side. He holds the sword nearer to its pommel than he fights with it, and the
+# spear nearer to its point (m); the game puts the weapon in his hand that way (HeroLook.stand()).
+SWORD_UP, SPEAR_UP = 0.05, 0.56
+RESTING = {
+    **GUARD, "hips": (0.012, 0.0, -0.012), "hips_rot": (-6, 0, 0), "chest": (-6, -2, 0), "head": (0, 2, 0), "elbow_l": 0, "fist_l": 0.35,
+    "foot_l": (-0.15, 0.05, 16), "foot_r": (0.15, -0.03, -20), "heel_r": 0,
+}
+RESTS = {
+    "Sword": {**RESTING, "hips": (0.0, -0.01, -0.035), "hips_rot": (0, 1, 0), "chest": (0, 5, 0), "head": (0, 0, 0), "arm_r": (34, -60, 0.985), "elbow_r": 0, "blade": (0, -87),
+              "over": 1, "grip": 1, "grip_at": -0.10, "arm_l": (-20, -50, 0.8), "foot_l": (-0.21, 0.02, 22), "foot_r": (0.21, 0.0, -22)},
+    "Axe": {**RESTING, "arm_r": (4, -24, 0.52), "elbow_r": -6, "blade": (-150, 34), "arm_l": (66, -73, 0.92), "elbow_l": 10, "blade_l": (22, -44),
+            "blade_l_on": 1, "fist_l": 1},
+    "Daggers": {**RESTING, "arm_r": (-62, -72, 0.92), "elbow_r": 10, "blade": (-24, -30), "arm_l": (62, -72, 0.92), "elbow_l": 10, "blade_l": (24, -30), "blade_l_on": 1, "fist_l": 1},
+    "Spear": {**RESTING, "arm_r": (-46, -26, 0.66), "elbow_r": 0, "blade": (0, 89), "arm_l": (76, -76, 0.93)},
+}
+# Breathing in, and the weight going from one leg to the other: what moves, on top of that.
+REST_SECONDS = 5.2
 
 
-def run_pose(phase, heading, seconds):
+def rest_keys(kind):
+    """Two slow breaths, one with his weight on each leg."""
+    at_ease = RESTS[kind]
+    keys = [(0.0, at_ease)]
+    for time, breath, onto in ((1.2, 1.0, 0.5), (2.6, 0.0, 1.0), (3.8, 1.0, 0.2)):
+        moved = {}
+        r, f, u = at_ease["hips"]
+        moved["hips"] = (r + 0.016 * onto, f, u + 0.004 * breath - 0.004 * onto)
+        yaw, pitch, roll = at_ease["hips_rot"]
+        moved["hips_rot"] = (yaw - 1.5 * onto, pitch, roll - 1.6 * onto)
+        yaw, pitch, roll = at_ease["chest"]
+        moved["chest"] = (yaw + 1.0 * onto, pitch - 2.2 * breath, roll + 1.0 * onto)
+        yaw, pitch, roll = at_ease["head"]
+        moved["head"] = (yaw + 5.0 * (onto - 0.5) * (1.0 - breath), pitch - 1.0 * breath, roll)
+        for arm in ("arm_r", "arm_l"):
+            azimuth, elevation, reach = at_ease[arm]
+            moved[arm] = (azimuth, elevation + 1.0 * breath, reach)
+        keys.append((time, moved))
+    return keys + [(REST_SECONDS, at_ease)], REST_SECONDS
+
+
+def clip_of(kind, name):
+    """The game's name of how he stands or runs with a weapon: the sword's have no prefix."""
+    return name if kind == "Sword" else "%s_%s" % (kind, name)
+
+
+def idle_keys(kind="Sword"):
+    """Slow breath and a shift of the weight; the weapon drifts a little."""
+    breath, sway = IDLE[kind]
+    return [(0.0, GUARDS[kind]), (0.9, breath), (1.9, sway), (2.8, GUARDS[kind])], 2.8
+
+
+# What the arms do in the run with each weapon: carry(values, turned, lead, bob, back) sets it. turned: which way
+# the chest faces; lead: + when the right foot is ahead; bob: up and down; back: going backward.
+
+def carry_sword(values, turned, lead, bob, back):
+    """It trails low behind on the right, swept out so the wrist holds it without wringing; the left arm pumps."""
+    values["arm_r"] = (-146.0 + turned * 0.6 - 5.0 * lead, -47.0 + 4.0 * bob, 0.90)
+    values["blade"] = (-130.0 + turned * 0.5 - 7.0 * lead, -13.0 - 4.0 * bob)
+    values["elbow_r"] = (40.0,)
+    values["arm_l"] = (-12.0 + turned, -76.0 + 47.0 * lead * (0.75 if back else 1.0), 0.63 - 0.05 * lead)
+    values["elbow_l"] = (0.0,)
+    values["fist_l"] = (0.85,)
+
+
+def carry_axe(values, turned, lead, bob, back):
+    """One in each fist, heads up and ahead, the arms swinging wide and heavy against the legs."""
+    swing = lead * (0.6 if back else 1.0)
+    for arm, blade, elbow, side, ahead in (("arm_r", "blade", "elbow_r", -1.0, -swing), ("arm_l", "blade_l", "elbow_l", 1.0, swing)):
+        values[arm] = (side * (30.0 - 14.0 * ahead) + turned, -56.0 + 24.0 * ahead + 2.0 * bob, 0.76)
+        values[blade] = (side * (12.0 - 12.0 * ahead) + turned, 30.0 + 22.0 * ahead - 3.0 * bob)
+        values[elbow] = (16.0,)
+    values["blade_l_on"] = (1.0,)
+    values["fist_l"] = (1.0,)
+
+
+def carry_daggers(values, turned, lead, bob, back):
+    """Both arms bent and pumping against the legs, the points up and ahead, ready to cut."""
+    swing = lead * (0.6 if back else 1.0)
+    for arm, blade, elbow, side, ahead in (("arm_r", "blade", "elbow_r", -1.0, -swing), ("arm_l", "blade_l", "elbow_l", 1.0, swing)):
+        values[arm] = (side * (16.0 - 10.0 * ahead) + turned, -50.0 + 27.0 * ahead + 2.0 * bob, 0.70)
+        values[blade] = (side * (4.0 - 10.0 * ahead) + turned, 42.0 + 22.0 * ahead - 3.0 * bob)
+        values[elbow] = (14.0,)
+    values["blade_l_on"] = (1.0,)
+    values["fist_l"] = (1.0,)
+
+
+def carry_spear(values, turned, lead, bob, _back):
+    """Level at his right hip, its point on the enemy whichever way he runs."""
+    values["arm_r"] = (-112.0 + turned, -62.0 + 2.0 * bob, 0.72)
+    values["elbow_r"] = (0.0,)
+    values["blade"] = (7.0 - 1.5 * lead, 6.0 - 2.5 * bob)
+    values["grip"], values["grip_at"] = (1.0,), (0.36,)
+    values["fist_l"] = (1.0,)
+
+
+# carry, how much of the shoulders' swing is left with the hands full, how far they stay turned to the weapon's
+# side, how much deeper he runs (m) and how much farther he leans (degrees).
+CARRY = {"Sword": (carry_sword, 1.0, 0.0, 0.0, 0.0), "Axe": (carry_axe, 0.95, 0.0, -0.02, 4.0), "Daggers": (carry_daggers, 0.8, 0.0, -0.035, 7.0),
+         "Spear": (carry_spear, 0.3, -34.0, -0.02, 0.0)}
+
+
+def run_pose(phase, heading, seconds, kind="Sword"):
     """The run at phase (0..1, the right foot landing at 0) going heading degrees left of where the hero
-    faces. The hips turn half way toward it, the chest a little, the head not at all; the feet travel
-    along the way it goes. Going back, the legs step backward under hips turned half way from there."""
+    faces, with a weapon of that kind. The hips turn half way toward it, the chest a little, the head not at
+    all; the feet travel along the way it goes. Going back, the legs step backward under hips turned half way
+    from there."""
+    carry, sways, aside, deeper, leans = CARRY[kind]
     speed = RUN_SPEED / SCALE
     back = abs(heading) > 100
     share = abs(math.sin(math.radians(heading)))
     hips_yaw = wrap(heading - 180.0) * 0.5 if back else heading * 0.5
-    chest_yaw = hips_yaw * 0.4
+    chest_yaw = hips_yaw * 0.4 + aside
     # The way it goes and the way across it (to its left), as (r, f).
     h = math.radians(heading)
     along, across = (-math.sin(h), math.cos(h)), (-math.cos(h), -math.sin(h))
@@ -114,24 +244,17 @@ def run_pose(phase, heading, seconds):
     lead = (feet["r"] - feet["l"]) / 0.86
     onto_right = math.cos(2.0 * math.pi * (phase - down * 0.5))
     low = -0.088 if not back else -0.105
-    values["hips"] = (0.014 * onto_right, 0.0, low + (0.030 if not back else 0.018) * bob)
-    lean = (15.0 if not back else -1.0) - 4.0 * share * (not back)
+    values["hips"] = (0.014 * onto_right, 0.0, low + deeper + (0.030 if not back else 0.018) * bob)
+    lean = (15.0 if not back else -1.0) - 4.0 * share * (not back) + leans
     swing = 9.0 * (1.0 if not back else -0.7)
     pelvis_yaw = hips_yaw + swing * lead * (1.0 - 0.4 * share)
-    turned = chest_yaw - swing * 1.25 * lead * (1.0 - 0.3 * share)
+    turned = chest_yaw - swing * 1.25 * lead * (1.0 - 0.3 * share) * sways
     away = math.radians(heading - pelvis_yaw)
     values["hips_rot"] = (pelvis_yaw, lean * 0.55 * math.cos(away) + 3.0, -lean * 0.55 * math.sin(away) - 3.5 * onto_right)
     away = math.radians(heading - turned)
     values["chest"] = (turned, lean * math.cos(away) + 2.0 + 1.5 * bob, -lean * math.sin(away) + 2.0 * onto_right)
     values["head"] = (0.0, 5.0 - bob, 0.0)
-    # The sword trails low behind on the right, swept out so the wrist holds it without wringing; the left
-    # arm pumps.
-    values["arm_r"] = (-146.0 + turned * 0.6 - 5.0 * lead, -47.0 + 4.0 * bob, 0.90)
-    values["blade"] = (-130.0 + turned * 0.5 - 7.0 * lead, -13.0 - 4.0 * bob)
-    values["elbow_r"] = (40.0,)
-    values["arm_l"] = (-12.0 + turned, -76.0 + 47.0 * lead * (0.75 if back else 1.0), 0.63 - 0.05 * lead)
-    values["elbow_l"] = (0.0,)
-    values["fist_l"] = (0.85,)
+    carry(values, turned, lead, bob, back)
     return values
 
 
@@ -139,18 +262,52 @@ def run_pose(phase, heading, seconds):
 
 # A strike: its keys; when it lands ("hit"), when the next one of the chain may start ("next") and when
 # the guard is back ("end"); the blade's fast stretch, for its trail ("trail"); how far the hero steps
-# into it when it stands ("step", m in the game).
+# into it when it stands ("step", m in the game); which hands' weapons cut ("hands", "r", "l" or both); a
+# thrust, and how much of the weapon's arc it takes in and how much farther than its reach it goes ("arc",
+# "reach").
 STRIKES = {}
 
 
-def strike(name, keys, hit, follow, end, trail, step=0.25):
-    STRIKES[name] = {"keys": back_to_guard(keys, end), "hit": hit, "next": follow, "end": end, "trail": trail, "step": step}
+def strike(name, keys, hit, follow, end, trail, step=0.25, hands="r", thrust=False, arc=1.0, reach=1.0):
+    STRIKES[name] = {"keys": loosened(back_to_guard(keys, end, name.split("_")[0]), [trail]), "hit": hit, "next": follow, "end": end, "trail": trail,
+                     "step": step, "hands": hands, "thrust": thrust, "arc": arc, "reach": reach}
 
 
-def back_to_guard(keys, end):
-    """keys, ending in the guard: its angles taken the short way round from the last ones."""
-    guard = dict(GUARD)
-    for channel in ("blade", "arm_r", "arm_l"):
+# How long (s) before and after a cut his wrists are on their way to and from giving way to the blade.
+LOOSENING, FIRMING = 0.05, 0.08
+
+
+def loosened(keys, cuts):
+    """keys, with the wrists giving way to the weapon's swing while it cuts, from the first to the second time of
+    each of cuts: too quick to be seen, and the blade goes where it's meant to."""
+    keys = [(time, {channel: value for channel, value in values.items() if channel != "loose"}) for time, values in keys]
+    end = keys[-1][0]
+    points = [(0.0, 0.0)]
+    for start, stop in cuts:
+        for time, loose in ((start - LOOSENING, 0.0), (start, 1.0), (stop, 1.0), (stop + FIRMING, 0.0)):
+            if points[-1][0] + 0.001 < time < end:
+                points.append((time, loose))
+    points.append((end, 0.0))
+    return sorted(keys + [(time, {"loose": loose}) for time, loose in points], key=lambda key: key[0])
+
+
+def mirrored(values):
+    """A pose's values with left and right changed over."""
+    flat = {"hips": (-1, 1, 1), "hips_rot": (-1, 1, -1), "chest": (-1, 1, -1), "head": (-1, 1, -1), "arm": (-1, 1, 1), "blade": (-1, 1), "blade_l": (-1, 1), "foot": (-1, 1, -1)}
+    swap = {"arm_r": "arm_l", "elbow_r": "elbow_l", "blade": "blade_l", "foot_r": "foot_l", "heel_r": "heel_l", "lift_r": "lift_l"}
+    swap.update({b: a for a, b in list(swap.items())})
+    result = {}
+    for channel, value in values.items():
+        signs = flat.get(channel) or flat.get(channel.split("_")[0])
+        result[swap.get(channel, channel)] = tuple(s * v for s, v in zip(signs, value)) if signs and isinstance(value, tuple) else value
+    return result
+
+
+def back_to_guard(keys, end, kind="Sword"):
+    """keys, ending in the guard of a weapon of that kind: its angles taken the short way round from the last
+    ones."""
+    guard = dict(GUARDS[kind])
+    for channel in ("blade", "blade_l", "arm_r", "arm_l"):
         last = [values[channel] for _time, values in keys if channel in values]
         if last:
             azimuth = guard[channel][0]
@@ -221,208 +378,153 @@ strike("Sword_3", [
              "arm_l": (110, -44, 0.68), "lift_r": 0, "heel_l": 30}),
 ], hit=0.262, follow=0.78, end=1.10, trail=(0.200, 0.385), step=0.85)
 
-# The axe, in both hands: a chop from the right shoulder, round over the left one into the next, and one
-# from overhead into the ground.
-strike("Axe_1", [
-    (0.00, {"chest": (-34, -2, 3), "hips_rot": (-20, 3, 0), "hips": (0.02, -0.05, -0.07), "head": (2, 3, 0), "arm_r": (-76, 34, 0.76),
-            "elbow_r": 0, "blade": (-150, 62), "arm_l": (20, -20, 0.7), "fist_l": 1, "grip": 1, "grip_at": -0.24, "foot_l": (-0.12, 0.20, 6),
-            "heel_l": 0, "lift_l": 0, "foot_r": (0.17, -0.24, -38), "heel_r": 20, "lift_r": 0}),
-    (0.085, {"chest": (-50, -9, 7), "hips_rot": (-32, 0, 0), "hips": (0.03, -0.09, -0.05), "arm_r": (-94, 54, 0.74), "blade": (-196, 52),
-             "foot_r": (0.17, -0.20, -32), "lift_r": 0.05, "heel_r": 34}),
-    (0.130, {"chest": (-22, 5, 3), "hips_rot": (-8, 5, 0), "hips": (0.0, 0.0, -0.07), "arm_r": (-50, 42, 0.86), "blade": (-86, 66),
-             "foot_r": (0.12, 0.14, -16), "lift_r": 0.06, "heel_r": 8}),
-    (0.160, {"chest": (0, 21, -2), "hips_rot": (8, 11, 0), "hips": (-0.01, 0.07, -0.13), "arm_r": (-4, 5, 0.95), "blade": (-12, 20),
-             "foot_r": (0.11, 0.31, -8), "lift_r": 0, "heel_r": 0}),
-    (0.185, {"chest": (14, 30, -6), "hips_rot": (16, 14, 0), "hips": (-0.02, 0.10, -0.17), "arm_r": (22, -26, 0.93), "blade": (24, -30)}),
-    (0.225, {"chest": (26, 34, -9), "hips_rot": (20, 15, 0), "hips": (-0.03, 0.11, -0.19), "arm_r": (46, -47, 0.86), "blade": (66, -46),
-             "foot_l": (-0.13, -0.17, 22), "heel_l": 36}),
-    (0.420, {"chest": (28, 28, -8), "hips_rot": (20, 12, 0), "hips": (-0.02, 0.08, -0.16), "arm_r": (55, -49, 0.80), "blade": (90, -42), "grip": 1,
-             "heel_l": 30}),
-], hit=0.165, follow=0.44, end=0.86, trail=(0.115, 0.240), step=0.32)
+# The axes: the right one chops down across from over his shoulder, then the left one, his whole back behind each, and
+# then both come down together from over his head, at the end of a leap.
+_CHOP = [
+    (0.000, {"chest": (-32, 0, 3), "hips_rot": (-18, 4, 0), "hips": (0.02, -0.05, -0.10), "head": (2, 3, 0), "arm_r": (-82, 30, 0.76), "elbow_r": 0, "blade": (-140, 66),
+             "arm_l": (30, -38, 0.62), "elbow_l": 8, "blade_l": (-24, 36), "blade_l_on": 1, "fist_l": 1, "grip": 0,
+             "foot_l": (-0.15, 0.20, 8), "heel_l": 0, "lift_l": 0, "foot_r": (0.18, -0.24, -38), "heel_r": 20, "lift_r": 0}),
+    (0.062, {"chest": (-52, -9, 7), "hips_rot": (-32, 1, 0), "hips": (0.03, -0.09, -0.08), "arm_r": (-98, 54, 0.80), "blade": (-184, 56), "arm_l": (14, -22, 0.74), "blade_l": (-30, 30),
+             "foot_r": (0.16, -0.14, -30), "lift_r": 0.05, "heel_r": 34}),
+    (0.104, {"chest": (-20, 8, 3), "hips_rot": (-6, 7, 0), "hips": (0.0, 0.03, -0.10), "arm_r": (-50, 40, 0.92), "blade": (-88, 60), "arm_l": (42, -40, 0.60),
+             "foot_r": (0.13, 0.20, -14), "lift_r": 0.05, "heel_r": 6}),
+    (0.130, {"chest": (6, 22, -2), "hips_rot": (10, 12, 0), "hips": (-0.01, 0.10, -0.15), "arm_r": (-5, 6, 0.99), "blade": (-14, 12), "foot_r": (0.12, 0.36, -8), "lift_r": 0, "heel_r": 0,
+             "heel_l": 26}),
+    (0.153, {"chest": (22, 29, -6), "hips_rot": (18, 14, 0), "hips": (-0.02, 0.13, -0.18), "arm_r": (28, -26, 0.96), "blade": (28, -34), "arm_l": (76, -34, 0.62), "blade_l": (50, 40)}),
+    (0.196, {"chest": (34, 30, -8), "hips_rot": (23, 14, 0), "hips": (-0.03, 0.14, -0.19), "arm_r": (52, -44, 0.86), "blade": (72, -46), "arm_l": (94, -6, 0.70), "blade_l": (104, 52),
+             "foot_l": (-0.15, -0.18, 24), "heel_l": 40}),
+]
+_CHOP_BACK = [(time, mirrored(values)) for time, values in _CHOP]
+strike("Axe_1", _CHOP + [
+    # The left one is over its shoulder already.
+    (0.380, {"chest": (32, 14, -4), "hips_rot": (19, 9, 0), "hips": (-0.02, 0.06, -0.13), "arm_r": (34, -44, 0.66), "blade": (40, 6), "arm_l": (84, 28, 0.76), "blade_l": (138, 64),
+             "foot_r": (0.15, 0.24, -8), "foot_l": (-0.18, -0.22, 38), "heel_l": 22}),
+], hit=0.132, follow=0.38, end=0.80, trail=(0.080, 0.200), step=0.36)
 
-strike("Axe_2", [
-    (0.00, {"chest": (28, 28, -8), "hips_rot": (20, 12, 0), "hips": (-0.02, 0.07, -0.16), "head": (-2, 3, 0), "arm_r": (55, -49, 0.80),
-            "elbow_r": 0, "blade": (90, -42), "arm_l": (40, -40, 0.7), "fist_l": 1, "grip": 1, "grip_at": -0.24, "foot_r": (0.11, 0.26, -8),
-            "heel_r": 0, "lift_r": 0, "foot_l": (-0.13, -0.18, 22), "heel_l": 30, "lift_l": 0}),
-    (0.085, {"chest": (44, 8, -5), "hips_rot": (28, 5, 0), "hips": (-0.03, 0.01, -0.09), "arm_r": (84, 4, 0.68), "blade": (152, -4),
-             "foot_l": (-0.14, -0.14, 20), "heel_l": 30}),
-    (0.130, {"chest": (38, -5, -4), "hips_rot": (22, 1, 0), "hips": (-0.02, 0.01, -0.05), "arm_r": (74, 40, 0.72), "blade": (182, 46),
-             "foot_l": (-0.13, 0.04, 12), "lift_l": 0.07, "heel_l": 18}),
-    (0.172, {"chest": (16, 6, 1), "hips_rot": (6, 5, 0), "hips": (0.0, 0.04, -0.07), "arm_r": (42, 43, 0.86), "blade": (80, 68),
-             "foot_l": (-0.12, 0.24, 6), "lift_l": 0.04, "heel_l": 0}),
-    (0.200, {"chest": (0, 21, 4), "hips_rot": (-6, 11, 0), "hips": (0.01, 0.08, -0.13), "arm_r": (6, 5, 0.95), "blade": (14, 20),
-             "foot_l": (-0.12, 0.32, 4), "lift_l": 0, "heel_r": 20}),
-    (0.225, {"chest": (-14, 30, 8), "hips_rot": (-14, 14, 0), "hips": (0.02, 0.10, -0.17), "arm_r": (-20, -26, 0.93), "blade": (-22, -30)}),
-    (0.265, {"chest": (-27, 33, 11), "hips_rot": (-19, 15, 0), "hips": (0.03, 0.10, -0.19), "arm_r": (-43, -47, 0.87), "blade": (-64, -46),
-             "foot_r": (0.15, -0.06, -26), "heel_r": 34}),
-    (0.450, {"chest": (-28, 27, 9), "hips_rot": (-20, 12, 0), "hips": (0.02, 0.07, -0.16), "arm_r": (-51, -49, 0.81), "blade": (-86, -42), "grip": 1,
-             "heel_r": 28}),
-], hit=0.205, follow=0.46, end=0.90, trail=(0.155, 0.280), step=0.30)
+strike("Axe_2", _CHOP_BACK + [
+    # Both go up over his head.
+    (0.390, {"chest": (-8, 2, 2), "hips_rot": (-8, 4, 0), "hips": (0.01, 0.0, -0.10), "arm_r": (-70, 34, 0.80), "blade": (-120, 66), "arm_l": (52, 18, 0.72), "blade_l": (84, 66),
+             "foot_l": (-0.15, 0.22, 8), "foot_r": (0.18, -0.18, -36), "heel_r": 22}),
+], hit=0.132, follow=0.39, end=0.80, trail=(0.080, 0.200), step=0.34, hands="l")
 
 strike("Axe_3", [
-    (0.00, {"chest": (-28, 26, 9), "hips_rot": (-20, 12, 0), "hips": (0.02, 0.06, -0.15), "head": (0, 3, 0), "arm_r": (-50, -48, 0.81),
-            "elbow_r": 0, "blade": (-84, -42), "arm_l": (30, -40, 0.7), "fist_l": 1, "grip": 1, "grip_at": -0.24, "foot_l": (-0.12, 0.28, 4),
-            "heel_l": 0, "lift_l": 0, "foot_r": (0.15, -0.10, -26), "heel_r": 28, "lift_r": 0}),
-    (0.100, {"chest": (-24, 4, 4), "hips_rot": (-14, 2, 0), "hips": (0.02, -0.03, -0.07), "arm_r": (-46, 18, 0.70), "blade": (-52, 38),
-             "foot_r": (0.16, -0.18, -24)}),
-    (0.190, {"chest": (-6, -20, 0), "hips_rot": (-4, -8, 0), "hips": (0.0, -0.05, -0.005), "head": (0, -4, 0), "arm_r": (-14, 72, 0.82),
-             "blade": (-16, 118), "heel_r": 34, "heel_l": 22}),
-    (0.255, {"chest": (-2, -25, 0), "hips_rot": (0, -10, 0), "hips": (0.0, -0.02, 0.01), "arm_r": (-9, 84, 0.84), "blade": (-8, 140),
-             "foot_r": (0.16, -0.10, -18), "lift_r": 0.05, "heel_l": 26}),
-    (0.305, {"chest": (0, 4, 0), "hips_rot": (0, 6, 0), "hips": (0.0, 0.09, -0.07), "head": (0, 8, 0), "arm_r": (-5, 50, 0.92), "blade": (-4, 80),
-             "foot_r": (0.15, 0.24, -10), "lift_r": 0.07, "heel_r": 4}),
-    (0.335, {"chest": (0, 35, 0), "hips_rot": (0, 19, 0), "hips": (0.0, 0.14, -0.22), "arm_r": (-3, -12, 0.95), "blade": (-2, -10),
-             "foot_r": (0.15, 0.42, -8), "lift_r": 0, "heel_r": 0, "heel_l": 40}),
-    (0.355, {"chest": (0, 44, 0), "hips_rot": (0, 23, 0), "hips": (0.0, 0.14, -0.28), "head": (0, 14, 0), "arm_r": (-3, -34, 0.93), "blade": (-1, -27),
-             "heel_l": 50}),
-    (0.560, {"chest": (0, 43, 0), "hips_rot": (0, 22, 0), "hips": (0.0, 0.14, -0.275), "arm_r": (-3, -34, 0.93), "blade": (-1, -26), "grip": 1}),
-    (0.780, {"chest": (-10, 24, 0), "hips_rot": (-10, 12, 0), "hips": (0.0, 0.08, -0.16), "head": (0, 5, 0), "arm_r": (-22, -44, 0.80),
-             "blade": (-12, -30), "grip": 0.6, "heel_l": 24, "heel_r": 0}),
-], hit=0.345, follow=0.84, end=1.16, trail=(0.270, 0.358), step=0.70)
+    (0.000, {"chest": (-8, 0, 1), "hips_rot": (-8, 4, 0), "hips": (0.01, -0.02, -0.10), "head": (0, 2, 0), "arm_r": (-70, 34, 0.80), "elbow_r": 0, "blade": (-120, 66),
+             "arm_l": (56, 22, 0.76), "elbow_l": 0, "blade_l": (92, 66), "blade_l_on": 1, "fist_l": 1, "grip": 0, "foot_l": (-0.15, 0.24, 6), "heel_l": 0, "lift_l": 0,
+             "foot_r": (0.18, -0.16, -32), "heel_r": 22, "lift_r": 0}),
+    (0.100, {"chest": (-2, -16, 0), "hips_rot": (-2, -4, 0), "hips": (0.0, -0.10, -0.12), "head": (0, 2, 0), "arm_r": (-46, 72, 0.88), "blade": (-120, 76), "arm_l": (46, 72, 0.88), "blade_l": (120, 76),
+             "foot_r": (0.18, -0.26, -36), "heel_r": 10}),
+    (0.170, {"chest": (0, -24, 0), "hips_rot": (0, -9, 0), "hips": (0.0, -0.06, 0.02), "head": (0, -2, 0), "arm_r": (-28, 82, 0.92), "blade": (-164, 62), "arm_l": (28, 82, 0.92), "blade_l": (164, 62),
+             "foot_r": (0.16, -0.12, -22), "lift_r": 0.08, "heel_r": 26, "heel_l": 34}),
+    (0.215, {"chest": (0, 6, 0), "hips_rot": (0, 7, 0), "hips": (0.0, 0.10, -0.04), "head": (0, 8, 0), "arm_r": (-18, 48, 0.96), "blade": (-22, 84), "arm_l": (18, 48, 0.96), "blade_l": (22, 84),
+             "foot_r": (0.15, 0.30, -10), "lift_r": 0.09, "heel_r": 2}),
+    (0.245, {"chest": (0, 42, 0), "hips_rot": (0, 24, 0), "hips": (0.0, 0.20, -0.30), "arm_r": (-13, -14, 0.98), "blade": (-9, -10), "arm_l": (13, -14, 0.98), "blade_l": (9, -10),
+             "foot_r": (0.15, 0.56, -8), "lift_r": 0, "heel_r": 0, "heel_l": 50}),
+    (0.268, {"chest": (0, 56, 0), "hips_rot": (0, 31, 0), "hips": (0.0, 0.23, -0.41), "head": (0, 14, 0), "arm_r": (-13, -44, 0.98), "blade": (-8, -42), "arm_l": (13, -44, 0.98), "blade_l": (8, -42),
+             "foot_l": (-0.15, -0.26, 20), "heel_l": 64}),
+    (0.430, {"chest": (0, 55, 0), "hips_rot": (0, 30, 0), "hips": (0.0, 0.23, -0.405), "arm_r": (-14, -45, 0.97), "blade": (-9, -42), "arm_l": (14, -45, 0.97), "blade_l": (9, -42)}),
+    (0.640, {"chest": (-12, 26, 0), "hips_rot": (-10, 13, 0), "hips": (0.0, 0.12, -0.19), "head": (0, 5, 0), "arm_r": (-40, -44, 0.76), "blade": (-24, 10), "arm_l": (18, -44, 0.74),
+             "blade_l": (0, 14), "foot_r": (0.16, 0.38, -16), "heel_l": 30}),
+], hit=0.252, follow=0.70, end=1.02, trail=(0.185, 0.270), step=0.95, hands="rl")
 
-# The dagger: a stab, a quick backhand cut, and a long lunge behind the point.
-strike("Dagger_1", [
-    (0.00, {"chest": (-32, 8, 0), "hips_rot": (-18, 6, 0), "hips": (0.02, -0.04, -0.10), "head": (0, 4, 0), "arm_r": (-70, -52, 0.52),
-            "elbow_r": 0, "blade": (-14, 4), "arm_l": (18, -12, 0.72), "fist_l": 0.7, "foot_l": (-0.12, 0.20, 6), "heel_l": 0, "lift_l": 0,
-            "foot_r": (0.16, -0.22, -38), "heel_r": 20, "lift_r": 0}),
-    (0.045, {"chest": (-46, 9, 0), "hips_rot": (-28, 6, 0), "hips": (0.03, -0.07, -0.12), "arm_r": (-104, -48, 0.52), "blade": (-18, 2),
-             "arm_l": (6, -4, 0.84), "foot_r": (0.15, -0.14, -28), "lift_r": 0.05, "heel_r": 30}),
-    (0.095, {"chest": (18, 18, 0), "hips_rot": (14, 11, 0), "hips": (-0.01, 0.13, -0.15), "arm_r": (7, -26, 0.99), "blade": (4, 4),
-             "arm_l": (112, -38, 0.62), "foot_r": (0.11, 0.36, -8), "lift_r": 0, "heel_r": 0, "heel_l": 30}),
-    (0.140, {"chest": (22, 19, 0), "hips_rot": (16, 11, 0), "hips": (-0.01, 0.14, -0.155), "arm_r": (9, -26, 0.99), "blade": (5, 3)}),
-    (0.240, {"chest": (14, 14, 0), "hips_rot": (12, 9, 0), "hips": (-0.01, 0.10, -0.13), "arm_r": (24, -30, 0.72), "blade": (36, 8),
-             "arm_l": (90, -44, 0.62)}),
-    (0.360, {"chest": (30, 11, 0), "hips_rot": (18, 8, 0), "hips": (-0.02, 0.07, -0.12), "arm_r": (66, -22, 0.58), "blade": (122, 4),
-             "arm_l": (90, -44, 0.62), "foot_l": (-0.13, -0.17, 22), "heel_l": 28}),
-], hit=0.095, follow=0.36, end=0.70, trail=(0.050, 0.125), step=0.34)
+# The daggers: the right one cuts across, the left one cuts back across the other way, then both come down
+# crossing in front of him behind a long lunge.
+_CUT = [
+    (0.000, {"chest": (-30, 11, 1), "hips_rot": (-17, 8, 0), "hips": (0.02, -0.04, -0.12), "head": (0, 2, 0), "arm_r": (-92, 4, 0.72), "elbow_r": 0,
+             "blade": (-150, 40), "arm_l": (24, -36, 0.60), "elbow_l": 10, "blade_l": (-34, 26), "blade_l_on": 1, "fist_l": 1, "grip": 0,
+             "foot_l": (-0.15, 0.20, 8), "heel_l": 0, "lift_l": 0, "foot_r": (0.17, -0.22, -38), "heel_r": 20, "lift_r": 0}),
+    (0.040, {"chest": (-46, 9, 3), "hips_rot": (-28, 7, 0), "hips": (0.03, -0.07, -0.13), "arm_r": (-108, 16, 0.72), "blade": (-172, 50), "arm_l": (14, -26, 0.70),
+             "foot_r": (0.15, -0.12, -28), "lift_r": 0.05, "heel_r": 30}),
+    (0.085, {"chest": (-8, 15, 0), "hips_rot": (4, 10, 0), "hips": (0.0, 0.07, -0.14), "arm_r": (-42, 3, 0.95), "blade": (-74, 8), "arm_l": (44, -40, 0.58),
+             "foot_r": (0.12, 0.26, -12), "lift_r": 0.03, "heel_r": 4}),
+    (0.108, {"chest": (10, 17, -2), "hips_rot": (13, 11, 0), "hips": (-0.01, 0.12, -0.15), "arm_r": (0, -11, 1.0), "blade": (-16, -8), "foot_r": (0.11, 0.35, -8),
+             "lift_r": 0, "heel_r": 0, "heel_l": 28}),
+    (0.132, {"chest": (24, 18, -4), "hips_rot": (19, 11, 0), "arm_r": (40, -20, 0.95), "blade": (48, -18), "arm_l": (78, -36, 0.60)}),
+    (0.175, {"chest": (36, 16, -4), "hips_rot": (23, 10, 0), "hips": (-0.02, 0.13, -0.15), "arm_r": (68, -28, 0.78), "blade": (108, -22), "arm_l": (96, -16, 0.68),
+             "blade_l": (90, 36)}),
+]
+_CUT_BACK = [(time, mirrored(values)) for time, values in _CUT]
+strike("Daggers_1", _CUT + [
+    # The left one is up for its turn already.
+    (0.350, {"chest": (31, 12, -1), "hips_rot": (18, 8, 0), "hips": (-0.02, 0.05, -0.12), "arm_r": (30, -38, 0.58), "blade": (44, 20), "arm_l": (92, 4, 0.72),
+             "blade_l": (150, 40), "foot_r": (0.15, 0.22, -8), "foot_l": (-0.17, -0.20, 38), "heel_l": 22}),
+], hit=0.108, follow=0.35, end=0.72, trail=(0.055, 0.175), step=0.34)
 
-strike("Dagger_2", [
-    (0.00, {"chest": (30, 11, 0), "hips_rot": (18, 8, 0), "hips": (-0.02, 0.06, -0.12), "head": (0, 4, 0), "arm_r": (66, -22, 0.58),
-            "elbow_r": 0, "blade": (122, 4), "arm_l": (88, -42, 0.62), "fist_l": 0.7, "foot_r": (0.11, 0.26, -8), "heel_r": 0, "lift_r": 0,
-            "foot_l": (-0.13, -0.17, 22), "heel_l": 28, "lift_l": 0}),
-    (0.045, {"chest": (42, 12, -3), "hips_rot": (26, 8, 0), "hips": (-0.03, 0.03, -0.13), "arm_r": (82, -22, 0.58), "blade": (150, 0),
-             "foot_l": (-0.13, -0.06, 16), "lift_l": 0.05, "heel_l": 24}),
-    (0.085, {"chest": (8, 11, 0), "hips_rot": (2, 8, 0), "hips": (0.0, 0.07, -0.12), "arm_r": (24, -12, 0.93), "blade": (48, 0),
-             "foot_l": (-0.12, 0.24, 6), "lift_l": 0.03, "heel_l": 4}),
-    (0.105, {"chest": (-6, 9, 2), "hips_rot": (-8, 7, 0), "arm_r": (-4, -7, 0.98), "blade": (2, 2), "foot_l": (-0.12, 0.32, 4), "lift_l": 0,
-             "heel_l": 0, "heel_r": 18}),
-    (0.130, {"chest": (-22, 7, 4), "hips_rot": (-16, 6, 0), "hips": (0.02, 0.09, -0.11), "arm_r": (-40, 1, 0.96), "blade": (-46, 8),
-             "arm_l": (70, -34, 0.74)}),
-    (0.175, {"chest": (-34, 6, 5), "hips_rot": (-22, 5, 0), "arm_r": (-64, 4, 0.86), "blade": (-88, 14), "foot_r": (0.15, -0.05, -28), "heel_r": 28}),
-    (0.360, {"chest": (-38, 8, 2), "hips_rot": (-24, 6, 0), "hips": (0.03, 0.02, -0.12), "arm_r": (-88, -36, 0.56), "blade": (-38, 6),
-             "arm_l": (30, -16, 0.74)}),
-], hit=0.105, follow=0.36, end=0.70, trail=(0.060, 0.170), step=0.30)
+strike("Daggers_2", _CUT_BACK + [
+    # Both go up and apart.
+    (0.350, {"chest": (-10, 2, 1), "hips_rot": (-8, 5, 0), "hips": (0.01, 0.0, -0.11), "arm_r": (-98, 16, 0.78), "blade": (-150, 48), "arm_l": (76, 6, 0.70),
+             "blade_l": (110, 40), "foot_l": (-0.15, 0.22, 8), "foot_r": (0.17, -0.18, -36), "heel_r": 22}),
+], hit=0.108, follow=0.35, end=0.72, trail=(0.055, 0.175), step=0.30, hands="l")
 
-strike("Dagger_3", [
-    (0.00, {"chest": (-38, 8, 2), "hips_rot": (-24, 6, 0), "hips": (0.03, 0.01, -0.12), "head": (0, 4, 0), "arm_r": (-88, -36, 0.56),
-            "elbow_r": 0, "blade": (-38, 6), "arm_l": (28, -14, 0.76), "fist_l": 0.6, "foot_l": (-0.12, 0.26, 4), "heel_l": 0, "lift_l": 0,
-            "foot_r": (0.16, -0.10, -32), "heel_r": 24, "lift_r": 0}),
-    (0.090, {"chest": (-60, 11, 2), "hips_rot": (-42, 8, 0), "hips": (0.05, -0.12, -0.18), "arm_r": (-122, -36, 0.54), "blade": (-24, 7),
-             "arm_l": (6, 0, 0.95), "fist_l": 0.2, "foot_r": (0.20, -0.34, -48), "heel_r": 0}),
-    (0.165, {"chest": (-66, 13, 2), "hips_rot": (-46, 9, 0), "hips": (0.06, -0.15, -0.21), "arm_r": (-130, -34, 0.54), "blade": (-22, 6),
-             "arm_l": (4, 1, 0.97), "heel_r": 14}),
-    (0.215, {"chest": (-10, 20, 0), "hips_rot": (-4, 12, 0), "hips": (0.0, 0.14, -0.18), "arm_r": (-30, -30, 0.84), "blade": (-6, 4),
-             "arm_l": (70, -20, 0.85), "foot_r": (0.12, 0.28, -14), "lift_r": 0.07, "heel_r": 10}),
-    (0.250, {"chest": (32, 28, -2), "hips_rot": (26, 16, 0), "hips": (-0.02, 0.25, -0.25), "arm_r": (11, -24, 1.0), "blade": (6, 2),
-             "arm_l": (150, -14, 0.92), "foot_r": (0.10, 0.62, -6), "lift_r": 0, "heel_r": 0, "foot_l": (-0.14, -0.28, 22), "heel_l": 55}),
-    (0.430, {"chest": (34, 28, -2), "hips_rot": (27, 16, 0), "hips": (-0.02, 0.26, -0.255), "arm_r": (12, -24, 1.0), "blade": (7, 1),
-             "arm_l": (152, -16, 0.90), "heel_l": 55}),
-    (0.640, {"chest": (4, 18, 0), "hips_rot": (4, 10, 0), "hips": (0.0, 0.14, -0.16), "arm_r": (-18, -44, 0.78), "blade": (0, -10),
-             "arm_l": (80, -44, 0.68), "foot_r": (0.12, 0.42, -10), "heel_l": 34}),
-], hit=0.250, follow=0.72, end=1.02, trail=(0.170, 0.262), step=1.0)
+strike("Daggers_3", [
+    (0.000, {"chest": (-10, 0, 1), "hips_rot": (-8, 4, 0), "hips": (0.01, -0.02, -0.11), "head": (0, 2, 0), "arm_r": (-98, 18, 0.80), "elbow_r": 0, "blade": (-150, 48),
+             "arm_l": (80, 10, 0.74), "elbow_l": 0, "blade_l": (118, 44), "blade_l_on": 1, "fist_l": 1, "grip": 0, "foot_l": (-0.15, 0.24, 6), "heel_l": 0, "lift_l": 0,
+             "foot_r": (0.17, -0.14, -32), "heel_r": 24, "lift_r": 0}),
+    (0.090, {"chest": (0, -10, 0), "hips_rot": (-6, 0, 0), "hips": (0.02, -0.12, -0.13), "head": (0, 6, 0), "arm_r": (-108, 36, 0.88), "blade": (-162, 58),
+             "arm_l": (108, 36, 0.88), "blade_l": (162, 58), "foot_r": (0.19, -0.32, -46), "heel_r": 0}),
+    (0.150, {"chest": (0, -14, 0), "hips": (0.02, -0.15, -0.16), "arm_r": (-114, 40, 0.90), "blade": (-170, 60), "arm_l": (114, 40, 0.90), "blade_l": (170, 60), "heel_r": 12}),
+    (0.200, {"chest": (0, 14, 0), "hips_rot": (2, 10, 0), "hips": (0.0, 0.10, -0.17), "arm_r": (-64, 20, 0.97), "blade": (-98, 26), "arm_l": (66, 10, 0.95), "blade_l": (98, 16),
+             "foot_r": (0.13, 0.26, -14), "lift_r": 0.07, "heel_r": 8}),
+    (0.230, {"chest": (0, 28, 0), "hips_rot": (4, 16, 0), "hips": (-0.01, 0.20, -0.23), "head": (0, 8, 0), "arm_r": (-20, -4, 1.0), "blade": (-32, -4), "arm_l": (22, -16, 0.97),
+             "blade_l": (34, -16), "foot_r": (0.12, 0.58, -8), "lift_r": 0.01, "heel_r": 0, "foot_l": (-0.15, -0.22, 20), "heel_l": 48}),
+    (0.260, {"chest": (0, 36, 0), "hips_rot": (5, 19, 0), "hips": (-0.01, 0.24, -0.26), "arm_r": (22, -20, 0.92), "blade": (36, -22), "arm_l": (-20, -34, 0.88), "blade_l": (-34, -36),
+             "lift_r": 0}),
+    (0.305, {"chest": (0, 38, 0), "arm_r": (48, -30, 0.78), "blade": (88, -26), "arm_l": (-46, -44, 0.74), "blade_l": (-86, -38), "foot_l": (-0.15, -0.28, 22), "heel_l": 54}),
+    (0.450, {"chest": (0, 36, 0), "hips_rot": (5, 18, 0), "hips": (-0.01, 0.24, -0.255), "arm_r": (50, -32, 0.76), "blade": (92, -25), "arm_l": (-48, -46, 0.72), "blade_l": (-90, -37)}),
+    (0.650, {"chest": (-8, 24, 0), "hips_rot": (-4, 12, 0), "hips": (0.0, 0.12, -0.19), "head": (0, 2, 0), "arm_r": (-12, -46, 0.68), "blade": (18, -4), "arm_l": (6, -38, 0.68),
+             "blade_l": (-40, 6), "foot_r": (0.15, 0.38, -14), "heel_l": 34}),
+], hit=0.230, follow=0.72, end=1.02, trail=(0.160, 0.305), step=1.0, hands="rl")
 
-# The staff, in both hands: a wide sweep each way, then round overhead into one that clears everything.
-strike("Staff_1", [
-    (0.00, {"chest": (-44, 4, 3), "hips_rot": (-26, 4, 0), "hips": (0.02, -0.05, -0.09), "head": (2, 3, 0), "arm_r": (-84, -6, 0.72),
-            "elbow_r": 0, "blade": (-140, 10), "arm_l": (0, -30, 0.8), "fist_l": 1, "grip": 1, "grip_at": -0.38, "foot_l": (-0.13, 0.19, 6),
-            "heel_l": 0, "lift_l": 0, "foot_r": (0.18, -0.24, -40), "heel_r": 18, "lift_r": 0}),
-    (0.070, {"chest": (-62, 5, 5), "hips_rot": (-38, 4, 0), "hips": (0.04, -0.08, -0.11), "arm_r": (-108, -4, 0.72), "blade": (-172, 9),
-             "foot_r": (0.18, -0.20, -36), "lift_r": 0.04, "heel_r": 30}),
-    (0.130, {"chest": (-18, 12, 1), "hips_rot": (-4, 7, 0), "hips": (0.0, 0.04, -0.12), "arm_r": (-46, -7, 0.86), "blade": (-80, 0),
-             "foot_r": (0.13, 0.16, -16), "lift_r": 0.05, "heel_r": 8}),
-    (0.160, {"chest": (5, 14, -1), "hips_rot": (10, 8, 0), "arm_r": (-4, -12, 0.90), "blade": (-16, -4), "foot_r": (0.12, 0.31, -8),
-             "lift_r": 0, "heel_r": 0, "heel_l": 20}),
-    (0.190, {"chest": (27, 16, -4), "hips_rot": (20, 9, 0), "hips": (-0.02, 0.09, -0.13), "arm_r": (36, -16, 0.86), "blade": (44, -8)}),
-    (0.240, {"chest": (47, 16, -6), "hips_rot": (27, 9, 0), "hips": (-0.03, 0.10, -0.135), "arm_r": (66, -18, 0.76), "blade": (106, -8),
-             "foot_l": (-0.14, -0.17, 24), "heel_l": 36}),
-    (0.420, {"chest": (52, 12, -5), "hips_rot": (28, 7, 0), "hips": (-0.02, 0.07, -0.11), "arm_r": (78, -16, 0.68), "blade": (136, 0), "grip": 1,
+# The spear, both hands toward its butt: a wide sweep from the right, another back from the left, and then a long
+# lunge with all of him behind it, the haft sliding through his left hand.
+strike("Spear_1", [
+    (0.000, {"chest": (-46, 6, 2), "hips_rot": (-34, 5, 0), "hips": (0.02, -0.05, -0.115), "head": (4, 3, 0), "arm_r": (-108, -36, 0.74), "elbow_r": 0, "blade": (-70, 14),
+             "grip": 0.4, "grip_at": -0.30, "fist_l": 1, "arm_l": (-10, -36, 0.7), "foot_l": (-0.11, 0.26, 4), "heel_l": 0, "lift_l": 0, "foot_r": (0.17, -0.27, -52), "heel_r": 8, "lift_r": 0}),
+    (0.070, {"chest": (-62, 4, 5), "hips_rot": (-44, 4, 0), "hips": (0.05, -0.10, -0.135), "arm_r": (-118, -10, 0.80), "blade": (-142, 18), "grip": 1, "grip_at": -0.34,
+             "foot_r": (0.18, -0.22, -46), "lift_r": 0.04, "heel_r": 24}),
+    (0.120, {"chest": (-32, 11, 2), "hips_rot": (-13, 8, 0), "hips": (0.01, 0.02, -0.155), "arm_r": (-72, -10, 0.92), "blade": (-88, 6), "foot_r": (0.14, 0.14, -20), "lift_r": 0.05,
+             "heel_r": 8}),
+    (0.150, {"chest": (0, 16, -1), "hips_rot": (8, 10, 0), "hips": (-0.01, 0.08, -0.17), "head": (0, 4, 0), "arm_r": (-20, -13, 0.96), "blade": (-22, -4), "foot_r": (0.12, 0.34, -10),
+             "lift_r": 0, "heel_r": 0, "heel_l": 22}),
+    (0.180, {"chest": (28, 18, -4), "hips_rot": (22, 10, 0), "arm_r": (30, -18, 0.92), "blade": (42, -8)}),
+    (0.225, {"chest": (46, 17, -5), "hips_rot": (30, 9, 0), "hips": (-0.03, 0.11, -0.17), "arm_r": (58, -22, 0.82), "blade": (104, -6)}),
+    (0.340, {"chest": (56, 14, -5), "hips_rot": (34, 8, 0), "arm_r": (74, -20, 0.74), "blade": (136, 0), "foot_l": (-0.13, -0.18, 26), "heel_l": 34}),
+    (0.500, {"chest": (58, 8, -4), "hips_rot": (34, 6, 0), "hips": (-0.04, 0.06, -0.135), "arm_r": (84, -10, 0.72), "blade": (152, 12), "grip": 1}),
+], hit=0.150, follow=0.50, end=0.94, trail=(0.085, 0.230), step=0.45)
+
+strike("Spear_2", [
+    (0.000, {"chest": (57, 8, -4), "hips_rot": (33, 6, 0), "hips": (-0.04, 0.05, -0.135), "head": (-4, 3, 0), "arm_r": (84, -10, 0.72), "elbow_r": 0, "blade": (152, 12), "grip": 1,
+             "grip_at": -0.34, "fist_l": 1, "arm_l": (-10, -36, 0.7), "foot_r": (0.12, 0.30, -10), "heel_r": 0, "lift_r": 0, "foot_l": (-0.13, -0.18, 26), "heel_l": 30, "lift_l": 0}),
+    (0.065, {"chest": (65, 6, -6), "hips_rot": (39, 5, 0), "hips": (-0.05, 0.0, -0.145), "arm_r": (92, -7, 0.74), "blade": (168, 16), "foot_l": (-0.14, -0.10, 20), "lift_l": 0.05,
              "heel_l": 30}),
-], hit=0.160, follow=0.44, end=0.86, trail=(0.095, 0.260), step=0.28)
+    (0.115, {"chest": (32, 11, -2), "hips_rot": (14, 8, 0), "hips": (-0.01, 0.05, -0.16), "arm_r": (58, -8, 0.88), "blade": (92, 6), "foot_l": (-0.13, 0.20, 10), "lift_l": 0.04,
+             "heel_l": 4}),
+    (0.145, {"chest": (2, 15, 2), "hips_rot": (-4, 9, 0), "hips": (0.01, 0.10, -0.17), "head": (0, 4, 0), "arm_r": (12, -11, 0.96), "blade": (24, -3), "foot_l": (-0.12, 0.36, 4),
+             "lift_l": 0, "heel_l": 0, "heel_r": 20}),
+    (0.175, {"chest": (-26, 15, 5), "hips_rot": (-16, 9, 0), "arm_r": (-36, -13, 0.97), "blade": (-42, -5)}),
+    (0.220, {"chest": (-44, 13, 6), "hips_rot": (-26, 8, 0), "hips": (0.03, 0.11, -0.165), "arm_r": (-72, -14, 0.92), "blade": (-102, -2)}),
+    (0.330, {"chest": (-55, 10, 6), "hips_rot": (-32, 7, 0), "arm_r": (-92, -14, 0.86), "blade": (-128, 4), "foot_r": (0.16, -0.10, -36), "heel_r": 34, "grip": 1}),
+    (0.500, {"chest": (-57, 6, 5), "hips_rot": (-37, 6, 0), "hips": (0.03, 0.04, -0.135), "arm_r": (-112, -28, 0.80), "blade": (-92, 10), "grip": 0.3}),
+], hit=0.145, follow=0.50, end=0.94, trail=(0.080, 0.225), step=0.40)
 
-strike("Staff_2", [
-    (0.00, {"chest": (52, 12, -5), "hips_rot": (28, 7, 0), "hips": (-0.02, 0.06, -0.11), "head": (-2, 3, 0), "arm_r": (78, -16, 0.68),
-            "elbow_r": 0, "blade": (136, 0), "arm_l": (60, -30, 0.7), "fist_l": 1, "grip": 1, "grip_at": -0.38, "foot_r": (0.12, 0.25, -8),
-            "heel_r": 0, "lift_r": 0, "foot_l": (-0.14, -0.18, 24), "heel_l": 30, "lift_l": 0}),
-    (0.060, {"chest": (62, 13, -6), "hips_rot": (36, 7, 0), "hips": (-0.04, 0.02, -0.125), "arm_r": (88, -14, 0.68), "blade": (162, -2),
-             "foot_l": (-0.14, -0.10, 18), "lift_l": 0.05, "heel_l": 28}),
-    (0.125, {"chest": (20, 12, -1), "hips_rot": (6, 7, 0), "hips": (0.0, 0.05, -0.12), "arm_r": (44, -10, 0.82), "blade": (78, -2),
-             "foot_l": (-0.13, 0.18, 8), "lift_l": 0.05, "heel_l": 6}),
-    (0.155, {"chest": (-3, 11, 2), "hips_rot": (-8, 7, 0), "arm_r": (6, -8, 0.90), "blade": (14, 0), "foot_l": (-0.13, 0.32, 4), "lift_l": 0,
-             "heel_l": 0, "heel_r": 20}),
-    (0.185, {"chest": (-25, 9, 5), "hips_rot": (-18, 6, 0), "hips": (0.02, 0.09, -0.12), "arm_r": (-32, -4, 0.92), "blade": (-46, 4)}),
-    (0.235, {"chest": (-46, 8, 8), "hips_rot": (-27, 5, 0), "hips": (0.03, 0.08, -0.11), "arm_r": (-66, 2, 0.88), "blade": (-108, 8),
-             "foot_r": (0.16, -0.06, -28), "heel_r": 32}),
-    (0.420, {"chest": (-52, 7, 7), "hips_rot": (-29, 5, 0), "hips": (0.03, 0.05, -0.10), "arm_r": (-80, 8, 0.82), "blade": (-136, 14), "grip": 1,
-             "heel_r": 28}),
-], hit=0.155, follow=0.44, end=0.86, trail=(0.090, 0.255), step=0.28)
-
-strike("Staff_3", [
-    (0.00, {"chest": (-52, 7, 7), "hips_rot": (-29, 5, 0), "hips": (0.03, 0.04, -0.10), "head": (0, 2, 0), "arm_r": (-80, 8, 0.82),
-            "elbow_r": 0, "blade": (-136, 14), "arm_l": (40, 0, 0.8), "fist_l": 0.5, "grip": 1, "grip_at": -0.38, "foot_l": (-0.13, 0.26, 4),
-            "heel_l": 0, "lift_l": 0, "foot_r": (0.16, -0.10, -30), "heel_r": 24, "lift_r": 0}),
-    (0.090, {"grip": 0}),
-    (0.100, {"chest": (-20, -8, 0), "hips_rot": (-14, 0, 0), "hips": (0.02, -0.02, -0.05), "arm_r": (-24, 74, 0.86), "blade": (30, 8),
-             "arm_l": (62, 6, 0.85)}),
-    (0.170, {"chest": (-46, -3, 5), "hips_rot": (-30, 2, 0), "hips": (0.04, -0.08, -0.09), "head": (0, 4, 0), "arm_r": (-68, 54, 0.86),
-             "blade": (176, 14), "arm_l": (30, 0, 0.92), "foot_r": (0.21, -0.30, -48), "heel_r": 0}),
-    (0.225, {"chest": (-48, 9, 5), "hips_rot": (-28, 6, 0), "hips": (0.04, -0.03, -0.15), "arm_r": (-92, 14, 0.90), "blade": (258, 5),
-             "foot_r": (0.19, -0.12, -34), "lift_r": 0.06, "heel_r": 16}),
-    (0.268, {"chest": (-8, 17, 0), "hips_rot": (6, 10, 0), "hips": (-0.01, 0.11, -0.18), "arm_r": (-20, -4, 0.97), "blade": (338, -4),
-             "arm_l": (96, -20, 0.86), "foot_r": (0.12, 0.42, -8), "lift_r": 0.01, "heel_r": 0, "heel_l": 28}),
-    (0.298, {"chest": (24, 19, -4), "hips_rot": (24, 11, 0), "hips": (-0.02, 0.15, -0.195), "arm_r": (34, -10, 0.97), "blade": (402, -8),
-             "arm_l": (130, -14, 0.88), "lift_r": 0}),
-    (0.348, {"chest": (56, 19, -8), "hips_rot": (35, 11, 0), "hips": (-0.03, 0.16, -0.20), "arm_r": (84, -12, 0.90), "blade": (474, -8),
-             "arm_l": (150, -10, 0.90), "foot_l": (-0.17, -0.24, 30), "heel_l": 50}),
-    (0.420, {"chest": (70, 18, -8), "hips_rot": (40, 11, 0), "arm_r": (106, -13, 0.82), "blade": (508, -5)}),
-    (0.580, {"chest": (73, 17, -7), "hips_rot": (41, 10, 0), "hips": (-0.03, 0.16, -0.20), "arm_r": (110, -16, 0.79), "blade": (516, -5),
-             "arm_l": (154, -14, 0.88), "foot_r": (0.12, 0.43, -8), "heel_l": 48}),
-    (0.780, {"chest": (48, 13, -4), "hips_rot": (24, 8, 0), "hips": (-0.02, 0.09, -0.15), "arm_r": (78, -36, 0.72), "blade": (470, -22),
-             "arm_l": (110, -44, 0.68), "heel_l": 30}),
-], hit=0.265, follow=0.80, end=1.14, trail=(0.175, 0.400), step=0.70)
+strike("Spear_3", [
+    (0.000, {"chest": (-56, 6, 4), "hips_rot": (-37, 6, 0), "hips": (0.03, 0.02, -0.13), "head": (4, 3, 0), "arm_r": (-116, -34, 0.80), "elbow_r": 0, "blade": (-66, 8), "grip": 0.1,
+             "grip_at": 0.40, "fist_l": 1, "arm_l": (0, -30, 0.8), "foot_l": (-0.11, 0.32, 3), "heel_l": 0, "lift_l": 0, "foot_r": (0.16, -0.16, -44), "heel_r": 16, "lift_r": 0}),
+    (0.110, {"chest": (-66, 3, 5), "hips_rot": (-46, 3, 0), "hips": (0.05, -0.14, -0.17), "arm_r": (-138, -44, 0.90), "blade": (3, 4), "grip": 1, "grip_at": 0.46,
+             "foot_r": (0.19, -0.34, -60), "heel_r": 0, "foot_l": (-0.10, 0.22, 2), "heel_l": 10}),
+    (0.190, {"chest": (-70, 4, 5), "hips_rot": (-48, 4, 0), "hips": (0.05, -0.17, -0.20), "arm_r": (-142, -44, 0.93), "blade": (3, 3), "grip_at": 0.47, "foot_l": (-0.10, 0.26, 2),
+             "lift_l": 0.04, "heel_l": -8}),
+    (0.250, {"chest": (-28, 20, 0), "hips_rot": (-14, 12, 0), "hips": (0.0, 0.08, -0.24), "arm_r": (-54, -44, 0.76), "blade": (2, 1), "grip_at": 0.30, "foot_l": (-0.10, 0.60, 2),
+             "lift_l": 0.03, "heel_l": -6, "heel_r": 34}),
+    (0.285, {"chest": (6, 30, 0), "hips_rot": (8, 17, 0), "hips": (-0.01, 0.24, -0.30), "head": (0, 4, 0), "arm_r": (4, -20, 0.98), "blade": (1, 0), "grip_at": 0.14,
+             "foot_l": (-0.10, 0.74, 2), "lift_l": 0, "heel_l": 0, "heel_r": 54}),
+    (0.430, {"chest": (8, 30, 0), "hips": (-0.01, 0.255, -0.305), "arm_r": (5, -20, 0.98), "blade": (1, 0)}),
+    (0.620, {"chest": (-10, 22, 0), "hips_rot": (-4, 13, 0), "hips": (0.0, 0.17, -0.24), "arm_r": (-30, -36, 0.80), "blade": (2, 1), "grip_at": 0.26, "heel_r": 36}),
+    (0.800, {"chest": (-36, 12, 1), "hips_rot": (-26, 8, 0), "hips": (0.01, 0.06, -0.17), "arm_r": (-104, -58, 0.70), "blade": (5, 3), "grip_at": 0.36, "foot_l": (-0.10, 0.50, 2),
+             "lift_l": 0.03, "foot_r": (0.17, -0.30, -54), "heel_r": 12}),
+], hit=0.283, follow=0.80, end=1.10, trail=(0.215, 0.330), step=1.1, thrust=True, arc=0.42, reach=1.3)
 
 
-# --- The Whirlwind -----------------------------------------------------------------------------------
-
-# He plants his feet, his weapon turns into a blade on a chain (scripts/player/chain_blade.gd) and he whirls
-# it round him to the left with all of him but the feet: the arm sweeps across in front, lifts the chain
-# over his head and brings it down again on his right, and hips and chest circle the other way, against
-# its pull. th is where the chain's blade is round him (degrees, 0 ahead, + to his left, growing).
-# Three clips: Spin_Start (wind up, the weapon turns, the chain flies out), Spin (one turn, looping) and
-# Spin_End (one more turn, low and faster, then the chain comes back in and is a weapon again).
-SPIN_SECONDS = 0.45
-START_SECONDS = 0.28
-END_SECONDS = 0.95
-# Where the chain is as the loop begins, and its speed there (degrees a second).
-SPIN_FROM = -30.0
-SPIN_SPEED = 360.0 / SPIN_SECONDS
-# When the weapon turns into the chain (s into Spin_Start), when the last lash is through its turn, when the
-# chain is a weapon again and when he is free to move (s into Spin_End).
-CHAIN_OUT = 0.06
-LASH_OVER = 0.38
-CHAIN_BACK = 0.54
-SPIN_FREE = 0.58
-# The weapon's length as a share of the chain's reach: the chain is that long as it turns from one to the other.
-CHAIN_SHORT = 0.2
-# The last lash reaches a little farther.
-LASH_REACH = 1.1
-# His stance: wide, the left foot ahead.
-PLANTED = {"foot_l": (-0.28, 0.24, 14), "foot_r": (0.32, -0.23, -46), "heel_r": 0, "heel_l": 0, "lift_r": 0, "lift_l": 0}
-# The way of the hand that swings it, as seen from the shoulder: th, (right, ahead, up), how far it reaches.
-# It leads the chain by a third of a right angle or so.
-SWING = [(-120, (0.98, 0.08, 0.14), 0.97), (-75, (0.68, 0.72, 0.0), 0.97), (-30, (-0.05, 1.0, -0.04), 0.95), (15, (-0.72, 0.68, 0.10), 0.86),
-         (55, (-0.78, 0.42, 0.52), 0.86), (95, (-0.42, 0.28, 0.92), 0.95), (140, (0.04, 0.0, 1.0), 0.97), (185, (0.50, -0.32, 0.86), 0.97),
-         (218, (0.88, -0.24, 0.48), 0.97), (240, (0.98, 0.08, 0.14), 0.97)]
-
+# --- Poses worked out rather than keyed ---------------------------------------------------------------
 
 def unit(v):
     size = math.sqrt(sum(x * x for x in v))
@@ -450,124 +552,13 @@ def melt(a, b, share):
     a, b, result = full(a), full(b), {}
     for channel in X.DEFAULTS:
         one, other = a[channel], b[channel]
-        if channel in ("arm_r", "arm_l", "blade"):
+        if channel in ("arm_r", "arm_l", "blade", "blade_l"):
             p, q = Vector(pointing(*one[:2])), Vector(pointing(*other[:2]))
             way = p.slerp(q, share) if p.angle(q) < 3.1 else p.lerp(q, share)
             result[channel] = heading(way) + tuple(x + (y - x) * share for x, y in zip(one[2:], other[2:]))
         else:
             result[channel] = tuple(float(x) + (float(y) - float(x)) * share for x, y in zip(one, other))
     return result
-
-
-def swing_at(th):
-    """The swinging arm's direction and reach with the chain's blade at th."""
-    xs = [k[0] for k in SWING]
-    x = xs[0] + (th - xs[0]) % 360.0
-    way = []
-    for index in range(4):
-        ys = [k[1][index] if index < 3 else k[2] for k in SWING]
-        way.append(X._hermite(x, xs, ys, X._tangents(xs, ys, True, 360.0), True, 360.0))
-    return unit(way[:3]), way[3]
-
-
-def whirl(th, low=0.0):
-    """Whirling the chain, its blade at th; low (0..1): bent down into the last lash."""
-    a = math.radians(th)
-    away, side = math.cos(a), math.sin(a)
-    values = dict(PLANTED)
-    # Hips and shoulders hang back against the chain, so they circle opposite to it; his eyes stay level.
-    values["hips"] = (0.02 + 0.09 * side, -0.01 - 0.095 * away + 0.03 * low, -0.21 + 0.015 * math.cos(2.0 * a) - 0.10 * low)
-    values["hips_rot"] = (-6.0 + 17.0 * math.sin(a + math.radians(62.0)), 1.0 - 10.0 * away + 8.0 * low, 7.0 * side)
-    yaw = 48.0 * math.sin(a + math.radians(40.0))
-    values["chest"] = (yaw, 1.0 - 28.0 * away * (1.0 - 0.4 * low) + 20.0 * low, 23.0 * side)
-    values["head"] = (0.25 * yaw, 6.0 + 8.0 * away - 4.0 * low, -6.0 * side)
-    way, reach = swing_at(th)
-    way = unit((way[0], way[1], way[2] - 0.45 * low * max(0.0, 1.0 - max(way[2], 0.0) * 1.6)))
-    values["arm_r"] = heading(way) + (reach,)
-    values["blade"] = (th + 8.0, -6.0 - 8.0 * low)
-    values["arm_l"] = (112.0 + 0.45 * yaw, -34.0 + 9.0 * side, 0.80)
-    values["fist_l"] = 0.25
-    return full(values)
-
-
-def chain_start(t):
-    """Where the chain is t into Spin_Start: (th, share of its reach, height in m)."""
-    begin = CHAIN_OUT - 0.01
-    left = START_SECONDS - max(t, begin)
-    th = SPIN_FROM - SPIN_SPEED * left * left / (2.0 * (START_SECONDS - begin))
-    out = min(max((t - CHAIN_OUT) / (START_SECONDS - CHAIN_OUT), 0.0), 1.0)
-    share = CHAIN_SHORT + (1.0 - CHAIN_SHORT) * (1.0 - (1.0 - out) ** 2)
-    return th, share, chain_height(th)
-
-
-def chain_height(th, low=0.0):
-    """How high the chain's blade flies: lower in front of him than behind, and close to the ground in the last lash."""
-    return (1.24 - 0.26 * math.cos(math.radians(th))) * (1.0 - low) + (0.42 - 0.10 * math.cos(math.radians(th))) * low
-
-
-def chain_end(t):
-    turn = SPIN_FROM + 360.0
-    gain = (360.0 - SPIN_SPEED * LASH_OVER) / LASH_OVER ** 2
-    if t <= LASH_OVER:
-        th = SPIN_FROM + SPIN_SPEED * t + gain * t * t
-        return th, 1.0 + (LASH_REACH - 1.0) * lowered(t), chain_height(th, lowered(t))
-    # It runs out of swing as it comes in.
-    speed, whole = SPIN_SPEED + 2.0 * gain * LASH_OVER, CHAIN_BACK - LASH_OVER
-    x = min((t - LASH_OVER) / whole, 1.0)
-    th = turn + speed * whole * (1.0 - (1.0 - x) ** 3) / 3.0
-    return th, LASH_REACH - (LASH_REACH - CHAIN_SHORT) * X._smooth(x), 0.32 + (1.05 - 0.32) * X._smooth(x)
-
-
-def lowered(t):
-    return X._ramp(t / 0.14)
-
-
-def spin_start(t):
-    """From the guard: twisted back to the right over the back foot, then into the whirl."""
-    th, _share, _height = chain_start(t)
-    values = melt(GUARD, whirl(th), X._ramp(t / 0.10))
-    # Wound up further than the whirl ever is, for a moment.
-    coil = X._ramp(t / 0.07) * (1.0 - X._ramp((t - 0.09) / 0.13))
-    values["chest"] = (values["chest"][0] - 16.0 * coil, values["chest"][1] + 6.0 * coil, values["chest"][2])
-    values["hips_rot"] = (values["hips_rot"][0] - 9.0 * coil,) + tuple(values["hips_rot"][1:])
-    step = min(max(t / 0.10, 0.0), 1.0)
-    for foot in ("lift_l", "lift_r"):
-        values[foot] = (0.03 * math.sin(math.pi * step),)
-    return values
-
-
-# The chain is back in the hand and a weapon again: the arm comes in with it, then he stands as before.
-REEL = [
-    (LASH_OVER, {**PLANTED, "hips": (0.02, -0.03, -0.24), "hips_rot": (14, 8, 2), "chest": (24, 14, 2), "head": (4, 8, 0), "arm_r": (18, -14, 0.92),
-                 "elbow_r": 0, "blade": (10, -8), "arm_l": (118, -34, 0.80), "fist_l": 0.3}),
-    (CHAIN_BACK, {"hips": (0.03, -0.05, -0.17), "hips_rot": (-2, 5, 0), "chest": (2, 8, 0), "head": (2, 4, 0), "arm_r": (4, -34, 0.62), "blade": (22, 10),
-                  "arm_l": (84, -48, 0.68), **PLANTED}),
-    (0.66, {"chest": (-18, 7, 1), "hips_rot": (-14, 5, 0), "arm_r": (-26, -50, 0.74), "blade": (2, 4), "arm_l": (52, -52, 0.62), **PLANTED}),
-    (END_SECONDS, GUARD),
-]
-_reel = curves(REEL, END_SECONDS)
-
-
-def spin_end(t):
-    th, _share, _height = chain_end(t)
-    values = _reel(max(t, LASH_OVER))
-    values = melt(whirl(th, lowered(t)), values, X._ramp((t - LASH_OVER + 0.04) / 0.13))
-    # His feet come together again only once the weapon is back.
-    step = min(max((t - SPIN_FREE - 0.04) / 0.24, 0.0), 1.0)
-    for foot, planted in PLANTED.items():
-        planted = planted if isinstance(planted, tuple) else (planted,)
-        guard = GUARD[foot] if isinstance(GUARD[foot], tuple) else (GUARD[foot],)
-        values[foot] = tuple(a + (b - a) * X._smooth(step) for a, b in zip(planted, guard))
-    values["lift_l"] = (0.03 * math.sin(math.pi * step),)
-    return values
-
-
-# name: (the pose t into it, where the chain is then, seconds, whether it loops)
-WHIRL = {
-    "Spin_Start": (spin_start, chain_start, START_SECONDS, False),
-    "Spin": (lambda t: whirl(SPIN_FROM + SPIN_SPEED * t), lambda t: (SPIN_FROM + SPIN_SPEED * t, 1.0, chain_height(SPIN_FROM + SPIN_SPEED * t)), SPIN_SECONDS, True),
-    "Spin_End": (spin_end, chain_end, END_SECONDS, False),
-}
 
 
 # --- Everything else ---------------------------------------------------------------------------------
@@ -600,18 +591,6 @@ CAST_SHOOT = [
     (0.30, {"chest": (-53, 13, 2), "hips_rot": (-33, 8, 0), "hips": (0.0, 0.11, -0.135), "arm_l": (-3, 4, 0.99), "hand_l_on": 1, "arm_r": (-120, -34, 0.90),
             "blade": (-140, -14)}),
     (0.50, dict(GUARD, hand_l_on=0.0)),
-]
-# The soul chain: thrown overhand (let go at 0.2 s), then hauled in.
-THROW = [
-    (0.00, dict(GUARD)),
-    (0.11, {"chest": (24, -4, -6), "hips_rot": (6, 3, 0), "hips": (0.0, -0.08, -0.08), "arm_l": (128, 34, 0.84), "fist_l": 1, "arm_r": (-56, -44, 0.84),
-            "blade": (-40, -20)}),
-    (0.20, {"chest": (-42, 16, 4), "hips_rot": (-28, 9, 0), "hips": (0.0, 0.11, -0.13), "head": (0, 5, 0), "arm_l": (0, 8, 1.0), "fist_l": 0,
-            "arm_r": (-112, -36, 0.88), "blade": (-126, -14), "foot_l": (-0.11, 0.34, 0), "heel_r": 26}),
-    (0.29, {"chest": (-46, 17, 4), "arm_l": (-5, 2, 0.99), "fist_l": 0.9, "hips": (0.0, 0.11, -0.13)}),
-    (0.41, {"chest": (8, -5, -5), "hips_rot": (0, 1, 0), "hips": (-0.02, -0.12, -0.15), "head": (0, 2, 0), "arm_l": (92, -34, 0.44), "fist_l": 1,
-            "arm_r": (-66, -42, 0.84), "blade": (-50, -20), "heel_r": 0, "heel_l": -6}),
-    (0.55, dict(GUARD)),
 ]
 # Calling something down: sword and palm to the sky (highest at 35 %), then brought down (at 60 %).
 CAST_RAISE = [
@@ -687,35 +666,359 @@ LEAP_SLAM = [
             "lift_l": 0.40, "lift_r": 0.26, "foot_r": (0.15, 0.06, -10), "heel_r": 40, "foot_l": (-0.14, -0.02, 10), "heel_l": 50}),
     (0.12, {"chest": (0, 16, 0), "hips_rot": (0, 14, 0), "hips": (0.0, 0.05, -0.06), "arm_r": (-8, 44, 0.94), "blade": (-4, 66), "lift_l": 0.12, "lift_r": 0.05,
             "foot_r": (0.16, 0.34, -8), "heel_r": -4, "foot_l": (-0.16, -0.24, 16), "heel_l": 56}),
-    (SLAM_HIT, {"chest": (0, 50, 0), "hips_rot": (0, 28, 0), "hips": (0.0, 0.08, -0.34), "head": (0, 20, 0), "arm_r": (-3, -34, 0.94), "blade": (-1, -22), "grip": 1,
+    (SLAM_HIT, {"chest": (0, 56, 0), "hips_rot": (0, 31, 0), "hips": (0.0, 0.08, -0.42), "head": (0, 20, 0), "arm_r": (-3, -42, 0.93), "blade": (-1, -40), "grip": 1,
                 "lift_l": 0, "lift_r": 0, "foot_r": (0.17, 0.42, -8), "heel_r": 0, "foot_l": (-0.17, -0.32, 18), "heel_l": 62}),
-    (0.21, {"chest": (0, 55, 0), "hips_rot": (0, 30, 0), "hips": (0.0, 0.08, -0.39), "arm_r": (-3, -38, 0.92), "blade": (-1, -20)}),
-    (0.46, {"chest": (0, 52, 0), "hips_rot": (0, 28, 0), "hips": (0.0, 0.08, -0.37), "head": (0, 14, 0), "arm_r": (-3, -38, 0.92), "blade": (-1, -20), "grip": 1, "heel_l": 60}),
+    (0.21, {"chest": (0, 60, 0), "hips_rot": (0, 32, 0), "hips": (0.0, 0.08, -0.455), "arm_r": (-3, -44, 0.92), "blade": (-1, -40)}),
+    (0.46, {"chest": (0, 57, 0), "hips_rot": (0, 31, 0), "hips": (0.0, 0.08, -0.44), "head": (0, 14, 0), "arm_r": (-3, -44, 0.92), "blade": (-1, -40), "grip": 1, "heel_l": 60}),
     (0.66, {"chest": (-12, 26, 0), "hips_rot": (-10, 14, 0), "hips": (0.0, 0.04, -0.19), "head": (0, 5, 0), "arm_r": (-26, -46, 0.80), "blade": (-12, -26), "grip": 0.3,
             "foot_r": (0.17, 0.22, -14), "lift_r": 0.03, "heel_l": 26}),
     (SLAM_END, dict(GUARD)),
 ]
+# The Earthquake Leap's: he springs up with both arms thrown high and his knees drawn to his chest (STOMP_UP, held
+# at its end) and comes down on both feet, driving his fist into the ground at SLAM_HIT, the weapon flung out behind.
+STOMP_UP = [
+    (0.00, dict(GUARD)),
+    (0.10, {"chest": (-8, 42, 0), "hips_rot": (-8, 24, 0), "hips": (0.0, -0.07, -0.36), "head": (0, -8, 0), "arm_r": (-132, -36, 0.93), "blade": (-148, -4),
+            "arm_l": (132, -38, 0.93), "fist_l": 1, "grip": 0, "heel_r": 22, "heel_l": 18, "foot_l": (-0.16, 0.10, 10), "foot_r": (0.17, -0.10, -18)}),
+    (0.19, {"chest": (-4, -4, 0), "hips_rot": (-4, 0, 0), "hips": (0.0, 0.05, 0.07), "head": (0, -10, 0), "arm_r": (-70, 48, 0.94), "blade": (-70, 60),
+            "arm_l": (64, 50, 0.94), "heel_r": 72, "heel_l": 68, "lift_r": 0.05, "lift_l": 0.07, "foot_l": (-0.13, -0.02, 6), "foot_r": (0.13, -0.18, -10)}),
+    (0.36, {"chest": (0, 22, 0), "hips_rot": (0, 20, 0), "hips": (0.0, 0.0, 0.10), "head": (0, 10, 0), "arm_r": (-72, 62, 0.93), "blade": (-78, 58),
+            "arm_l": (56, 62, 0.90), "lift_l": 0.60, "foot_l": (-0.15, 0.20, 8), "heel_l": 30, "lift_r": 0.54, "foot_r": (0.16, 0.10, -10), "heel_r": 38}),
+    (0.60, {"chest": (0, 30, 0), "hips_rot": (0, 24, 0), "hips": (0.0, 0.0, 0.10), "head": (0, 14, 0), "arm_r": (-76, 58, 0.93), "blade": (-86, 50),
+            "arm_l": (48, 68, 0.90), "fist_l": 1, "lift_l": 0.64, "foot_l": (-0.16, 0.22, 8), "heel_l": 28, "lift_r": 0.58, "foot_r": (0.17, 0.12, -10), "heel_r": 36}),
+]
+STOMP_SLAM = [
+    (0.00, dict(STOMP_UP[-1][1])),
+    (0.08, {"chest": (6, 14, 0), "hips_rot": (4, 14, 0), "hips": (0.0, 0.0, 0.06), "head": (0, 18, 0), "arm_r": (-92, 34, 0.94), "blade": (-104, 34),
+            "arm_l": (22, 74, 0.86), "lift_l": 0.32, "lift_r": 0.30, "foot_l": (-0.20, 0.16, 12), "foot_r": (0.21, 0.02, -16), "heel_l": 6, "heel_r": 10}),
+    (0.13, {"chest": (-6, 32, 0), "hips_rot": (-4, 20, 0), "hips": (0.0, 0.0, -0.06), "head": (0, 10, 0), "arm_r": (-112, 16, 0.95), "blade": (-124, 22),
+            "arm_l": (6, 8, 0.90), "lift_l": 0.07, "lift_r": 0.06, "foot_l": (-0.24, 0.17, 16), "foot_r": (0.25, -0.06, -26), "heel_l": 0, "heel_r": 0}),
+    (SLAM_HIT, {"chest": (-20, 62, 0), "hips_rot": (-10, 38, 0), "hips": (0.0, -0.04, -0.46), "head": (0, -18, 0), "arm_r": (-128, 26, 0.96), "blade": (-140, 34),
+                "arm_l": (-4, -72, 0.97), "fist_l": 1, "lift_l": 0, "lift_r": 0, "foot_l": (-0.25, 0.18, 18), "foot_r": (0.27, -0.10, -30), "heel_l": 0, "heel_r": 8}),
+    (0.21, {"chest": (-22, 66, 0), "hips_rot": (-11, 40, 0), "hips": (0.0, -0.05, -0.50), "head": (0, -24, 0), "arm_r": (-130, 30, 0.96), "blade": (-142, 40),
+            "arm_l": (-4, -74, 0.95)}),
+    (0.46, {"chest": (-21, 62, 0), "hips_rot": (-11, 38, 0), "hips": (0.0, -0.05, -0.47), "head": (0, -28, 0), "arm_r": (-128, 22, 0.95), "blade": (-140, 32),
+            "arm_l": (-4, -73, 0.95), "fist_l": 1}),
+    (0.66, {"chest": (-18, 28, 0), "hips_rot": (-14, 16, 0), "hips": (0.0, -0.03, -0.24), "head": (0, 0, 0), "arm_r": (-88, -28, 0.88), "blade": (-78, -4),
+            "arm_l": (20, -58, 0.76), "foot_l": (-0.18, 0.20, 10), "lift_l": 0.02, "foot_r": (0.21, -0.18, -40), "lift_r": 0.02}),
+    (SLAM_END, dict(GUARD)),
+]
+# The Soul Chain's: he gathers himself, rises off the ground with his arms at his sides, and everything breaks out of
+# him at RISE_BURST, his arms thrown wide. At RISE_HAUL he draws them in with all his strength, and comes down.
+RISE_BURST, RISE_HAUL, RISE_LAND, RISE_FREE, RISE_END = 0.44, 0.70, 0.90, 1.02, 1.32
+RISE = [
+    (0.00, dict(GUARD)),
+    (0.11, {"chest": (-8, 34, 0), "hips_rot": (-8, 20, 0), "hips": (0.0, -0.03, -0.28), "head": (0, 26, 0), "arm_r": (-52, -56, 0.72), "blade": (-40, -40), "arm_l": (48, -56, 0.72),
+            "fist_l": 1, "grip": 0, "open_r": 0, "heel_r": 14, "heel_l": 8, "foot_l": (-0.12, 0.13, 8), "foot_r": (0.14, -0.12, -18), "lift_r": 0, "lift_l": 0}),
+    (0.24, {"chest": (-2, -6, 0), "hips_rot": (-2, -2, 0), "hips": (0.0, 0.02, 0.24), "head": (0, -12, 0), "arm_r": (-88, -50, 0.94), "blade": (-70, -58), "arm_l": (88, -50, 0.94),
+            "fist_l": 0.3, "hand_l_on": 0, "heel_r": 76, "heel_l": 70, "lift_r": 0.20, "lift_l": 0.26, "foot_r": (0.11, -0.12, -12), "foot_l": (-0.11, 0.02, 10)}),
+    (0.38, {"chest": (0, -13, 0), "hips_rot": (0, -8, 0), "hips": (0.0, 0.03, 0.56), "head": (0, -20, 0), "arm_r": (-94, -34, 0.95), "blade": (-84, -50), "arm_l": (94, -34, 0.95),
+            "fist_l": 0.1, "hand_l": (80, -40), "palm_l": (10, 20), "hand_l_on": 0.8, "heel_r": 82, "heel_l": 78, "lift_r": 0.50, "lift_l": 0.60, "foot_r": (0.10, -0.20, -8), "foot_l": (-0.10, -0.06, 8)}),
+    (RISE_BURST, {"chest": (0, -24, 0), "hips_rot": (0, -13, 0), "hips": (0.0, 0.06, 0.64), "head": (0, -32, 0), "arm_r": (-100, 2, 1.0), "blade": (-92, -14), "arm_l": (100, 2, 1.0),
+                  "fist_l": 0, "hand_l": (96, 14), "palm_l": (10, 40), "hand_l_on": 1, "lift_r": 0.56, "lift_l": 0.66, "foot_r": (0.12, -0.26, -8), "foot_l": (-0.12, -0.14, 8)}),
+    (0.52, {"chest": (0, -21, 0), "hips_rot": (0, -11, 0), "hips": (0.0, 0.05, 0.66), "head": (0, -28, 0), "arm_r": (-98, -2, 0.99), "blade": (-90, -18), "arm_l": (98, -2, 0.99)}),
+    (0.60, {"chest": (0, -23, 0), "hips_rot": (0, -12, 0), "hips": (0.0, 0.06, 0.665), "head": (0, -30, 0), "arm_r": (-101, 3, 1.0), "blade": (-93, -12), "arm_l": (101, 3, 1.0),
+            "lift_r": 0.57, "lift_l": 0.67, "hand_l_on": 1, "fist_l": 0}),
+    (RISE_HAUL, {"chest": (0, 6, 0), "hips_rot": (0, 4, 0), "hips": (0.0, 0.0, 0.60), "head": (0, 2, 0), "arm_r": (-70, -18, 0.80), "blade": (-64, 10), "arm_l": (70, -18, 0.80),
+                 "fist_l": 1, "hand_l_on": 0, "lift_r": 0.54, "lift_l": 0.66, "foot_r": (0.12, -0.10, -10), "foot_l": (-0.12, 0.10, 8), "heel_r": 60, "heel_l": 44}),
+    (0.79, {"chest": (0, 40, 0), "hips_rot": (0, 28, 0), "hips": (0.0, 0.0, 0.36), "head": (0, 26, 0), "arm_r": (-32, -46, 0.56), "blade": (10, 6), "arm_l": (32, -46, 0.56),
+            "lift_r": 0.32, "lift_l": 0.40, "foot_r": (0.15, -0.02, -16), "foot_l": (-0.15, 0.14, 12), "heel_r": 30, "heel_l": 16}),
+    (RISE_LAND, {"chest": (-6, 48, 0), "hips_rot": (-6, 30, 0), "hips": (0.0, -0.03, -0.38), "head": (0, 12, 0), "arm_r": (-60, -58, 0.86), "blade": (-66, -14), "arm_l": (54, -58, 0.84),
+                 "lift_r": 0, "lift_l": 0, "foot_r": (0.20, -0.14, -26), "foot_l": (-0.19, 0.20, 14), "heel_r": 16, "heel_l": 0}),
+    (0.97, {"chest": (-8, 46, 0), "hips": (0.0, -0.03, -0.37), "head": (0, 2, 0), "arm_r": (-62, -56, 0.85), "blade": (-64, -12), "arm_l": (54, -56, 0.82), "heel_r": 14}),
+    (1.12, {"chest": (-16, 20, 0), "hips_rot": (-14, 11, 0), "hips": (0.0, -0.02, -0.17), "head": (0, 2, 0), "arm_r": (-46, -58, 0.76), "blade": (-24, 14), "arm_l": (40, -54, 0.66),
+            "lift_l": 0.015, "heel_r": 8}),
+    (RISE_END, dict(GUARD)),
+]
 # Shadow Dash: low behind the shoulder, the blade drawn across from the left hip as it flies.
-DASH_END = 0.42
+DASH_END = 0.48
 DASH = [
     (0.00, {"chest": (34, 30, -4), "hips_rot": (22, 18, 0), "hips": (0.0, 0.04, -0.20), "head": (0, 10, 0), "arm_r": (74, -34, 0.66), "blade": (150, -14),
             "arm_l": (96, -40, 0.62), "fist_l": 1, "foot_r": (0.12, 0.34, -6), "lift_r": 0.03, "heel_r": 0, "foot_l": (-0.12, -0.42, 10), "heel_l": 66, "lift_l": 0.02}),
-    (0.06, {"chest": (22, 38, -4), "hips_rot": (14, 24, 0), "hips": (0.0, 0.10, -0.24), "arm_r": (62, -26, 0.80), "blade": (118, -12), "foot_r": (0.12, 0.44, -6),
+    (0.07, {"chest": (22, 38, -4), "hips_rot": (14, 24, 0), "hips": (0.0, 0.10, -0.24), "arm_r": (62, -26, 0.80), "blade": (118, -12), "foot_r": (0.12, 0.44, -6),
             "foot_l": (-0.12, -0.50, 10), "heel_l": 74}),
-    (0.11, {"chest": (-16, 34, 3), "hips_rot": (-6, 20, 0), "arm_r": (-6, -12, 0.98), "blade": (6, -6)}),
-    (0.155, {"chest": (-46, 26, 8), "hips_rot": (-24, 16, 0), "hips": (0.0, 0.10, -0.23), "arm_r": (-78, 0, 0.97), "blade": (-92, 4), "arm_l": (78, -20, 0.80)}),
-    (0.20, {"chest": (-60, 20, 9), "hips_rot": (-32, 13, 0), "arm_r": (-108, 6, 0.93), "blade": (-134, 10), "foot_r": (0.12, 0.42, -8), "lift_r": 0, "heel_l": 60,
+    (0.13, {"chest": (-16, 34, 3), "hips_rot": (-6, 20, 0), "arm_r": (-6, -12, 0.98), "blade": (6, -6)}),
+    (0.185, {"chest": (-46, 26, 8), "hips_rot": (-24, 16, 0), "hips": (0.0, 0.10, -0.23), "arm_r": (-78, 0, 0.97), "blade": (-92, 4), "arm_l": (78, -20, 0.80)}),
+    (0.25, {"chest": (-60, 20, 9), "hips_rot": (-32, 13, 0), "arm_r": (-108, 6, 0.93), "blade": (-134, 10), "foot_r": (0.12, 0.42, -8), "lift_r": 0, "heel_l": 60,
             "foot_l": (-0.12, -0.40, 12)}),
-    (0.27, {"chest": (-58, 16, 7), "hips_rot": (-34, 11, 0), "hips": (0.0, 0.06, -0.19), "arm_r": (-110, 2, 0.92), "blade": (-136, 8), "lift_l": 0.04}),
+    (0.32, {"chest": (-58, 16, 7), "hips_rot": (-34, 11, 0), "hips": (0.0, 0.06, -0.19), "arm_r": (-110, 2, 0.92), "blade": (-136, 8), "lift_l": 0.04}),
     (DASH_END, back_to_guard([(0.0, {"blade": (-136, 8)})], 1.0)[-1][1]),
 ]
 
 # The other moves: name: (keys, seconds, whether they move the upper body only while the hero runs).
 MOVES = {
-    "Bow": (BOW, BOW_END, True), "Cast_Shoot": (CAST_SHOOT, 0.50, True), "Throw": (THROW, 0.55, True), "Cast_Raise": (CAST_RAISE, 0.70, True),
+    "Bow": (BOW, BOW_END, True), "Cast_Shoot": (CAST_SHOOT, 0.50, True), "Cast_Raise": (CAST_RAISE, 0.70, True),
     "Block": (BLOCK, 0.50, True), "Roar": (ROAR, 0.80, True), "Hit": (HIT, 0.35, True), "Drink": (DRINK, 0.90, True),
-    "Leap_Up": (LEAP_UP, 0.60, False), "Leap_Slam": (LEAP_SLAM, SLAM_END, False), "Dash": (DASH, DASH_END, False),
+    "Leap_Up": (LEAP_UP, 0.60, False), "Leap_Slam": (loosened(LEAP_SLAM, [(0.08, SLAM_HIT + 0.02)]), SLAM_END, False),
+    "Stomp_Up": (STOMP_UP, 0.60, False), "Stomp_Slam": (STOMP_SLAM, SLAM_END, False), "Dash": (loosened(DASH, [(0.07, 0.25)]), DASH_END, False), "Soul_Rise": (RISE, RISE_END, False),
 }
+# From when on a move only goes back to the sword's guard: with another weapon in hand the game goes back to that
+# weapon's guard instead.
+SETTLE = {name: keys[-2][0] for name, (keys, _seconds, _upper) in MOVES.items() if not name.endswith("_Up")}
+
+
+# --- The special moves -------------------------------------------------------------------------------
+
+# Each weapon's own, on the right click (scripts/abilities/specials). They take all of him, and end in the
+# guard of their weapon. name: weapon, the pose t into it, its length, when he is free to go on, and what else
+# the game needs to know (write_strikes()).
+SPECIALS = {}
+
+
+def special(name, kind, sample, end, free, **facts):
+    if isinstance(sample, list):
+        sample = curves(back_to_guard(sample, end, kind), end)
+    loose = curves(loosened([(0.0, {}), (end, {})], [(cut["from"], cut["to"]) for cut in facts.get("cuts", [])]), end)
+    SPECIALS[name] = {"kind": kind, "sample": lambda t: {**sample(t), "loose": loose(t)["loose"]}, "end": end, "free": free, "facts": facts}
+
+
+# The sword's: held up to the sky with all of him behind it, turned over in his hand and driven into the ground
+# with both, down on one knee. It's turned over in his hands from TURN on, until BACK.
+TURN, BACK = 0.40, 0.85
+special("Verdict", "Sword", [
+    (0.00, dict(GUARD)),
+    (0.11, {"chest": (-34, 24, 2), "hips_rot": (-24, 12, 0), "hips": (0.01, -0.05, -0.23), "head": (0, 2, 0), "arm_r": (-92, -48, 0.90), "blade": (-104, -24),
+            "arm_l": (16, -46, 0.62), "fist_l": 0.8}),
+    (0.29, {"chest": (-8, -13, 0), "hips_rot": (-8, -4, 0), "hips": (0.0, 0.02, 0.01), "head": (0, -24, 0), "arm_r": (-16, 80, 0.96), "blade": (-20, 87),
+            "arm_l": (70, -34, 0.84), "fist_l": 0.2, "heel_r": 30, "heel_l": 16, "foot_l": (-0.13, 0.17, 6), "foot_r": (0.16, -0.18, -36)}),
+    (TURN, {"chest": (-6, -16, 0), "hips": (0.0, 0.02, 0.025), "head": (0, -28, 0), "arm_r": (-14, 83, 0.985), "blade": (-20, 89), "arm_l": (72, -30, 0.86), "heel_r": 34,
+            "heel_l": 20, "over": 0, "grip_at": 0.10}),
+    (TURN + 1.0 / FPS, {"blade": (-20, -86), "over": 1, "grip_at": -0.10}),
+    # The left hand comes up to the hilt as it turns over.
+    (0.48, {"chest": (0, -10, 0), "hips_rot": (-2, 0, 0), "hips": (0.0, 0.05, -0.02), "head": (0, 2, 0), "arm_r": (-12, 62, 0.76), "blade": (0, -78), "grip": 1, "grip_at": -0.10,
+            "arm_l": (10, 50, 0.8), "fist_l": 1, "foot_r": (0.16, -0.24, -26), "heel_r": 44, "heel_l": 6}),
+    (0.55, {"chest": (2, 38, 0), "hips_rot": (0, 18, 0), "hips": (0.0, 0.05, -0.44), "head": (0, 16, 0), "arm_r": (-12, -26, 0.92), "blade": (0, -88), "grip": 1, "grip_at": -0.10,
+            "foot_l": (-0.17, 0.30, 8), "heel_l": 0, "foot_r": (0.16, -0.42, -12), "heel_r": 74}),
+    (0.60, {"chest": (2, 42, 0), "hips_rot": (0, 20, 0), "hips": (0.0, 0.05, -0.47), "arm_r": (-12, -28, 0.91), "blade": (0, -88)}),
+    (0.80, {"chest": (2, 38, 0), "hips_rot": (0, 18, 0), "hips": (0.0, 0.05, -0.45), "head": (0, 2, 0), "arm_r": (-12, -26, 0.92), "blade": (0, -88), "grip": 1, "heel_r": 74}),
+    (BACK, {"blade": (-4, -80), "over": 1, "grip": 0.7, "grip_at": -0.10}),
+    (BACK + 1.0 / FPS, {"blade": (-4, 80), "over": 0, "grip": 0.7, "grip_at": 0.10}),
+    # Up again, and the sword out of the ground and over into his right hand.
+    (0.92, {"chest": (-10, 14, 0), "hips_rot": (-8, 8, 0), "hips": (0.0, 0.0, -0.20), "head": (0, 2, 0), "arm_r": (-26, -24, 0.70), "blade": (-10, 60), "grip": 0.2, "grip_at": 0.10,
+            "foot_l": (-0.14, 0.24, 6), "foot_r": (0.17, -0.30, -30), "heel_r": 44}),
+], 1.12, 0.86, hit=0.545, turn=(TURN, TURN + 0.08), back=(BACK, BACK + 0.08))
+
+# The axes': his own go and a great ghost of one fills either hand, and he hurls the right one from far behind him,
+# sidearm, and then the left one the other way round, each with his whole body behind it; then he lifts his hands and
+# his own are back in them.
+special("Spirit_Axes", "Axe", [
+    (0.00, dict(AXE_GUARD)),
+    (0.10, {"chest": (-12, -10, 0), "hips_rot": (-14, 0, 0), "hips": (0.01, -0.03, -0.05), "head": (0, -8, 0), "arm_r": (-72, 10, 0.80), "blade": (-78, 66),
+            "arm_l": (72, 8, 0.80), "blade_l": (78, 66), "blade_l_on": 1, "fist_l": 1, "open_r": 0}),
+    # Wound up on the right foot, the left one off the ground.
+    (0.23, {"chest": (-76, 4, 10), "hips_rot": (-52, 6, 2), "hips": (0.10, -0.12, -0.20), "head": (10, 4, 0), "arm_r": (-156, 14, 0.97), "blade": (-190, 34),
+            "arm_l": (34, 10, 0.92), "blade_l": (60, 52), "foot_r": (0.24, -0.32, -64), "heel_r": 0, "foot_l": (-0.10, 0.12, -10), "lift_l": 0.09, "heel_l": 16}),
+    (0.295, {"chest": (-44, 13, 4), "hips_rot": (-20, 10, 0), "hips": (0.05, 0.02, -0.20), "arm_r": (-104, 2, 1.0), "blade": (-122, 6), "arm_l": (70, 4, 0.86), "blade_l": (92, 44),
+             "foot_l": (-0.16, 0.44, 10), "lift_l": 0.02, "heel_l": -6, "heel_r": 20}),
+    # Out of his right hand.
+    (0.34, {"chest": (2, 22, -3), "hips_rot": (10, 14, 0), "hips": (-0.02, 0.12, -0.23), "head": (0, 6, 0), "arm_r": (-28, -4, 1.0), "blade": (-34, 0), "arm_l": (108, 0, 0.88),
+             "blade_l": (134, 36), "open_r": 0, "lift_l": 0, "heel_l": 0, "heel_r": 40}),
+    (0.385, {"chest": (36, 24, -7), "hips_rot": (28, 15, 0), "hips": (-0.05, 0.13, -0.24), "arm_r": (34, -22, 0.96), "blade": (40, -10), "arm_l": (132, 8, 0.93),
+             "blade_l": (166, 30), "open_r": 1, "foot_r": (0.17, -0.16, -36), "lift_r": 0.05, "heel_r": 44}),
+    # Wound up the other way.
+    (0.50, {"chest": (74, 6, -10), "hips_rot": (52, 7, -2), "hips": (-0.10, 0.04, -0.21), "head": (-10, 4, 0), "arm_r": (30, 0, 0.90), "blade": (40, 20), "arm_l": (158, 16, 0.97),
+            "blade_l": (192, 32), "open_r": 0.6, "foot_r": (0.12, 0.20, 6), "lift_r": 0.08, "heel_r": 10, "foot_l": (-0.20, 0.10, 56), "heel_l": 0}),
+    (0.565, {"chest": (44, 14, -4), "hips_rot": (20, 11, 0), "hips": (-0.05, 0.10, -0.21), "arm_r": (-34, -12, 0.86), "blade": (-30, 30), "arm_l": (104, 2, 1.0), "blade_l": (122, 6),
+             "foot_r": (0.17, 0.50, -12), "lift_r": 0.02, "heel_r": -6, "heel_l": 22}),
+    # And out of his left.
+    (0.61, {"chest": (-2, 23, 3), "hips_rot": (-10, 14, 0), "hips": (0.02, 0.20, -0.24), "head": (0, 6, 0), "arm_r": (-84, -22, 0.84), "blade": (-90, 20), "arm_l": (28, -4, 1.0), "blade_l": (34, 0),
+            "fist_l": 1, "lift_r": 0, "heel_r": 0, "heel_l": 42}),
+    (0.66, {"chest": (-36, 25, 7), "hips_rot": (-28, 15, 0), "hips": (0.05, 0.21, -0.25), "arm_r": (-116, -24, 0.88), "blade": (-120, 6), "arm_l": (-34, -22, 0.96), "blade_l": (-40, -10),
+            "fist_l": 0, "foot_l": (-0.17, 0.02, 34), "heel_l": 50}),
+    (0.77, {"chest": (-34, 16, 4), "hips_rot": (-26, 10, 0), "hips": (0.04, 0.12, -0.19), "arm_r": (-92, -10, 0.86), "blade": (-70, 40), "arm_l": (-20, -44, 0.74), "blade_l": (-50, 0),
+            "blade_l_on": 1, "foot_l": (-0.15, 0.20, 14), "lift_l": 0.03, "heel_l": 20, "foot_r": (0.17, 0.26, -20), "heel_r": 0}),
+    # His hands to the sky, and his own axes in them.
+    (0.88, {"chest": (-4, -13, 0), "hips_rot": (-8, -3, 0), "hips": (0.01, 0.04, -0.02), "head": (0, -18, 0), "arm_r": (-30, 74, 0.97), "blade": (-34, 82), "arm_l": (30, 74, 0.97),
+            "blade_l": (34, 82), "fist_l": 1, "open_r": 0, "foot_l": (-0.15, 0.26, 8), "lift_l": 0, "heel_l": 0, "foot_r": (0.18, 0.02, -30), "lift_r": 0, "heel_r": 14}),
+    (0.97, {"chest": (-5, -11, 0), "hips": (0.01, 0.03, -0.025), "head": (0, -15, 0), "arm_r": (-31, 72, 0.97), "blade": (-36, 84), "arm_l": (31, 72, 0.97), "blade_l": (36, 84)}),
+    (1.14, {"chest": (-20, 4, 0), "hips_rot": (-18, 4, 0), "hips": (0.0, -0.02, -0.08), "head": (0, 2, 0), "arm_r": (-52, 0, 0.72), "blade": (-24, 70), "arm_l": (20, -8, 0.72),
+            "blade_l": (-10, 58), "foot_l": (-0.16, 0.24, 8), "foot_r": (0.19, -0.10, -38), "heel_r": 10}),
+], 1.30, 0.98, gone=0.06, ghosts=(0.10, 0.23), own=0.84, over=0.90, ghost_size=2.2,
+    cuts=[{"hit": 0.34, "from": 0.25, "to": 0.36, "hands": "r"}, {"hit": 0.61, "from": 0.52, "to": 0.63, "hands": "l"}])
+
+# The spear's: he goes on at the enemy with it whirling in both hands through a figure of eight lying on its
+# side, which cuts across in front of him from the right and from the left, and ends in a thrust with all of
+# him behind it, sliding on his feet.
+REAP_FROM, REAP_LOOP = 0.04, 0.21
+REAP_LAUNCH, REAP_HIT, REAP_FREE, REAP_END = 0.90, 0.97, 1.38, 1.66
+# How wide and how steep the eight is, with the point ahead 1.
+REAP_WIDE, REAP_STEEP = 1.7, 0.62
+
+
+def reap_drive(t):
+    """How fast he goes on (m/s, in the game's size)."""
+    if t >= REAP_LAUNCH:
+        return 16.0 * max(1.0 - (t - REAP_LAUNCH) / (REAP_FREE - REAP_LAUNCH), 0.0) ** 1.7
+    return ramp(t, [(0.0, 0.0), (0.08, 3.6), (0.74, 3.6), (0.86, 1.2), (REAP_LAUNCH, 1.2)])
+
+
+_reap_steps = curves([
+    # Quick steps under the eight, a foot landing with every cut: what stands goes back as fast as he goes on.
+    (0.00, {"foot_r": (0.17, -0.27, -58), "heel_r": 0, "lift_r": 0, "foot_l": (-0.10, 0.27, 2), "heel_l": 0, "lift_l": 0}),
+    (0.05, {"foot_r": (0.16, -0.33, -50), "heel_r": 30}),
+    (0.145, {"foot_r": (0.14, 0.03, -26), "lift_r": 0.08, "heel_r": 14, "foot_l": (-0.12, -0.02, 6), "heel_l": 0}),
+    (0.25, {"foot_r": (0.13, 0.37, -14), "lift_r": 0, "heel_r": -4, "foot_l": (-0.13, -0.36, 12), "heel_l": 34, "lift_l": 0}),
+    (0.355, {"foot_r": (0.13, 0.02, -14), "heel_r": 0, "foot_l": (-0.12, 0.03, 8), "lift_l": 0.08, "heel_l": 14}),
+    (0.46, {"foot_r": (0.14, -0.35, -18), "heel_r": 34, "lift_r": 0, "foot_l": (-0.11, 0.37, 4), "lift_l": 0, "heel_l": -4}),
+    (0.565, {"foot_r": (0.14, 0.03, -20), "lift_r": 0.08, "heel_r": 14, "foot_l": (-0.12, 0.02, 6), "heel_l": 0}),
+    (0.67, {"foot_r": (0.15, 0.37, -26), "lift_r": 0, "heel_r": 0, "foot_l": (-0.13, -0.36, 10), "heel_l": 34, "lift_l": 0}),
+    (0.79, {"foot_r": (0.16, 0.02, -44), "heel_r": 0, "foot_l": (-0.12, 0.10, 6), "lift_l": 0.07, "heel_l": 6}),
+    (REAP_LAUNCH, {"foot_r": (0.17, -0.16, -50), "heel_r": 10, "foot_l": (-0.10, 0.46, 2), "lift_l": 0.03, "heel_l": -8}),
+    (REAP_HIT, {"foot_r": (0.17, -0.44, -46), "heel_r": 44, "foot_l": (-0.10, 0.62, 2), "lift_l": 0, "heel_l": 0}),
+    (REAP_FREE, {"foot_r": (0.17, -0.42, -48), "heel_r": 34, "foot_l": (-0.10, 0.58, 2), "heel_l": 0}),
+    (REAP_END, {"foot_r": (0.17, -0.27, -58), "heel_r": 0, "foot_l": (-0.10, 0.27, 2)}),
+], REAP_END)
+_reap_thrust = curves(back_to_guard([
+    (0.86, {"chest": (-60, 7, 3), "hips_rot": (-44, 4, 0), "hips": (0.04, -0.12, -0.17), "head": (4, 3, 0), "arm_r": (-138, -46, 0.88), "elbow_r": 0, "blade": (4, 3),
+            "grip": 1, "grip_at": 0.46, "fist_l": 1, "arm_l": (0, -40, 0.8)}),
+    (REAP_LAUNCH, {"chest": (-62, 8, 3), "hips_rot": (-45, 5, 0), "hips": (0.04, -0.12, -0.18), "arm_r": (-140, -46, 0.89), "blade": (4, 3), "grip_at": 0.46}),
+    (0.945, {"chest": (-22, 22, 0), "hips_rot": (-10, 13, 0), "hips": (0.0, 0.10, -0.22), "arm_r": (-50, -44, 0.74), "blade": (2, 1), "grip_at": 0.30}),
+    (REAP_HIT, {"chest": (6, 30, 0), "hips_rot": (8, 17, 0), "hips": (-0.01, 0.21, -0.27), "head": (0, 4, 0), "arm_r": (4, -20, 0.98), "blade": (1, 0), "grip_at": 0.14}),
+    # Leaning back against the slide.
+    (1.10, {"chest": (5, 25, 0), "hips_rot": (7, 14, 0), "hips": (-0.01, 0.16, -0.28), "arm_r": (4, -21, 0.98), "blade": (1, 0)}),
+    (1.28, {"chest": (2, 21, 0), "hips_rot": (5, 12, 0), "hips": (-0.01, 0.12, -0.25), "arm_r": (3, -23, 0.97), "blade": (1, 1), "grip_at": 0.14}),
+    (1.44, {"chest": (-24, 13, 0), "hips_rot": (-16, 8, 0), "hips": (0.0, 0.04, -0.17), "arm_r": (-62, -44, 0.68), "blade": (3, 3), "grip_at": 0.30}),
+], REAP_END, "Spear"), REAP_END)
+
+
+def reap(t):
+    # A loop of the eight on his right, one on his left, and so on; u goes round one of them.
+    at = max(t - REAP_FROM, 0.0) / REAP_LOOP
+    side = 1.0 if int(at) % 2 == 0 else -1.0
+    u = 2.0 * math.pi * (at % 1.0)
+    out = side * math.sin(u / 2.0)
+    way = unit((REAP_WIDE * out, math.cos(u), -REAP_STEEP * math.sin(u)))
+    # His waist goes ahead of the spear.
+    lead = math.sin(math.pi * (at + 0.16)) if at > 0.0 else 0.0
+    values = {
+        "hips": (0.05 * out, 0.03, -0.16 - 0.03 * abs(lead)), "hips_rot": (-6.0 - 26.0 * lead, 9.0, 4.0 * out),
+        "chest": (-8.0 - 50.0 * lead, 16.0, 7.0 * lead), "head": (-6.0 * lead, 4.0, 0.0),
+        "arm_r": (-16.0 - 44.0 * out, -34.0 + 16.0 * way[2], 0.70 + 0.10 * abs(out)), "blade": heading(way),
+        "grip": 1.0, "grip_at": 0.32, "fist_l": 1.0, "arm_l": (0.0, -40.0, 0.8),
+    }
+    values = melt(SPEAR_GUARD, values, X._ramp(t / 0.12))
+    if t > 0.74:
+        values = melt(values, _reap_thrust(max(t, 0.86)), X._ramp((t - 0.74) / 0.13))
+    steps = _reap_steps(t)
+    for channel in ("foot_r", "foot_l", "heel_r", "heel_l", "lift_r", "lift_l"):
+        values[channel] = steps[channel]
+    return values
+
+
+special("Reaping_Thrust", "Spear", reap, REAP_END, REAP_FREE, drive=reap_drive, over=REAP_HIT + 0.13,
+        cuts=[{"hit": REAP_FROM + REAP_LOOP * k, "from": REAP_FROM + REAP_LOOP * k - 0.075, "to": REAP_FROM + REAP_LOOP * k + 0.075, "hands": "r"} for k in (1, 2, 3)]
+        + [{"hit": REAP_HIT, "from": 0.915, "to": 1.0, "hands": "r", "thrust": True}])
+
+# The daggers': both run out on chains, and he plants his feet and whirls them round him to the left, one opposite the
+# other: each arm sweeps its chain across in front of him, lifts it over his head and brings it down again on its own
+# side, half a turn after the other one, and hips and shoulders go round under them. The last turn is a low lash over
+# the ground, and they snap back into his hands.
+STORM_OUT, STORM_FULL, STORM_LASH, STORM_LASHED, STORM_BACK, STORM_FREE, STORM_END = 0.08, 0.32, 1.10, 1.46, 1.60, 1.66, 1.98
+# Where the right one is as they run out (degrees round him, 0 ahead, + to his left, growing), and how fast they go
+# round once they're at full swing (degrees a second).
+STORM_FROM, STORM_SPEED = -96.0, 860.0
+# The chains' reach their way is made for (m), and how much farther the lash goes.
+STORM_REACH, LASH_REACH = 4.2, 1.1
+# His stance: wide, the left foot ahead.
+PLANTED = {"foot_l": (-0.28, 0.24, 14), "foot_r": (0.32, -0.23, -46), "heel_r": 0, "heel_l": 0, "lift_r": 0, "lift_l": 0}
+# The way of the right hand, as seen from the shoulder: where its blade is, (right, ahead, up), how far it reaches.
+SWING = [(-120, (0.98, 0.08, 0.14), 0.97), (-75, (0.68, 0.72, 0.0), 0.97), (-30, (-0.05, 1.0, -0.04), 0.95), (15, (-0.72, 0.68, 0.10), 0.86),
+         (55, (-0.78, 0.42, 0.52), 0.86), (95, (-0.42, 0.28, 0.92), 0.95), (140, (0.04, 0.0, 1.0), 0.97), (185, (0.50, -0.32, 0.86), 0.97),
+         (218, (0.88, -0.24, 0.48), 0.97), (240, (0.98, 0.08, 0.14), 0.97)]
+# It goes so far (degrees) ahead of its blade.
+SWING_LEAD = 32.0
+
+
+def swing_at(th, hand="r"):
+    """The direction and reach of the arm that swings a chain whose blade is at th."""
+    if hand == "l":
+        # They go round the same way, so the left one's is the right one's way mirrored and run backward.
+        way, reach = swing_at(-th - 2.0 * SWING_LEAD)
+        return (-way[0], way[1], way[2]), reach
+    xs = [k[0] for k in SWING]
+    x = xs[0] + (th - xs[0]) % 360.0
+    way = []
+    for index in range(4):
+        ys = [k[1][index] if index < 3 else k[2] for k in SWING]
+        way.append(X._hermite(x, xs, ys, X._tangents(xs, ys, True, 360.0), True, 360.0))
+    return unit(way[:3]), way[3]
+
+
+def storm_turn(t):
+    """How far round the right one is t into it (degrees); the left one is half a turn on."""
+    if t <= STORM_FULL:
+        run = max(t - STORM_OUT + 0.03, 0.0)
+        return STORM_FROM + 0.5 * STORM_SPEED * run * run / (STORM_FULL - STORM_OUT + 0.03)
+    th = storm_turn(STORM_FULL) + STORM_SPEED * (min(t, STORM_LASH) - STORM_FULL)
+    if t > STORM_LASH:
+        # Once more, and faster and faster.
+        run, whole = min(t, STORM_LASHED) - STORM_LASH, STORM_LASHED - STORM_LASH
+        th += STORM_SPEED * run + (400.0 - STORM_SPEED * whole) * (run / whole) ** 2
+    if t > STORM_LASHED:
+        # They run out of swing as they come in.
+        speed, whole = STORM_SPEED + 2.0 * (400.0 / (STORM_LASHED - STORM_LASH) - STORM_SPEED), STORM_BACK - STORM_LASHED
+        th += speed * whole * (1.0 - (1.0 - min((t - STORM_LASHED) / whole, 1.0)) ** 3) / 3.0
+    return th
+
+
+def storm_low(t):
+    return X._ramp((t - STORM_LASH) / 0.14)
+
+
+def whirling(th, low=0.0):
+    """Whirling them, the right one's blade at th; low (0..1): bent down into the last lash."""
+    a = math.radians(th)
+    values = dict(PLANTED)
+    values["hips"] = (0.05 * math.sin(a), -0.01 - 0.04 * math.cos(a) + 0.03 * low, -0.20 + 0.018 * math.cos(2.0 * a) - 0.11 * low)
+    values["hips_rot"] = (-6.0 + 20.0 * math.sin(a + math.radians(62.0)), 4.0 - 4.0 * math.cos(a) + 9.0 * low, 5.0 * math.sin(a))
+    yaw = 40.0 * math.sin(a + math.radians(40.0))
+    values["chest"] = (yaw, 5.0 - 9.0 * math.cos(a) + 22.0 * low, 15.0 * math.sin(a))
+    values["head"] = (0.25 * yaw, 5.0 - 3.0 * low, -4.0 * math.sin(a))
+    for hand, at in (("r", th), ("l", th + 180.0)):
+        way, reach = swing_at(at, hand)
+        way = unit((way[0], way[1], way[2] - 0.45 * low * max(0.0, 1.0 - max(way[2], 0.0) * 1.6)))
+        values["arm_" + hand] = heading(way) + (reach,)
+        values["blade" if hand == "r" else "blade_l"] = (at + 8.0, -6.0 - 8.0 * low)
+    values["blade_l_on"] = 1
+    values["fist_l"] = 1
+    return full(values)
+
+
+# Both in again with a pull, and into the guard.
+_storm_in = curves(back_to_guard([
+    (STORM_LASHED, {**PLANTED, "hips": (0.0, 0.02, -0.27), "hips_rot": (6, 12, 0), "chest": (10, 26, 0), "head": (0, 8, 0), "arm_r": (-20, -20, 0.86), "blade": (4, -4),
+                    "arm_l": (64, -8, 0.86), "blade_l": (40, 0), "blade_l_on": 1, "fist_l": 1}),
+    (STORM_BACK, {"hips": (0.0, -0.05, -0.21), "hips_rot": (-6, 8, 0), "chest": (-6, 12, 0), "head": (0, 4, 0), "arm_r": (-80, -42, 0.72), "blade": (0, 14), "arm_l": (62, -42, 0.72),
+                  "blade_l": (-10, 22), **PLANTED}),
+], STORM_END, "Daggers"), STORM_END)
+
+
+def storm(t):
+    th = storm_turn(t)
+    values = melt(DAGGERS_GUARD, whirling(th, storm_low(t)), X._ramp(t / 0.12))
+    # Wound up further than the whirl ever is, for a moment.
+    coil = X._ramp(t / 0.09) * (1.0 - X._ramp((t - 0.11) / 0.14))
+    values["chest"] = (values["chest"][0] - 22.0 * coil, values["chest"][1] + 8.0 * coil, values["chest"][2])
+    values["hips_rot"] = (values["hips_rot"][0] - 12.0 * coil,) + tuple(values["hips_rot"][1:])
+    step = min(max(t / 0.12, 0.0), 1.0)
+    for foot in ("lift_l", "lift_r"):
+        values[foot] = (0.03 * math.sin(math.pi * step),)
+    if t > STORM_LASHED - 0.05:
+        values = melt(values, _storm_in(max(t, STORM_LASHED)), X._ramp((t - STORM_LASHED + 0.05) / 0.14))
+    return values
+
+
+def storm_chain(t, hand):
+    """Where the blade on that hand's chain is: (right, ahead, up) in m."""
+    a = math.radians(storm_turn(t) + (0.0 if hand == "r" else 180.0))
+    low = storm_low(t)
+    reach = STORM_REACH * ramp(t, [(0.0, 0.3), (STORM_OUT, 0.3), (STORM_FULL, 1.0), (STORM_LASH, 1.0), (STORM_LASH + 0.16, LASH_REACH), (STORM_LASHED, LASH_REACH), (STORM_END, LASH_REACH)])
+    # Lower in front of him than behind, one a little over the other, and close to the ground in the lash.
+    height = (1.20 - 0.26 * math.cos(a) + (0.07 if hand == "r" else -0.07)) * (1.0 - low) + (0.42 - 0.10 * math.cos(a)) * low
+    return -math.sin(a) * reach, math.cos(a) * reach, height
+
+
+special("Chain_Storm", "Daggers", storm, STORM_END, STORM_FREE, out=STORM_OUT, lash=STORM_LASH, reel=STORM_LASHED, back=STORM_BACK, reach=STORM_REACH, chains=storm_chain)
 
 
 # --- Writing the clips -------------------------------------------------------------------------------
@@ -770,7 +1073,7 @@ def frames_of(rig, sample, seconds, loop=False):
 
 RUN_SECONDS = 0.6
 # Moves that keep to the upper body while the hero runs.
-UPPER = set(STRIKES) | set(WHIRL) | {name for name, (_keys, _seconds, upper) in MOVES.items() if upper}
+UPPER = set(STRIKES) | {name for name, (_keys, _seconds, upper) in MOVES.items() if upper}
 
 
 def made(rig, only=None):
@@ -784,16 +1087,19 @@ def made(rig, only=None):
         if stretch > 1.02:
             print("STRETCH %s %.2f" % (name, stretch))
         result[name] = (poses, seconds)
-    keys, seconds = idle_keys()
-    add("Idle", curves(keys, seconds, True), seconds, True)
-    for name, heading in HEADINGS.items():
-        add(name, lambda t, h=heading: run_pose(t / RUN_SECONDS, h, RUN_SECONDS), RUN_SECONDS, True)
-    for name, (sample, _chain, seconds, loops) in WHIRL.items():
-        add(name, sample, seconds, loops)
+    for kind in GUARDS:
+        keys, seconds = idle_keys(kind)
+        add(clip_of(kind, "Idle"), curves(keys, seconds, True), seconds, True)
+        keys, seconds = rest_keys(kind)
+        add(clip_of(kind, "Rest"), curves(keys, seconds, True), seconds, True)
+        for name, heading in HEADINGS.items():
+            add(clip_of(kind, name), lambda t, h=heading, k=kind: run_pose(t / RUN_SECONDS, h, RUN_SECONDS, k), RUN_SECONDS, True)
     for name, s in STRIKES.items():
         add(name, curves(s["keys"], s["end"]), s["end"])
     for name, (keys, seconds, _upper) in MOVES.items():
         add(name, curves(keys, seconds), seconds)
+    for name, s in SPECIALS.items():
+        add(name, s["sample"], s["end"])
     return result
 
 
@@ -825,8 +1131,6 @@ STRIKES_FILE = os.path.join(ROOT, "scripts", "player", "strike_moves.gd")
 # inner edge runs (share of its length from the hand).
 PATH_POINTS = 25
 INNER_SHARE = 0.45
-# Strikes that go along the blade instead of across it.
-THRUSTS = ("Dagger_1", "Dagger_3")
 
 
 def weapon_length(kind):
@@ -838,14 +1142,10 @@ def weapon_length(kind):
     return max(tops)
 
 
-def blade_path(rig, name):
-    """Where the blade is while the strike's trail is drawn: (inner points, tip points), even in time, in
-    the game's axes for the model (x to its left, y up, z ahead)."""
-    kind = name.split("_")[0]
-    s = STRIKES[name]
-    length = weapon_length(kind)
-    sample = curves(s["keys"], s["end"])
-    start, end = s["trail"]
+def blade_path(rig, sample, start, end, length, hand="r", chain=None):
+    """Where the blade in that hand is from start to end of a move (sample: its pose at a time): (inner points,
+    tip points), even in time, in the game's axes for the model (x to its left, y up, z ahead). length: of the
+    weapon; chain: the blade is out on one, and this says where."""
     memory = {}
     for k in range(int(start * FPS)):
         rig.solve(sample(k / FPS), memory)
@@ -853,45 +1153,89 @@ def blade_path(rig, name):
     for k in range(PATH_POINTS):
         c = sample(start + (end - start) * k / (PATH_POINTS - 1))
         _pose, notes = rig.solve(c, memory)
-        grip, blade = notes["grip"]
+        grip, blade = notes["grip" if hand == "r" else "grip_l"]
+        tip = grip + blade * length
+        if chain:
+            right, ahead, up = chain(start + (end - start) * k / (PATH_POINTS - 1), hand)
+            tip = Vector((-right, -ahead, up)) / SCALE
         for points, share in ((inner, INNER_SHARE), (outer, 1.0)):
-            p = grip + blade * length * share
+            p = grip.lerp(tip, share)
             points.append((p.x, p.z, -p.y))
     return inner, outer
 
 
+def gd(value):
+    """A value the way GDScript writes it."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, tuple):
+        return "Vector%d(%s)" % (len(value), ", ".join("%.3f" % v for v in value))
+    if isinstance(value, list):
+        return "PackedVector3Array([%s])" % ", ".join(gd(v) for v in value) if isinstance(value[0], tuple) else "PackedFloat32Array([%s])" % ", ".join(gd(v) for v in value)
+    return "%.3f" % value
+
+
+def written_special(rig, name, move):
+    """The lines about a special move."""
+    facts = dict(move["facts"])
+    cuts = facts.pop("cuts", [])
+    chain, drive = facts.pop("chains", None), facts.pop("drive", None)
+    rows = [k / FPS for k in range(int(round(move["end"] * FPS)) + 1)]
+    if drive:
+        facts["drive"] = [float(drive(t)) for t in rows]
+    line = '\t&"%s": {"free": %.3f, "end": %.3f, ' % (name, move["free"], move["end"])
+    line += "".join('"%s": %s, ' % (key, gd(value)) for key, value in facts.items())
+    if chain:
+        # (Right, ahead, up) to the model's axes.
+        line += '"blades": [%s], ' % ", ".join(gd([(-r, u, a) for r, a, u in (chain(t, hand) for t in rows)]) for hand in "rl")
+    lines = [line + '"cuts": [']
+    length = weapon_length(move["kind"]) * move["facts"].get("ghost_size", 1.0)
+    for cut in cuts:
+        lines.append('\t\t{"hit": %.3f, "from": %.3f, "to": %.3f, "thrust": %s, "paths": [' % (cut["hit"], cut["from"], cut["to"], gd(cut.get("thrust", False))))
+        for hand in cut["hands"]:
+            inner, outer = blade_path(rig, move["sample"], cut["from"], cut["to"], length, hand, chain)
+            lines += ["\t\t\t[%s," % gd(inner), "\t\t\t\t%s]," % gd(outer)]
+        lines.append("\t\t]},")
+    return lines + ["\t]},"]
+
+
 def write_strikes(rig):
-    """scripts/player/strike_moves.gd: when each strike lands and may be followed, and the blade's path."""
-    def packed(points):
-        return "PackedVector3Array([%s])" % ", ".join("Vector3(%.3f, %.3f, %.3f)" % p for p in points)
+    """scripts/player/strike_moves.gd: when each strike lands and may be followed, and the blade's path; the same
+    for the special moves."""
     lines = ["class_name StrikeMoves", "extends RefCounted",
              "## The hero's strikes as its clips play them. Written by art/blender/hero_moves.py with the model: don't",
              "## edit. Seconds at the clip's own speed: hit (the blade lands), next (the following strike may start),",
              "## end (the clip's length), from and to (its trail is drawn). step: how far (m) the hero steps into it.",
-             "## inner and outer: the blade's path between from and to, even in time, in the model's space.", "",
-             "const SLAM_HIT := %.3f" % SLAM_HIT, "const BOW_RELEASE := %.3f" % BOW_RELEASE,
-             "## The Whirlwind: the weapon turns into a blade on a chain CHAIN_OUT into Spin_Start, which goes round once in",
-             "## every SPIN_SECONDS of Spin. In Spin_End its last lash is over at LASH_OVER, it's a weapon again at CHAIN_BACK",
-             "## and the hero is free to go on at SPIN_FREE.",
-             "const SPIN_SECONDS := %.3f" % SPIN_SECONDS, "const CHAIN_OUT := %.3f" % CHAIN_OUT, "const LASH_OVER := %.3f" % LASH_OVER,
-             "const CHAIN_BACK := %.3f" % CHAIN_BACK, "const SPIN_FREE := %.3f" % SPIN_FREE,
-             "## The share of its reach the chain is out to while it's still (or again) the weapon.",
-             "const CHAIN_SHORT := %.3f" % CHAIN_SHORT,
-             "## Where the chain's blade is in the Whirlwind's three clips, a row every 1/%d s: how far round the hero" % FPS,
-             "## (degrees, 0 ahead, + to its left), how far out (share of the chain's reach) and how high (m).",
-             "static var WHIRL: Dictionary[StringName, PackedVector3Array] = {"]
-    for name, (_sample, chain, seconds, _loops) in WHIRL.items():
-        rows = [chain(k / FPS) for k in range(int(round(seconds * FPS)) + 1)]
-        lines.append('\t&"%s": PackedVector3Array([%s]),' % (name, ", ".join("Vector3(%.2f, %.3f, %.3f)" % row for row in rows)))
-    lines += ["}", "",
+             "## arc and reach: the share of the weapon's arc it takes in, and of its reach. paths: for each blade that",
+             "## cuts, where its inner edge and its tip are between from and to, even in time, in the model's space.", "",
+             "const SLAM_HIT := %.3f" % SLAM_HIT,
+             "## The bow is drawn at BOW_DRAWN, and the arrow leaves it at BOW_RELEASE.",
+             "const BOW_DRAWN := %.3f" % BOW_DRAWN, "const BOW_RELEASE := %.3f" % BOW_RELEASE,
+             "## Soul_Rise: the chains break out of him, he hauls them in, he's back on the ground and he may go on.",
+             "const RISE_BURST := %.3f" % RISE_BURST, "const RISE_HAUL := %.3f" % RISE_HAUL, "const RISE_LAND := %.3f" % RISE_LAND, "const RISE_FREE := %.3f" % RISE_FREE,
+             "## From when on a move every weapon shares only goes back to the sword's guard.",
+             "const SETTLE: Dictionary[StringName, float] = {%s}" % ", ".join('&"%s": %.3f' % item for item in SETTLE.items()), "",
              "static var ALL: Dictionary[StringName, Dictionary] = {"]
     for name, s in STRIKES.items():
-        inner, outer = blade_path(rig, name)
-        lines.append('\t&"%s": {"hit": %.3f, "next": %.3f, "end": %.3f, "from": %.3f, "to": %.3f, "step": %.2f, "thrust": %s,'
-                     % (name, s["hit"], s["next"], s["end"], s["trail"][0], s["trail"][1], s["step"],
-                        "true" if name in THRUSTS else "false"))
-        lines.append('\t\t"inner": %s,' % packed(inner))
-        lines.append('\t\t"outer": %s},' % packed(outer))
+        lines.append('\t&"%s": {"hit": %.3f, "next": %.3f, "end": %.3f, "from": %.3f, "to": %.3f, "step": %.2f, "thrust": %s, "arc": %.2f, "reach": %.2f, "paths": ['
+                     % (name, s["hit"], s["next"], s["end"], s["trail"][0], s["trail"][1], s["step"], "true" if s["thrust"] else "false", s["arc"], s["reach"]))
+        for hand in s["hands"]:
+            inner, outer = blade_path(rig, curves(s["keys"], s["end"]), *s["trail"], weapon_length(name.split("_")[0]), hand)
+            lines.append('\t\t[%s,' % gd(inner))
+            lines.append('\t\t\t%s],' % gd(outer))
+        lines.append('\t]},')
+    lines += ["}", "",
+              "## The special moves, each its weapon's own. free: he may go on from then; over: its last blow has landed, and a",
+              "## strike may cut the rest short. cuts: what the blade does, as in ALL.",
+              "## Verdict: turned over in his hand during turn, back again during back, into the ground at hit. Spirit_Axes:",
+              "## his own axes are gone at gone and back at own, a ghost of one, ghost_size times as big, grows in each hand",
+              "## during ghosts, and leaves it at its cut's hit. Reaping_Thrust: drive is how fast he goes on (m/s, a row every",
+              "## 1/%d s). Chain_Storm: the chains run out from out on, the last, low turn begins at lash, and he pulls them in" % FPS,
+              "## from reel to back. blades: where the right and the left one are (m, the hero's left +X and ahead +Z, a row",
+              "## every 1/%d s) with chains reach long." % FPS,
+              "static var SPECIALS: Dictionary[StringName, Dictionary] = {"]
+    for name, move in SPECIALS.items():
+        lines += written_special(rig, name, move)
     lines.append("}")
     with open(STRIKES_FILE, "w") as file:
         file.write("\n".join(lines) + "\n")

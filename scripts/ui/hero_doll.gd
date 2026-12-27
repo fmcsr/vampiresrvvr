@@ -1,16 +1,17 @@
 class_name HeroDoll
 extends SubViewportContainer
-## The hero in 3D for the inventory's paper doll: standing in its idle stance in a pool of warm light
-## on black, rimmed by a cold light from behind, dressed in the gear worn; drag to turn it. It
-## keeps moving while the game is paused under the inventory.
+## The hero in 3D for the inventory of a run: standing in its idle stance in a pool of warm light on a disc of
+## stone, rimmed by a cold light from behind, dressed in the gear worn; drag to turn it (TurnArea). It keeps moving
+## while the game is paused under the inventory.
 
-const TURN_PER_PIXEL := 0.01
 const STONE: BaseMaterial3D = preload("res://materials/camp/stone.tres")
 
 ## The camera's height of view (degrees), its distance from the hero (m) and the stone disc's radius (m).
 const VIEW := 30.0
 const AWAY := 5.4
 const STAGE_RADIUS := 0.95
+## How it's turned at first (radians).
+const YAW := deg_to_rad(-20.0)
 
 var _pivot: Node3D
 var _model: Node3D
@@ -20,9 +21,7 @@ var _stage: MeshInstance3D
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	stretch = true
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	mouse_default_cursor_shape = Control.CURSOR_DRAG
-	tooltip_text = "Drag to turn"
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
@@ -82,15 +81,20 @@ func _ready() -> void:
 	viewport.add_child(_stage)
 	resized.connect(_fit_stage)
 	_fit_stage()
+	# Loaded now, so changing weapons never makes it stall.
+	for kind: String in Item.WEAPON_HANDLING:
+		PropLook.item_mesh(kind)
 
 	_pivot = Node3D.new()
 	viewport.add_child(_pivot)
 	_model = HeroLook.create()
 	_pivot.add_child(_model)
-	_pivot.rotation.y = deg_to_rad(-20.0)
-	var animation := _model.get_node("AnimationPlayer") as AnimationPlayer
-	animation.get_animation("Idle").loop_mode = Animation.LOOP_LINEAR
-	animation.play("Idle")
+	_pivot.rotation.y = YAW
+	var turning := TurnArea.new(YAW)
+	turning.turned.connect(func(yaw: float) -> void: _pivot.rotation.y = yaw)
+	UiKit.fill(turning)
+	add_child(turning)
+	HeroLook.stand(_model)
 
 	var camera := Camera3D.new()
 	camera.fov = VIEW
@@ -109,10 +113,5 @@ func _fit_stage() -> void:
 func refresh() -> void:
 	if _model:
 		HeroLook.dress(_model)
+		HeroLook.stand(_model)
 
-
-func _gui_input(event: InputEvent) -> void:
-	var motion := event as InputEventMouseMotion
-	if motion and motion.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		_pivot.rotation.y += motion.relative.x * TURN_PER_PIXEL
-		accept_event()

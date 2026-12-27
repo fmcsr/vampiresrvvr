@@ -22,14 +22,14 @@ extends Node3D
 @export_group("Difficulty")
 ## Diablo-like (2026-11-26): a third of the old swarm, each three times as tough (the types' health).
 @export var max_alive := 100
-@export var spawns_per_second := 0.3
+@export var spawns_per_second := 0.4
 @export var spawns_per_second_per_minute := 0.22
 ## Enemy health increase per minute (0.1 = 10%).
 @export var health_growth_per_minute := 0.1
 
 @export_group("Siege Wave")
-@export var wave_interval := 60.0
-@export var wave_base_count := 6
+@export var wave_interval := 50.0
+@export var wave_base_count := 8
 @export var wave_count_per_minute := 2
 @export var wave_radius := 18.0
 ## Siege waves and boss summons may exceed max_alive by at most this many.

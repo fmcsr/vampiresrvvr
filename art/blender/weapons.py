@@ -1,7 +1,7 @@
-"""The hero's weapons in detail: a longsword, a dagger, a bearded axe and a staff, of the same forge:
-fullered steel worn bright at the edges and etched with a line of small marks, dark leather bound in
-wire, and dark red enamel in the pommels. Each is built twice: fine, with its cords, wire, nicks and
-rivets, and light, for the game; the fine one is baked into the light one's textures.
+"""The hero's weapons in detail: a longsword, a dagger and a small bearded axe (he carries two of either) and a spear, of the
+same forge: fullered steel worn bright at the edges and etched with a line of small marks, dark leather
+bound in wire, and dark red enamel in the pommels. Each is built twice: fine, with its cords, wire, nicks
+and rivets, and light, for the game; the fine one is baked into the light one's textures.
 
 items.py exports them as the items' models and renders their icons. A weapon is built the way the hero
 holds it (see items.py): the middle of its grip at the origin, its point up +Z, its flat sides facing
@@ -310,8 +310,8 @@ def sword():
 
 
 def dagger():
-    """The dagger: a broad, stiff blade with a short fuller, a small swept guard and the longsword's grip
-    and pommel in small."""
+    """One of his two daggers: a broad, stiff blade with a short fuller, a small swept guard and the
+    longsword's grip and pommel in small."""
     f = Forge("Dagger")
     steel = blade_steel("dagger_steel", 0.085, 0.2, 0.0055, 5, 11)
     fittings = C.plate("dagger_fittings", (0.12, 0.118, 0.12), bright=0.85, rust=0.35, rough=0.38)
@@ -341,8 +341,8 @@ def axe_head(name, fine):
     rings, edge = [], []
     for i in range(across + 1):
         u = i / across
-        low = table(u, [(0.0, 0.452), (0.2, 0.468), (0.42, 0.462), (0.62, 0.42), (0.82, 0.365), (1.0, 0.33)])
-        high = table(u, [(0.0, 0.548), (0.2, 0.54), (0.42, 0.55), (0.62, 0.57), (0.82, 0.598), (1.0, 0.622)])
+        low = table(u, [(0.0, 0.612), (0.2, 0.628), (0.42, 0.622), (0.62, 0.58), (0.82, 0.525), (1.0, 0.49)])
+        high = table(u, [(0.0, 0.708), (0.2, 0.70), (0.42, 0.71), (0.62, 0.73), (0.82, 0.758), (1.0, 0.782)])
         thick = table(u, [(0.0, 0.0165), (0.15, 0.0125), (0.5, 0.0085), (0.82, 0.0052), (1.0, 0.0003)])
         front, back = [], []
         for j in range(up + 1):
@@ -363,88 +363,95 @@ def axe_head(name, fine):
     return C.mark(made, edge, [0.0] * len(edge))
 
 
+# The little axe's head is the great one's, this much smaller, with its middle this high up the haft.
+AXE_SMALL, AXE_AT = 0.80, 0.405
+
+
 def axe():
-    """The bearded axe: a dark forged head with a bright honed edge and langets riveted down the haft of
-    old ash, bound in leather where it's held and shod in iron."""
+    """One of his two axes, a hand's weapon: a dark forged bearded head with a bright honed edge and short langets
+    riveted down a curved haft of old ash, bound in leather where it's held, a dark red cord wound under the head."""
     f = Forge("Axe")
     honed = blade_steel("axe_steel", 0.0, 0.01, color=(0.1, 0.102, 0.108), marks=1)
-    iron = C.plate("axe_iron", (0.085, 0.084, 0.086), bright=0.75, rust=0.5, rough=0.46)
-    wood, leather = haft_wood("axe_haft"), grip_leather("axe_grip")
-    f.add(axe_head("head", True), honed, axe_head("head_light", False))
+    iron = C.plate("axe_iron", (0.085, 0.084, 0.086), bright=0.75, rust=0.4, rough=0.44)
+    wood, leather, cord = haft_wood("axe_haft"), grip_leather("axe_grip"), grip_leather("axe_cord", (0.17, 0.012, 0.012))
+    # The haft bows a little, as one does that is made to be swung.
+    course = lambda z: 0.011 * math.sin((z + 0.17) * 5.0)
+    small = lambda z: AXE_AT + (z - 0.66) * AXE_SMALL
+    aside = course(AXE_AT)
+
+    def shrunk(made):
+        made.data.transform(Matrix.Translation((aside, 0.0, AXE_AT)) @ Matrix.Diagonal((AXE_SMALL, 0.92, AXE_SMALL, 1.0)) @ Matrix.Translation((0.0, 0.0, -0.66)))
+        return made
+    f.add(shrunk(axe_head("head", True)), honed, shrunk(axe_head("head_light", False)))
     # The eye round the haft, its poll behind.
     square = lambda z, x0, x1, y: [Vector((x0, -y * 0.8, z)), Vector((x0 + 0.004, -y, z)), Vector((x1, -y, z)), Vector((x1, y, z)), Vector((x0 + 0.004, y, z)), Vector((x0, y * 0.8, z))]
-    f.add(W.loft("eye", [square(0.452, -0.024, 0.02, 0.0205), square(0.457, -0.027, 0.03, 0.0232), square(0.5, -0.0285, 0.034, 0.0242), square(0.543, -0.027, 0.03, 0.0232), square(0.548, -0.024, 0.02, 0.0205)], True, 30.0), iron)
-    f.add(W.loft("poll", [[Vector((x, y * w, 0.5 + z * h)) for y, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for x, w, h in ((-0.026, 0.017, 0.03), (-0.04, 0.0135, 0.022), (-0.046, 0.0165, 0.026), (-0.052, 0.0135, 0.022))], True, 30.0), iron)
-    path = [Vector((0.006 * math.sin((z + 0.32) * 4.2), 0.0, z)) for z in steps(-0.33, 0.57, 60)]
-    girth = lambda z: table(z, [(-0.33, 0.0225), (-0.27, 0.0185), (0.0, 0.0172), (0.3, 0.0168), (0.57, 0.0182)])
-    body = lambda points, sides: W.loft("haft", [[Vector((p.x + math.cos(math.tau * j / sides) * girth(p.z) * 1.12, math.sin(math.tau * j / sides) * girth(p.z) * 0.92, p.z)) for j in range(sides)] for p in points], True, 60.0)
-    f.add(body(path, 20), wood, body(path[::6], 9))
+    f.add(shrunk(W.loft("eye", [square(0.612, -0.024, 0.02, 0.0205), square(0.617, -0.027, 0.03, 0.0232), square(0.66, -0.0285, 0.034, 0.0242), square(0.703, -0.027, 0.03, 0.0232), square(0.708, -0.024, 0.02, 0.0205)], True, 30.0)), iron)
+    f.add(shrunk(W.loft("poll", [[Vector((x, y * w, 0.66 + z * h)) for y, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for x, w, h in ((-0.026, 0.017, 0.03), (-0.036, 0.0135, 0.022), (-0.041, 0.0155, 0.025), (-0.046, 0.0125, 0.021))], True, 30.0)), iron)
+    girth = lambda z: table(z, [(-0.165, 0.0212), (-0.12, 0.0165), (0.0, 0.0152), (0.25, 0.0146), (0.46, 0.0158)])
+    around = lambda z, sides, radius: [Vector((course(z) + math.cos(math.tau * j / sides) * radius(j / sides) * 1.12, math.sin(math.tau * j / sides) * radius(j / sides) * 0.92, z)) for j in range(sides)]
+    f.add(W.loft("haft", [around(z, 20, lambda _u, z=z: girth(z)) for z in steps(-0.165, 0.462, 54)], True, 60.0), wood,
+          W.loft("haft_light", [around(z, 9, lambda _u, z=z: girth(z)) for z in steps(-0.165, 0.462, 10)], True, 60.0))
     for side in (-1, 1):
-        f.add(W.loft("langet", [[Vector((x * w, side * (0.0178 + y), z)) for x, y in ((-1, 0.0), (1, 0.0), (0.7, 0.0034), (-0.7, 0.0034))] for z, w in ((0.455, 0.011), (0.33, 0.0095), (0.305, 0.0115), (0.29, 0.003))], True, 40.0), iron)
-        for z in (0.42, 0.365, 0.313):
-            f.add(W.stud((0.0, side * 0.0208, z), (0.0, side, 0.0), 0.0052, 0.6), iron, 0)
-    profile = [(-0.12, 0.0192), (-0.06, 0.0198), (0.0, 0.0198), (0.06, 0.0196), (0.115, 0.0188)]
-    wrap = lambda points, sides, cords: W.loft("wrap", [[Vector((0.006 * math.sin((z + 0.32) * 4.2) + math.cos(math.tau * j / sides) * 1.1 * (r + cords * abs(math.sin((z / 0.024 + j / sides) * math.pi)) ** 0.5),
-                                                                     math.sin(math.tau * j / sides) * 0.93 * (r + cords * abs(math.sin((z / 0.024 + j / sides) * math.pi)) ** 0.5), z)) for j in range(sides)] for z, r in points], True, 50.0)
-    f.add(wrap([(z, table(z, profile)) for z in steps(-0.12, 0.115, 160)], 28, 0.0022), leather, wrap([(z, r + 0.0012) for z, r in profile], 11, 0.0))
-    bend = lambda z: Vector((0.006 * math.sin((z + 0.32) * 4.2), 0.0, 0.0))
-    for z, r in ((-0.318, 0.0265), (0.118, 0.0212), (0.245, 0.0212)):
-        f.add(W.turned("band", [(z - 0.011, r - 0.002), (z - 0.0095, r), (z - 0.005, r + 0.0012), (z + 0.005, r + 0.0012), (z + 0.0095, r), (z + 0.011, r - 0.002)], 18, at=bend(z)), iron, 90)
-    f.add(W.turned("butt", [(-0.352, 0.004), (-0.348, 0.014), (-0.338, 0.021), (-0.325, 0.0245)], 14, at=bend(-0.33)), iron, 80)
+        f.add(W.loft("langet", [[Vector((course(z) + x * w, side * (0.0152 + y), z)) for x, y in ((-1, 0.0), (1, 0.0), (0.7, 0.003), (-0.7, 0.003))] for z, w in ((small(0.615), 0.0092), (0.29, 0.008), (0.272, 0.0098), (0.26, 0.0026))], True, 40.0), iron)
+        for z in (0.345, 0.281):
+            f.add(W.stud((course(z), side * 0.0178, z), (0.0, side, 0.0), 0.0044, 0.6), iron, 0)
+    # Bound where he holds it.
+    low, high = -0.128, 0.098
+    f.add(W.loft("wrap", [around(z, 26, lambda u, z=z: girth(z) + 0.0016 + 0.002 * abs(math.sin((z / 0.021 + u) * math.pi)) ** 0.5) for z in steps(low, high, 160)], True, 50.0), leather,
+          W.loft("wrap_light", [around(z, 10, lambda _u, z=z: girth(z) + 0.0032) for z in steps(low, high, 5)], True, 50.0))
+    for z in (low, high):
+        r = girth(z) * 1.05 + 0.0056
+        f.add(W.turned("band", [(z - 0.0075, r - 0.003), (z - 0.0064, r - 0.0004), (z - 0.0032, r + 0.0008), (z + 0.0032, r + 0.0008), (z + 0.0064, r - 0.0004), (z + 0.0075, r - 0.003)], 18, at=Vector((course(z), 0.0, 0.0))), iron, 70)
+    low, high, pitch = 0.196, 0.246, 0.006
+    wound = [Vector((course(z) + math.cos(z / pitch * math.tau) * (girth(z) * 1.12 + 0.002), math.sin(z / pitch * math.tau) * (girth(z) * 0.92 + 0.002), z)) for z in steps(low, high, int((high - low) / pitch * 20))]
+    f.add(W.tube("cord", wound, 0.0032, 6), cord, W.loft("cord_light", [around(z, 9, lambda _u, z=z: girth(z) + 0.0044) for z in (low - 0.003, high + 0.003)], True, 50.0))
+    f.add(W.turned("butt", [(-0.182, 0.004), (-0.179, 0.013), (-0.172, 0.0195), (-0.161, 0.0232), (-0.15, 0.022)], 14, at=Vector((course(-0.165), 0.0, 0.0))), iron, 80)
+    return f.finish(1024)
+
+
+def spear():
+    """The spear, winged as the north makes them: a long haft of old ash bound in leather where each hand holds
+    it, shod in iron drawn out to a spike, and a broad leaf of a blade on a riveted socket with two wings swept up
+    from it, dark red cord wound below. 2.2 m in the game."""
+    f = Forge("Spear")
+    steel = blade_steel("spear_steel", 0.992, 1.115, 0.0062, 5, 23)
+    iron = C.plate("spear_iron", (0.088, 0.087, 0.09), bright=0.8, rust=0.45, rough=0.44)
+    wood, leather, cord = haft_wood("spear_haft"), grip_leather("spear_grip"), grip_leather("spear_cord", (0.17, 0.012, 0.012))
+    # The wood is never quite straight, but it is where the head sits on it.
+    course = lambda z: Vector((0.006 * math.sin((z + 0.66) * 3.1), 0.004 * math.sin((z + 0.66) * 5.3), 0.0)) * smooth(0.68, 0.4, z)
+    girth = lambda z: table(z, [(-0.67, 0.0182), (-0.2, 0.0176), (0.3, 0.017), (0.84, 0.0152)])
+
+    def turn(z, sides, radius):
+        return [course(z) + Vector((math.cos(math.tau * j / sides) * radius(j / sides), math.sin(math.tau * j / sides) * radius(j / sides), z)) for j in range(sides)]
+    f.add(W.loft("haft", [turn(z, 18, lambda _u, z=z: girth(z)) for z in steps(-0.67, 0.84, 130)], True, 60.0), wood,
+          W.loft("haft_light", [turn(z, 8, lambda _u, z=z: girth(z)) for z in steps(-0.67, 0.84, 9)], True, 60.0))
+    # Bound where the right hand holds it, and ahead where the left one does.
+    for low, high in ((-0.15, 0.15), (0.3, 0.5)):
+        f.add(W.loft("wrap", [turn(z, 26, lambda u, z=z: girth(z) + 0.0018 + 0.0022 * abs(math.sin((z / 0.022 + u) * math.pi)) ** 0.5) for z in steps(low, high, int((high - low) * 640))], True, 50.0), leather,
+              W.loft("wrap_light", [turn(z, 9, lambda _u, z=z: girth(z) + 0.0036) for z in steps(low, high, 3)], True, 50.0))
+        for z in (low, high):
+            r = girth(z) + 0.0058
+            f.add(W.turned("band", [(z - 0.008, r - 0.003), (z - 0.0068, r - 0.0004), (z - 0.0035, r + 0.0008), (z + 0.0035, r + 0.0008), (z + 0.0068, r - 0.0004), (z + 0.008, r - 0.003)], 18, at=course(z)), iron, 70)
+    # Cord below the head, wound close.
+    low, high, pitch = 0.592, 0.668, 0.0063
+    wound = [course(z) + Vector((math.cos(z / pitch * math.tau) * (girth(z) + 0.0022), math.sin(z / pitch * math.tau) * (girth(z) + 0.0022), z)) for z in steps(low, high, int((high - low) / pitch * 20))]
+    f.add(W.tube("cord", wound, 0.0034, 6), cord, W.loft("cord_light", [turn(z, 9, lambda _u, z=z: girth(z) + 0.0048) for z in (low - 0.003, high + 0.003)], True, 50.0))
+    f.add(W.turned("shoe", [(-0.752, 0.0012), (-0.728, 0.0062), (-0.7, 0.0095), (-0.686, 0.0148), (-0.672, 0.0204), (-0.618, 0.0208), (-0.611, 0.0188)], 10, at=course(-0.67)), iron, 90)
+    # The socket, its langets riveted down the haft, and the wings.
+    f.add(W.turned("socket", [(0.782, 0.0168), (0.785, 0.0196), (0.797, 0.0204), (0.806, 0.0192), (0.86, 0.0172), (0.9, 0.0152), (0.93, 0.0132), (0.94, 0.0112)], 16), iron, 130)
+    f.add(W.turned("collar", [(0.834, 0.0172), (0.837, 0.0212), (0.846, 0.0219), (0.855, 0.0212), (0.858, 0.017)], 16), iron, 70)
+    for side in (-1, 1):
+        f.add(W.loft("langet", [[Vector((x * w, side * (0.0148 + y), z)) for x, y in ((-1, 0.0), (1, 0.0), (0.7, 0.0032), (-0.7, 0.0032))] for z, w in ((0.79, 0.0095), (0.725, 0.0082), (0.702, 0.0102), (0.688, 0.0026))], True, 40.0), iron)
+        for z in (0.758, 0.709):
+            f.add(W.stud((0.0, side * 0.0176, z), (0.0, side, 0.0), 0.0044, 0.6), iron, 0)
+        f.add(W.loft("wing", [[Vector((side * x, y * deep, z + v * tall)) for y, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                              for x, z, tall, deep in ((0.012, 0.878, 0.0165, 0.0078), (0.028, 0.881, 0.0135, 0.006), (0.045, 0.89, 0.0112, 0.0048), (0.058, 0.904, 0.0092, 0.0038), (0.066, 0.921, 0.0045, 0.002))], True, 30.0), iron)
+    wide = lambda t: table(t, [(0.0, 0.013), (0.1, 0.0185), (0.26, 0.0345), (0.42, 0.0385), (0.62, 0.0355), (0.82, 0.0285), (1.0, 0.024)])
+    thick = lambda t: table(t, [(0.0, 0.0092), (0.25, 0.0066), (0.6, 0.0048), (1.0, 0.003)])
+    shape = dict(low=0.926, long=0.342, wide=wide, thick=thick, tip=0.52, bevel=0.03, seed=29)
+    f.add(blade("blade", nicks=0.001, rows=240, **shape), steel, blade("blade_light", light=True, **shape))
+    f.add(W.loft("rib", [[Vector((x * w, y * h, z)) for x, y in ((-1, 0), (0, -1), (1, 0), (0, 1))] for z, w, h in ((0.922, 0.0105, 0.0132), (0.95, 0.0082, 0.0112), (0.98, 0.0035, 0.0078))], True, 20.0), iron, 20)
     return f.finish()
 
 
-def staff():
-    """The staff: a gnarled length of dark wood bound in iron and leather, iron claws at its head round a red
-    stone (a part of its own, so the game can light it)."""
-    f = Forge("Staff")
-    wood, iron, leather = haft_wood("staff_wood", (0.24, 0.215, 0.2)), C.plate("staff_iron", (0.085, 0.084, 0.086), bright=0.75, rust=0.45, rough=0.46), grip_leather("staff_grip")
-    top = 0.72
-
-    def course(z):
-        return Vector((math.sin((z + 0.8) * 4.7) * 0.013, math.cos((z + 0.8) * 3.3) * 0.009 - 0.004, z))
-
-    def shaft(count, sides, knots):
-        rings = []
-        for z in steps(-0.78, top + 0.01, count):
-            girth = table(z, [(-0.78, 0.018), (-0.6, 0.0215), (0.0, 0.0205), (0.5, 0.0235), (0.7, 0.031), (0.73, 0.026)])
-            ring = []
-            for j in range(sides):
-                a = math.tau * j / sides
-                twist = a + z * 7.0
-                r = girth * (1.0 + 0.09 * math.sin(twist * 3.0) + 0.05 * math.sin(twist * 5.0 + 1.0))
-                if knots:
-                    for at, side, big in ((-0.42, 0.8, 0.007), (-0.2, 3.6, 0.006), (0.27, 2.0, 0.008), (0.45, 5.1, 0.006)):
-                        turn = math.atan2(math.sin(a - side), math.cos(a - side))
-                        r += big * math.exp(-((z - at) / 0.017) ** 2 - (turn / 0.55) ** 2)
-                    r += 0.0012 * noise.noise(Vector((math.cos(twist) * 5.0, math.sin(twist) * 5.0, z * 11.0)))
-                ring.append(course(z) + Vector((math.cos(a) * r, math.sin(a) * r, 0.0)))
-            rings.append(ring)
-        return W.loft("shaft", rings, True, 60.0)
-    f.add(shaft(260, 28, True), wood, shaft(46, 10, True))
-    f.add(W.loft("wrap", [[course(z) + Vector((math.cos(math.tau * j / 26), math.sin(math.tau * j / 26), 0.0)) * (0.0242 + 0.0022 * abs(math.sin((z / 0.022 + j / 26) * math.pi)) ** 0.5) for j in range(26)] for z in steps(-0.13, 0.13, 170)], True, 50.0), leather,
-          W.loft("wrap_light", [[course(z) + Vector((math.cos(math.tau * j / 10), math.sin(math.tau * j / 10), 0.0)) * 0.0262 for j in range(10)] for z in steps(-0.13, 0.13, 5)], True, 50.0))
-    for z, r in ((-0.765, 0.0215), (-0.135, 0.0268), (0.135, 0.0268), (0.6, 0.0315), (0.69, 0.0365)):
-        f.add(W.turned("band", [(z - 0.012, r - 0.003), (z - 0.0105, r), (z - 0.0055, r + 0.0016), (z + 0.0055, r + 0.0016), (z + 0.0105, r), (z + 0.012, r - 0.003)], 20, at=course(z) - Vector((0.0, 0.0, z))), iron, 100)
-    f.add(W.turned("spike", [(-0.845, 0.001), (-0.8, 0.0095), (-0.775, 0.0195)], 8, at=course(-0.77) - Vector((0.0, 0.0, -0.77))), iron, 30)
-    middle = course(top)
-    for k in range(4):
-        a = math.tau * k / 4 + 0.4
-        way = Vector((math.cos(a), math.sin(a), 0.0))
-        lean = Vector((-way.y, way.x, 0.0))
-        points = W.spline([middle + way * r + lean * s + Vector((0.0, 0.0, z)) for r, s, z in ((0.03, 0.0, -0.05), (0.036, 0.0, 0.0), (0.062, 0.004, 0.05), (0.066, 0.01, 0.1), (0.046, 0.016, 0.15), (0.02, 0.018, 0.182), (0.014, 0.018, 0.2))], 5)
-        f.add(W.tube("claw", points, [table(i / (len(points) - 1), [(0.0, 0.006), (0.2, 0.0098), (0.55, 0.0082), (0.85, 0.005), (1.0, 0.0008)]) for i in range(len(points))], 7, 0.75), iron, 130)
-    made = f.finish()
-    stone = W.loft("stone", [[middle + Vector((math.cos(math.tau * (j + 0.5 * (i % 2)) / 7) * r, math.sin(math.tau * (j + 0.5 * (i % 2)) / 7) * r, z)) for j in range(7)] for i, (z, r) in enumerate(((0.032, 0.004), (0.05, 0.03), (0.085, 0.043), (0.125, 0.035), (0.158, 0.004)))], True, 10.0)
-    glass = bpy.data.materials.new("gem_red")
-    glass.use_nodes = True
-    glass.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.35, 0.012, 0.012, 1.0)
-    glass.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.08
-    stone.data.materials.append(glass)
-    stone.data.uv_layers.new(name="UVMap")
-    joined = P.join([made, stone], "Staff")
-    joined.data.name = "Staff"
-    return joined
-
-
-BUILDERS = {"Sword": sword, "Dagger": dagger, "Axe": axe, "Staff": staff}
+BUILDERS = {"Sword": sword, "Daggers": dagger, "Axe": axe, "Spear": spear}

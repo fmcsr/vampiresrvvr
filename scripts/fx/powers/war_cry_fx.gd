@@ -1,101 +1,121 @@
 class_name WarCryFx
-extends RefCounted
-## War Cry's look: breath and fury draw in as the hero throws out his chest; then the roar bursts out of him: a
-## great skull of red smoke rears up over him with its jaws wide, a pressure front tears the dust off the
-## ground in streaks and bends the air, and the skull is torn away. While the fury lasts, red embers and heat
-## rise off the hero. Enemies struck with terror give off dark wisps.
+extends Node3D
+## War Cry's look: breath draws in as the hero throws out his chest, then the roar breaks out of him: ring after
+## ring of it runs out through the air as far as it throws his enemies back, tearing the dust off the ground
+## under it. While the fury lasts the weapon in his hand glows like iron from the forge, sheds embers and small
+## flames and lights him from the side, and its strikes leave fire behind (Player.weapon_burns). Enemies struck
+## with terror give off dark wisps.
+## fury() sets the weapon alight; it cools and goes out by itself.
 
-const RAGE := Color(1.0, 0.2, 0.08)
-const EMBER := Color(1.0, 0.5, 0.35)
+const RAGE := Color(1.0, 0.24, 0.08)
+const EMBER := Color(1.0, 0.55, 0.3)
 const DREAD := Color(0.34, 0.13, 0.46)
 ## The dark smoke terror wrings out of an enemy (over the shadow smoke's own colors).
 const SHROUD := Color(0.6, 0.5, 0.6, 0.6)
-## Tints the soot that streams off it: dark, its glow red.
-const SMOULDER := Color(0.8, 0.45, 0.42)
-## The skull: how tall it grows (m), how high over the hero its middle is (m), and how long it roars (s).
-const SKULL := 2.5
-const SKULL_HEIGHT := 3.75
-const ROAR := 0.75
+const BLADE := preload("res://shaders/fx/ember_blade.gdshader")
+## How long the roar takes to run out to its radius (s): enemies are thrown back as it reaches them.
+const WAVE := 0.24
+## The rings of the roar: when each starts (s), how far it gets (share of the radius) and how bright it is.
+const RINGS: Array[Vector3] = [Vector3(0.0, 1.0, 0.75), Vector3(0.08, 0.86, 0.5), Vector3(0.16, 0.7, 0.32)]
+## The height the rings run at (m): his mouth.
+const MOUTH := 1.35
+## How long the weapon takes to heat up, and to cool at the end (s).
+const HEATING := 0.35
+const COOLING := 0.6
+
+var _player: Player
+var _seconds := 0.0
+var _time := 0.0
+var _heat: ShaderMaterial
+var _lamp: OmniLight3D
 
 
 ## Breath drawn in for seconds before the shout.
 static func wind_up(player: Player, seconds: float) -> void:
-	PowerFx.node().gather(func() -> Vector3: return player.global_position + Vector3.UP * 1.3, 1.6, seconds, &"wisps", RAGE, 2.5)
+	PowerFx.node().gather(func() -> Vector3: return player.global_position + Vector3.UP * MOUTH, 1.6, seconds, &"wisps", RAGE, 2.0)
 
 
 ## The shout bursts out of player, out to radius m.
 static func shout(player: Player, radius: float) -> void:
 	var fx := PowerFx.node()
 	var center := player.global_position
-	var chest := center + Vector3.UP * 1.3
-	_skull(fx, center)
-	fx.flare(chest, RAGE, 3.4, radius * 1.7, 0.6)
-	fx.shockwave(center, radius * 1.2, 0.4, RAGE, 0.04, 1.3, 0.2)
-	fx.create_tween().tween_callback(fx.shockwave.bind(center, radius * 0.85, 0.35, RAGE, 0.025, 0.9, 0.12)).set_delay(0.09)
+	var mouth := center + Vector3.UP * MOUTH
+	fx.flare(mouth, RAGE, 2.6, radius * 1.5, 0.45)
+	for ring in RINGS:
+		fx.create_tween().tween_callback(_ring.bind(fx, mouth, radius * ring.y, ring.z)).set_delay(maxf(ring.x, 0.001))
 	# The dust is torn off the ground in rays, farther and thinner the farther out.
-	for ray in 14:
-		var out := Vector3.FORWARD.rotated(Vector3.UP, (ray + randf_range(-0.3, 0.3)) * TAU / 14.0)
+	for ray in 18:
+		var out := Vector3.FORWARD.rotated(Vector3.UP, (ray + randf_range(-0.3, 0.3)) * TAU / 18.0)
 		for i in 3:
-			fx.emit(&"dust", center + out * radius * (0.25 + 0.2 * i) + Vector3.UP * 0.35, Vector2(1.0, 1.0) * randf_range(0.9, 1.5) * (1.0 + 0.2 * i),
-					out * radius * randf_range(1.6, 2.4), randf_range(0.6, 1.1), randf_range(-0.6, 0.6))
-	fx.spray(&"wisps", chest, 22, Vector2(6.0, 11.0), Vector2(-1.0, 1.5), 0.05, 0.8, Vector2(0.25, 0.45), RAGE)
-	fx.debris(center, 14, Vector2(0.06, 0.18), Vector2(4.0, 8.0), Vector2(1.5, 4.0), PowerFx.ROCK, 1.2)
+			fx.emit(&"dust", center + out * radius * (0.2 + 0.2 * i) + Vector3.UP * 0.35, Vector2(1.0, 1.0) * randf_range(0.9, 1.5) * (1.0 + 0.2 * i),
+					out * radius * randf_range(1.8, 2.8), randf_range(0.6, 1.1), randf_range(-0.6, 0.6))
+	fx.debris(center, 22, Vector2(0.06, 0.18), Vector2(5.0, 10.0), Vector2(1.5, 4.0), PowerFx.ROCK, 1.2)
 
 
-## A skull of red smoke rears up over center, facing the camera, roars and is torn away.
-static func _skull(fx: PowerFx, center: Vector3) -> void:
-	var camera := fx.get_viewport().get_camera_3d()
-	var at := center + Vector3.UP * SKULL_HEIGHT
-	var face := (camera.global_position - at).normalized() if camera else Vector3(0.0, 0.7, 0.7)
-	var params := {"intensity": 0.72, "show": 0.0, "dissolve": 0.0}
-	var skull := fx.mesh(FxShapes.shape(&"skull"), PowerFx.WRAITH, at, 6, params)
-	var jaw := fx.mesh(FxShapes.shape(&"jaw"), PowerFx.WRAITH, at, 6, params)
-	jaw.set_shader_parameter("eyes", 0.0)
-	var head := PowerFx.node_of(skull)
-	var chin := PowerFx.node_of(jaw)
-	fx.over(ROAR, func(progress: float) -> void:
-		var now := progress * ROAR
-		# It lunges up out of him, holds the roar trembling, and is torn upward as it goes.
-		var grown := 1.0 - pow(1.0 - clampf(now / 0.18, 0.0, 1.0), 3.0)
-		var size := SKULL * lerpf(0.55, 1.0, grown) * (1.0 + 0.12 * progress)
-		var opened := lerpf(0.05, 0.62, clampf((now - 0.04) / 0.12, 0.0, 1.0)) + 0.05 * sin(now * 70.0) * (1.0 - progress)
-		var place := Transform3D(Basis.looking_at(face, Vector3.UP, true).scaled(Vector3.ONE * size),
-				at + Vector3.UP * (0.5 * progress - 0.5 * (1.0 - grown)) + Vector3(randfn(0.0, 0.02), randfn(0.0, 0.02), 0.0))
-		head.global_transform = place
-		chin.global_transform = place * Transform3D(Basis(Vector3.RIGHT, opened), FxShapes.JAW_HINGE)
-		for bone: ShaderMaterial in [skull, jaw]:
-			bone.set_shader_parameter("show", clampf(now / 0.06, 0.0, 1.0))
-			bone.set_shader_parameter("dissolve", clampf((now - 0.38) / (ROAR - 0.38), 0.0, 1.0))
-		# Its crown streams away in smoke.
-		if now < ROAR - 0.2 and randf() < 0.7:
-			fx.emit(&"soot", place * Vector3(randf_range(-0.3, 0.3), 0.32, -0.1), Vector2.ONE * randf_range(1.0, 1.5), Vector3.UP * randf_range(1.5, 3.0)
-					+ PowerFx.jitter(0.6), randf_range(0.5, 0.8), randf_range(-1.2, 1.2), SMOULDER)
-		if randf() < 0.6:
-			fx.emit_streak(&"wisps", place.origin + PowerFx.jitter(0.9) + Vector3.UP * randf_range(-0.6, 0.8), 0.05, 0.6,
-					Vector3.UP * randf_range(2.0, 4.0) + PowerFx.jitter(1.0), randf_range(0.3, 0.5), RAGE)
-	, func() -> void:
-		head.queue_free()
-		chin.queue_free())
+## One ring of the roar, running out from around him to radius m.
+static func _ring(fx: PowerFx, mouth: Vector3, radius: float, brightness: float) -> void:
+	var ring := fx.ground(PowerFx.SHOCK, mouth, Vector3.FORWARD, radius + 1.0, PI, 0,
+			{"radius": 1.0, "width": 0.8, "strength": 0.045, "amount": 0.0, "color": RAGE, "brightness": brightness, "ragged": 0.07})
+	fx.over(WAVE * 1.5, func(progress: float) -> void:
+		ring.set_shader_parameter("radius", lerpf(0.9, radius, 1.0 - pow(1.0 - progress, 2.0)))
+		ring.set_shader_parameter("amount", smoothstep(0.0, 0.15, progress) * (1.0 - progress * progress))
+	, PowerFx.node_of(ring).queue_free)
 
 
-## While the fury lasts (seconds): red embers and heat rise off the player.
-static func fury(player: Player, seconds: float) -> void:
+## Sets the player's weapon alight for seconds.
+static func fury(player: Player, seconds: float) -> WarCryFx:
+	var fire := WarCryFx.new()
+	fire._player = player
+	fire._seconds = seconds
+	PowerFx.node().add_child(fire)
+	return fire
+
+
+## It burns on for seconds from now.
+func last(seconds: float) -> void:
+	_seconds = _time + seconds
+
+
+func _ready() -> void:
+	_heat = ShaderMaterial.new()
+	_heat.shader = BLADE
+	_heat.set_shader_parameter("noise", PowerFx.noise_texture())
+	_player.cover_weapon(_heat)
+	_player.weapon_burns = true
+	_lamp = PowerFx.node().light(_player.global_position + Vector3.UP, RAGE.lerp(EMBER, 0.5), 0.0, 4.5)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_player):
+		_player.bare_weapon(_heat)
+		_player.weapon_burns = false
+	if is_instance_valid(_lamp):
+		_lamp.queue_free()
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	if not is_instance_valid(_player) or _time >= _seconds:
+		queue_free()
+		return
+	var heat := minf(clampf(_time / HEATING, 0.0, 1.0), clampf((_seconds - _time) / COOLING, 0.0, 1.0))
+	_heat.set_shader_parameter("heat", heat)
 	var fx := PowerFx.node()
-	var lamp := fx.light(player.global_position + Vector3.UP * 1.2, RAGE, 0.0, 4.5)
-	fx.over(seconds, func(progress: float) -> void:
-		var now := progress * seconds
-		if not is_instance_valid(player):
-			return
-		lamp.global_position = player.global_position + Vector3.UP * 1.2
-		lamp.light_energy = 1.3 * (0.85 + 0.15 * sin(now * 9.0)) * clampf(minf(now / 0.3, (seconds - now) / 0.5), 0.0, 1.0)
-		if randf() < 0.4:
-			var at := player.global_position + PowerFx.jitter(0.45) + Vector3.UP * randf_range(0.2, 1.6)
-			fx.emit_streak(&"embers", at, 0.04, 0.22, Vector3.UP * randf_range(1.5, 3.0) + PowerFx.jitter(0.5),
-					randf_range(0.5, 0.9), EMBER)
-		if randf() < 0.12:
-			fx.emit(&"soot", player.global_position + PowerFx.jitter(0.35) + Vector3.UP * randf_range(0.4, 1.4), Vector2.ONE * randf_range(0.5, 0.8),
-					Vector3.UP * randf_range(1.0, 1.8), randf_range(0.4, 0.7), randf_range(-1.0, 1.0))
-	, lamp.queue_free)
+	for weapon in _player.weapons():
+		if not weapon.visible:
+			continue
+		var top := weapon.get_aabb().end.y
+		var middle := weapon.global_transform * Vector3(0.0, top * 0.6, 0.0)
+		_lamp.global_position = middle
+		_lamp.light_energy = 1.7 * heat * (0.85 + 0.15 * sin(_time * 11.0))
+		var along := weapon.global_basis.y.normalized()
+		if randf() < 26.0 * delta * heat:
+			var at := weapon.global_transform * Vector3(0.0, randf_range(0.18, top), 0.0)
+			fx.emit_streak(&"embers", at, 0.035, 0.16, Vector3.UP * randf_range(0.8, 2.2) + PowerFx.jitter(0.6), randf_range(0.4, 0.9), EMBER)
+		if randf() < 22.0 * delta * heat:
+			var at := weapon.global_transform * Vector3(0.0, randf_range(0.2, top * 0.95), 0.0)
+			fx.emit(&"fire", at, Vector2.ONE * randf_range(0.2, 0.36), along * 0.2 + Vector3.UP * randf_range(0.3, 0.9), randf_range(0.2, 0.36),
+					randf_range(-0.6, 0.6))
 
 
 ## An enemy struck with terror: dark smoke is wrung out of it, and a few dull wisps.

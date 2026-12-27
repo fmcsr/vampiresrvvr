@@ -15,6 +15,7 @@ func _ready() -> void:
 	_slider("Effects", "effects_volume")
 	_toggle("Damage numbers", "damage_numbers")
 	_toggle("Screen shake", "screen_shake")
+	_toggle("Hold right click to walk to the mouse (the weapon's special move is then on Q)", "mouse_walk")
 	# Dev mode (temporary)
 	_dev_mode_toggle()
 
@@ -73,7 +74,7 @@ func _dev_mode_toggle() -> void:
 	var tag := UiKit.badge("Test tool", UiTheme.DANGER)
 	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(tag)
-	var note := UiKit.wrapped("The camp switches to a dev save: a copy of your save with unlimited gold, cores and skill points, and gear of every kind in the stash. Runs get every power at max rank and Enhanced on keys 1–9 and 0, and Shadow Dash on Shift, and the hero can't die. Turn it off and your real save comes back untouched. Switched during a run, it applies once the run is over. The sound is off in dev mode; M turns it on and off again.", 15, DIM_COLOR)
+	var note := UiKit.wrapped("The camp switches to a dev save: a copy of your save with unlimited gold, cores and skill points, and gear of every kind in the stash. Runs have every power, on keys 1–9, 0, minus and equals; the tree still counts the four you put on your keys. Z puts the next kind of weapon in the hero's hand, and he can't die. Turn it off and your real save comes back untouched. Switched during a run, it applies once the run is over. The sound is off in dev mode; M turns it on and off again.", 15, DIM_COLOR)
 	add_child(note)
 
 

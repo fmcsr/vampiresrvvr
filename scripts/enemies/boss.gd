@@ -68,6 +68,10 @@ func emerge(duration: float) -> void:
 	_play(boss_type.rise_animation, 1.0, 0.0)
 
 
+func is_great() -> bool:
+	return true
+
+
 func is_immune() -> bool:
 	return _emerge_left > 0.0 or super()
 
@@ -162,7 +166,7 @@ func _update_volley(player: Player, delta: float) -> void:
 		_volley_stage = 1
 		_play(boss_type.volley_shoot_animation, 1.0, 0.05)
 		Audio.play_at("swing", global_position, 0.6, 6.0)
-	elif _volley_stage == 1 and _windup_left <= Fx.SWORD_DROP_TIME:
+	elif _volley_stage == 1 and _windup_left <= Fx.VOLLEY_DROP_TIME:
 		_volley_stage = 2
 		for spot in _volley_targets:
 			Fx.arrow_rain(spot, boss_type.volley_radius, VOLLEY_COLOR)
@@ -174,7 +178,7 @@ func _execute_special(player: Player) -> void:
 			var offset := player.global_position - global_position
 			offset.y = 0.0
 			if offset.length() <= boss_type.slam_radius + Player.BODY_RADIUS:
-				player.take_damage(boss_type.slam_damage)
+				player.take_damage(boss_type.slam_damage, false, self)
 			BossFx.slam(global_position, boss_type.slam_radius, SLAM_COLOR)
 			Audio.play_at("slam", global_position, 0.7)
 			Game.shake(0.5)
@@ -203,7 +207,7 @@ func _execute_special(player: Player) -> void:
 			for spot in _volley_targets:
 				BossFx.volley_impact(spot, boss_type.volley_radius, VOLLEY_COLOR)
 			if hit:
-				player.take_damage(boss_type.volley_damage)
+				player.take_damage(boss_type.volley_damage, false, self)
 			Audio.play_at("sword_drop", _volley_targets[0], 0.8)
 			Game.shake(0.25)
 			_end_special()
@@ -220,7 +224,7 @@ func _update_charge(player: Player, delta: float) -> void:
 	offset.y = 0.0
 	if not _charge_hit and offset.length() <= body_radius + Player.BODY_RADIUS + 0.4:
 		_charge_hit = true
-		player.take_damage(boss_type.charge_damage)
+		player.take_damage(boss_type.charge_damage, false, self)
 		Game.shake(0.4)
 	# A wall (the boss ring's too) or a pillar stops it.
 	var blocked := get_real_velocity().length() < boss_type.charge_speed * 0.3

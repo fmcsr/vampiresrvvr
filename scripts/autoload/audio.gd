@@ -45,7 +45,6 @@ const SOUNDS := {
 	"fire_wave": {"count": 2, "volume": -6.0, "pitch": 0.06, "voices": 2},
 	"soul_chain": {"count": 2, "volume": -8.0, "voices": 2},
 	"frost_nova": {"count": 3, "volume": -8.0, "pitch": 0.06, "voices": 2},
-	"bone_shield": {"count": 2, "volume": -8.0, "voices": 2},
 	"slam": {"count": 2, "volume": -5.0, "pitch": 0.06, "voices": 2, "gap": 0.08},
 	"war_cry": {"count": 2, "volume": -7.0, "pitch": 0.04, "voices": 1},
 	"thunder": {"count": 1, "volume": -4.0, "pitch": 0.08, "gap": 0.08},

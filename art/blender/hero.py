@@ -24,13 +24,14 @@ import random
 import sys
 
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Matrix, Vector
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import painted as P  # noqa: E402
 from stamp import stamp  # noqa: E402
 import hero_gear as G  # noqa: E402
 import hero_moves as M  # noqa: E402
+import posing as X  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCES = os.path.join(ROOT, "art", "sources", "quaternius")
@@ -99,16 +100,20 @@ def sword(armature):
     blade.parent = armature
     blade.parent_type = 'BONE'
     blade.parent_bone = "hand_r"
-    blade.location = SWORD_OFFSET
-    blade.rotation_euler = Euler(SWORD_ROTATION)
+    put_in_hand(blade)
     return blade
+
+
+def put_in_hand(blade):
+    """The weapon's place in the fist, aslant in it the way the moves hold it (posing.TILT)."""
+    blade.location = SWORD_OFFSET
+    blade.rotation_euler = (Matrix.Rotation(-math.radians(X.TILT), 3, 'X') @ Matrix.Rotation(math.pi / 2.0, 3, 'Z')).to_euler()
 
 
 # The middle of the sword's grip in the hand bone's tail space: the hand bone is short (its tail is
 # 4.4 cm past the wrist), so the fist is 3 cm further along it and 2.5 cm toward the palm. The blade
 # leaves the fist on the thumb's side (the bone's +Z). Chosen from close-up renders.
 SWORD_OFFSET = (-0.025, 0.03, 0.0)
-SWORD_ROTATION = (0.0, 0.0, math.pi / 2.0)
 
 
 def build_hero(actions, baked=True):
@@ -301,6 +306,7 @@ def export_hero(moves_only=False):
     if moves_only:
         bpy.ops.wm.open_mainfile(filepath=DRESSED)
         hero = bpy.data.objects["Hero"]
+        put_in_hand(bpy.data.objects["Sword"])
         actions = load_libraries()
     else:
         actions = load_libraries()

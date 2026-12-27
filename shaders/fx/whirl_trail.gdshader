@@ -1,6 +1,6 @@
 shader_type spatial;
-// The ring of fire the Whirlwind's blade tears through the air (WhirlwindFx builds it along the way the blade
-// has gone): UV = (how long ago the blade was there, 0 now .. 1 burnt out; how far out, 1 at the blade's point),
+// The ring of fire or ghost light that a blade on a chain or a thrown axe tears through the air (SweepTrail builds it
+// along the way the blade has gone): UV = (how long ago the blade was there, 0 now .. 1 burnt out; how far out, 1 at the blade's point),
 // UV2 = (how far round, in turns, so what burns hangs in the air where it was lit; how much of it is there, less
 // where it has come loose from the blade). The blade draws a white-hot line that thins out and breaks up behind it;
 // inside it fine red lines run on along the way and wane to a crescent, and flames lick in and out from it as they

@@ -1,926 +1,474 @@
-"""The interface kit: ornate frames, item slots, buttons and dividers (the HUD's bar is hud_bar.py), modelled and
-lit in Blender and rendered from straight above, so the game's menus get real metal (or stone) with
-bevels catching the light instead of flat lines. The pieces are built from profiles (a frame is its
-cross-section swept around a rectangle, with an ornament on each corner) and dressed in one of the
-STYLES' materials.
+"""The interface kit, forged on the smith's bench (smithy.py): iron stained dark red, with ribbons that wind round each
+other between two rails, words on dark red glass, and grooves that run with fire under the mouse.
+(The HUD's bar has its own script, hud_bar.py; the tree's emblems have emblems.py.)
 
-blender --background --factory-startup --python art/blender/ui_kit.py -- --kit [piece ...]
-blender --background --factory-startup --python art/blender/ui_kit.py -- --mockup <folder> [style ...]
---kit renders the kit (KIT_STYLE; every piece in PIECES, or the ones named) into ui/kit/ and writes
-ui/kit/kit.json, the pieces' sizes and nine-patch margins the game draws them with (KitFrame).
---mockup renders a sample of each style (a panel with a title, item slots, a button and the health
-orb) into <folder>/ui_<style>.png, to choose a style from.
+  Blender --background --factory-startup --python art/blender/ui_kit.py -- [piece ...]
+
+No names: every piece in PIECES. They go into ui/kit/<piece>.png, and what the game needs to draw them (KitFrame, KitPlate)
+into ui/kit/kit.json, in px of the pictures, which are drawn at SCALE:
+  size      the picture's
+  margins   left, top, right, bottom: these keep their shape, what's between them repeats
+  border    how wide a frame is, from the rect it goes round inward
+  outset    how far the picture reaches out of that rect
 """
 import json
 import math
 import os
 import sys
 
-import bmesh
-import bpy
-from mathutils import Euler, Vector
+import numpy as np
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-import painted as P  # noqa: E402
-
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TITLE_FONT = os.path.join(ROOT, "ui", "fonts", "Cinzel-Variable.ttf")
-
-# Each style: the metal (or stone) of the frames, the accent stones set in them, the panel's
-# backing and the title's color. Colors are linear RGB.
-STYLES = {
-    # Blackened iron worn silver at the edges, blood-red stones: Diablo IV's grim look.
-    "iron": {"base": (0.02, 0.019, 0.019), "worn": (0.2, 0.195, 0.19), "metallic": 1.0, "roughness": 0.4,
-             "grime": (0.004, 0.003, 0.003), "gem": (0.16, 0.005, 0.003), "gem_glow": 1.1,
-             "backing": (0.0045, 0.0038, 0.0035), "title": (0.78, 0.56, 0.32), "ornament": "thorns",
-             "button": (0.05, 0.006, 0.004)},
-    # Aged gold over bronze, dark in the grooves, blue stones: Diablo III's ornate look.
-    "gold": {"base": (0.26, 0.16, 0.06), "worn": (0.62, 0.46, 0.22), "metallic": 1.0, "roughness": 0.36,
-             "grime": (0.02, 0.012, 0.005), "gem": (0.03, 0.1, 0.4), "gem_glow": 2.0,
-             "backing": (0.005, 0.004, 0.0035), "title": (0.95, 0.76, 0.44), "ornament": "curls",
-             "button": (0.045, 0.02, 0.006)},
-    # Carved grey stone, chipped and dusty, a dull ember in the corners: Diablo II's stone.
-    "stone": {"base": (0.05, 0.046, 0.042), "worn": (0.14, 0.13, 0.115), "metallic": 0.0, "roughness": 0.9,
-              "grime": (0.008, 0.007, 0.006), "gem": (0.4, 0.09, 0.015), "gem_glow": 1.6,
-              "backing": (0.006, 0.0055, 0.005), "title": (0.74, 0.66, 0.52), "ornament": "blocks",
-              "button": (0.04, 0.03, 0.022)},
-}
-
-# A frame's cross-section from its outer edge inward: (inset, height), in units (1 unit = 100 px
-# in the renders). An outer bead, a groove and an inner bead, falling to the panel.
-FRAME_PROFILE = [(0.0, 0.0), (0.015, 0.07), (0.045, 0.12), (0.08, 0.1), (0.1, 0.065), (0.12, 0.07),
-                 (0.145, 0.11), (0.175, 0.12), (0.205, 0.085), (0.225, 0.03), (0.235, 0.0)]
-SLOT_PROFILE = [(0.0, 0.0), (0.01, 0.045), (0.03, 0.06), (0.05, 0.045), (0.065, 0.0), (0.075, -0.03)]
-
-
-# --- Geometry ---------------------------------------------------------------------------------------
-
-def _crisp(points, size=0.012):
-    """Each corner of a closed outline split in two, size apart along its edges, so subdivision
-    rounds only its very tip and the outline keeps its shape."""
-    crisp = []
-    count = len(points)
-    for i in range(count):
-        here = Vector(points[i])
-        before = Vector(points[i - 1])
-        after = Vector(points[(i + 1) % count])
-        crisp.append(tuple(here + (before - here).normalized() * size))
-        crisp.append(tuple(here + (after - here).normalized() * size))
-    return crisp
-
-
-def frame_ring(name, width, height, profile, corner_cut=0.0):
-    """A rectangular frame: profile (inset, height) swept around a width x height rectangle centered
-    at the origin, mitered at the corners. corner_cut bevels the outer corners off (an octagon)."""
-    bm = bmesh.new()
-    loops = []
-    for inset, z in profile:
-        half_w = width / 2.0 - inset
-        half_h = height / 2.0 - inset
-        # Every loop needs the same number of corners, so a cut never shrinks away to nothing.
-        cut = max(corner_cut - inset * 0.4, 0.004) if corner_cut > 0.0 else 0.0
-        if cut > 0.0:
-            points = [(-half_w + cut, -half_h), (half_w - cut, -half_h), (half_w, -half_h + cut), (half_w, half_h - cut),
-                      (half_w - cut, half_h), (-half_w + cut, half_h), (-half_w, half_h - cut), (-half_w, -half_h + cut)]
-        else:
-            points = [(-half_w, -half_h), (half_w, -half_h), (half_w, half_h), (-half_w, half_h)]
-        loops.append([bm.verts.new((x, y, z)) for x, y in _crisp(points)])
-    for outer, inner in zip(loops, loops[1:]):
-        count = len(outer)
-        for i in range(count):
-            j = (i + 1) % count
-            bm.faces.new((outer[i], outer[j], inner[j], inner[i]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = P.mesh_object(name, bm)
-    _smooth(obj, subdivide=2)
-    return obj
-
-
-def banner_ring(name, width, height, profile, point=0.35):
-    """A frame around a banner whose ends come to a point (a title's plate)."""
-    bm = bmesh.new()
-    loops = []
-    for inset, z in profile:
-        half_w = width / 2.0 - inset
-        half_h = height / 2.0 - inset
-        tip = point * (1.0 - inset / max(height / 2.0, 0.001))
-        points = [(-half_w + tip, -half_h), (half_w - tip, -half_h), (half_w, 0.0), (half_w - tip, half_h),
-                  (-half_w + tip, half_h), (-half_w, 0.0)]
-        loops.append([bm.verts.new((x, y, z)) for x, y in _crisp(points)])
-    for outer, inner in zip(loops, loops[1:]):
-        count = len(outer)
-        for i in range(count):
-            j = (i + 1) % count
-            bm.faces.new((outer[i], outer[j], inner[j], inner[i]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = P.mesh_object(name, bm)
-    _smooth(obj, subdivide=2)
-    return obj
-
-
-def circle_ring(name, radius, profile, segments=96):
-    """A round frame: profile (inset, height) swept around a circle of radius."""
-    bm = bmesh.new()
-    loops = []
-    for inset, z in profile:
-        r = radius - inset
-        loops.append([bm.verts.new((math.cos(a) * r, math.sin(a) * r, z))
-                      for a in (2.0 * math.pi * k / segments for k in range(segments))])
-    for outer, inner in zip(loops, loops[1:]):
-        for i in range(segments):
-            j = (i + 1) % segments
-            bm.faces.new((outer[i], outer[j], inner[j], inner[i]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = P.mesh_object(name, bm)
-    _smooth(obj, subdivide=1)
-    return obj
-
-
-def plate(name, width, height, thickness, bevel=0.03, location=(0.0, 0.0, 0.0), rotation=0.0):
-    """A flat bevelled plate (a button's face, an ornament's boss)."""
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=location)
-    obj = bpy.context.active_object
-    obj.name = name
-    obj.scale = (width, height, thickness)
-    obj.rotation_euler = Euler((0.0, 0.0, rotation))
-    P.apply_modifiers(obj)
-    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-    P.bevel(obj, bevel, 3, 60.0)
-    P.apply_modifiers(obj)
-    _smooth(obj)
-    return obj
-
-
-def stud(name, radius, height, location):
-    """A rounded rivet or a gem's dome."""
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=radius, location=location)
-    obj = bpy.context.active_object
-    obj.name = name
-    obj.scale = (1.0, 1.0, height / radius)
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    _smooth(obj)
-    return obj
-
-
-def thorn(name, length, base, location, direction, lift=0.06):
-    """A curved spike lying along direction (radians), widest at its base."""
-    bm = bmesh.new()
-    sides = 8
-    rings = 10
-    previous = None
-    for k in range(rings + 1):
-        t = k / rings
-        radius = base * (1.0 - t) ** 1.3 + 0.002
-        along = t * length
-        bend = math.sin(t * math.pi * 0.5) * length * 0.12
-        z = lift * (1.0 - t * 0.6)
-        ring = []
-        for s in range(sides):
-            a = 2.0 * math.pi * s / sides
-            ring.append(bm.verts.new((along, bend + math.cos(a) * radius, z + math.sin(a) * radius * 0.6)))
-        if previous:
-            for s in range(sides):
-                n = (s + 1) % sides
-                bm.faces.new((previous[s], previous[n], ring[n], ring[s]))
-        previous = ring
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    obj = P.mesh_object(name, bm)
-    obj.rotation_euler = Euler((0.0, 0.0, direction))
-    obj.location = location
-    _smooth(obj, subdivide=1)
-    return obj
-
-
-def curl(name, size, location, direction, mirror=False):
-    """A scroll: a spiral of round wire lying flat, ending in a tight curl."""
-    curve = bpy.data.curves.new(name, 'CURVE')
-    curve.dimensions = '3D'
-    curve.bevel_depth = size * 0.07
-    curve.bevel_resolution = 4
-    spline = curve.splines.new('POLY')
-    points = []
-    turns = 1.35
-    steps = 60
-    for k in range(steps + 1):
-        t = k / steps
-        angle = t * turns * 2.0 * math.pi
-        radius = size * (1.0 - t * 0.78)
-        x = t * size * 1.1 + math.sin(angle) * radius * 0.35
-        y = (1.0 - math.cos(angle)) * radius * 0.35
-        points.append((x, -y if mirror else y, size * 0.08))
-    spline.points.add(len(points) - 1)
-    for point, (x, y, z) in zip(spline.points, points):
-        point.co = (x, y, z, 1.0)
-    obj = bpy.data.objects.new(name, curve)
-    bpy.context.collection.objects.link(obj)
-    obj.location = location
-    obj.rotation_euler = Euler((0.0, 0.0, direction))
-    return obj
-
-
-def ornament(style, name, location, rotation, scale=1.0):
-    """A corner piece: a diamond boss with a stone set in it and the style's flourish (thorns,
-    curls or carved blocks) running along both edges. rotation turns the corner (0: bottom left)."""
-    kind = STYLES[style]["ornament"]
-    parts = []
-    s = scale
-    cx, cy = location
-
-    def at(x, y):
-        c, n = math.cos(rotation), math.sin(rotation)
-        return (cx + (x * c - y * n) * s, cy + (x * n + y * c) * s)
-
-    boss = plate(name + "_boss", 0.26 * s, 0.26 * s, 0.09 * s, 0.03 * s, location=(*at(0.0, 0.0), 0.06 * s),
-                 rotation=math.pi / 4.0)
-    parts.append(boss)
-    parts.append(stud(name + "_gem", 0.065 * s, 0.05 * s, (*at(0.0, 0.0), 0.12 * s)))
-    parts[-1]["gem"] = True
-    if kind == "thorns":
-        for k, angle in enumerate((0.0, math.pi / 2.0)):
-            parts.append(thorn(f"{name}_thorn{k}", 0.42 * s, 0.045 * s, (*at(0.0, 0.0), 0.0), rotation + angle, 0.075 * s))
-            parts.append(thorn(f"{name}_spur{k}", 0.2 * s, 0.03 * s, (*at(0.0, 0.0), 0.0), rotation + angle + 0.45 - k * 0.9,
-                               0.07 * s))
-    elif kind == "curls":
-        parts.append(curl(name + "_curl0", 0.3 * s, (*at(0.08, 0.0), 0.0), rotation))
-        parts.append(curl(name + "_curl1", 0.3 * s, (*at(0.0, 0.08), 0.0), rotation + math.pi / 2.0, mirror=True))
-    else:
-        for k, (x, y) in enumerate(((0.26, 0.0), (0.0, 0.26))):
-            parts.append(plate(f"{name}_block{k}", 0.16 * s, 0.16 * s, 0.07 * s, 0.02 * s, location=(*at(x, y), 0.04 * s)))
-    return parts
-
-
-def _smooth(obj, subdivide=0):
-    if subdivide:
-        modifier = obj.modifiers.new("subdivide", 'SUBSURF')
-        modifier.levels = subdivide
-        modifier.render_levels = subdivide
-    if obj.type == 'MESH':
-        for polygon in obj.data.polygons:
-            polygon.use_smooth = True
-
-
-# --- Materials ---------------------------------------------------------------------------------------
-
-def metal(style):
-    """The frames' material: base metal (or stone) with worn, brighter convex edges, grime in the
-    hollows and fine scratches (or chips) in its roughness."""
-    look = STYLES[style]
-    material = bpy.data.materials.new("frame_" + style)
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    links = material.node_tree.links
-    shader = nodes["Principled BSDF"]
-    shader.inputs["Metallic"].default_value = look["metallic"]
-    geometry = nodes.new("ShaderNodeNewGeometry")
-    edges = nodes.new("ShaderNodeValToRGB")
-    edges.color_ramp.elements[0].position = 0.5
-    edges.color_ramp.elements[1].position = 0.56
-    links.new(geometry.outputs["Pointiness"], edges.inputs["Fac"])
-    occlusion = nodes.new("ShaderNodeAmbientOcclusion")
-    occlusion.inputs["Distance"].default_value = 0.05
-    noise = nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 60.0
-    noise.inputs["Detail"].default_value = 10.0
-    worn = nodes.new("ShaderNodeMix")
-    worn.data_type = 'RGBA'
-    worn.inputs[6].default_value = (*look["base"], 1.0)
-    worn.inputs[7].default_value = (*look["worn"], 1.0)
-    links.new(edges.outputs["Color"], worn.inputs[0])
-    grime = nodes.new("ShaderNodeMix")
-    grime.data_type = 'RGBA'
-    grime.inputs[7].default_value = (*look["grime"], 1.0)
-    links.new(worn.outputs[2], grime.inputs[6])
-    hollows = nodes.new("ShaderNodeMath")
-    hollows.operation = 'SUBTRACT'
-    hollows.inputs[0].default_value = 1.0
-    links.new(occlusion.outputs["AO"], hollows.inputs[1])
-    links.new(hollows.outputs[0], grime.inputs[0])
-    links.new(grime.outputs[2], shader.inputs["Base Color"])
-    roughness = nodes.new("ShaderNodeMapRange")
-    roughness.inputs["To Min"].default_value = look["roughness"] - 0.12
-    roughness.inputs["To Max"].default_value = look["roughness"] + 0.18
-    links.new(noise.outputs["Fac"], roughness.inputs["Value"])
-    links.new(roughness.outputs["Result"], shader.inputs["Roughness"])
-    bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.35 if look["metallic"] < 0.5 else 0.12
-    bump.inputs["Distance"].default_value = 0.004
-    links.new(noise.outputs["Fac"], bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], shader.inputs["Normal"])
-    return material
-
-
-def gem(style):
-    look = STYLES[style]
-    material = bpy.data.materials.new("gem_" + style)
-    material.use_nodes = True
-    shader = material.node_tree.nodes["Principled BSDF"]
-    shader.inputs["Base Color"].default_value = (*look["gem"], 1.0)
-    shader.inputs["Roughness"].default_value = 0.08
-    shader.inputs["Emission Color"].default_value = (*look["gem"], 1.0)
-    shader.inputs["Emission Strength"].default_value = look["gem_glow"]
-    shader.inputs["Coat Weight"].default_value = 1.0
-    return material
-
-
-def backing(style):
-    """The panel behind the frame: dark leather, its grain raised a little."""
-    look = STYLES[style]
-    material = bpy.data.materials.new("backing_" + style)
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    links = material.node_tree.links
-    shader = nodes["Principled BSDF"]
-    shader.inputs["Base Color"].default_value = (*look["backing"], 1.0)
-    shader.inputs["Roughness"].default_value = 0.75
-    cells = nodes.new("ShaderNodeTexVoronoi")
-    cells.inputs["Scale"].default_value = 90.0
-    noise = nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 8.0
-    mix = nodes.new("ShaderNodeMath")
-    mix.operation = 'MULTIPLY_ADD'
-    mix.inputs[1].default_value = 0.6
-    links.new(cells.outputs["Distance"], mix.inputs[0])
-    links.new(noise.outputs["Fac"], mix.inputs[2])
-    bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.12
-    links.new(mix.outputs[0], bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], shader.inputs["Normal"])
-    tint = nodes.new("ShaderNodeMix")
-    tint.data_type = 'RGBA'
-    tint.inputs[0].default_value = 0.35
-    tint.inputs[6].default_value = (*look["backing"], 1.0)
-    tint.inputs[7].default_value = (look["backing"][0] * 1.8, look["backing"][1] * 1.5, look["backing"][2] * 1.35, 1.0)
-    links.new(noise.outputs["Fac"], tint.inputs[0])
-    coords = nodes.new("ShaderNodeTexCoord")
-    centered = nodes.new("ShaderNodeVectorMath")
-    centered.operation = 'SUBTRACT'
-    centered.inputs[1].default_value = (0.5, 0.5, 0.5)
-    links.new(coords.outputs["Generated"], centered.inputs[0])
-    absolute = nodes.new("ShaderNodeVectorMath")
-    absolute.operation = 'ABSOLUTE'
-    links.new(centered.outputs[0], absolute.inputs[0])
-    split = nodes.new("ShaderNodeSeparateXYZ")
-    links.new(absolute.outputs[0], split.inputs[0])
-    edge = nodes.new("ShaderNodeMath")
-    edge.operation = 'MAXIMUM'
-    links.new(split.outputs[0], edge.inputs[0])
-    links.new(split.outputs[1], edge.inputs[1])
-    vignette = nodes.new("ShaderNodeMapRange")
-    vignette.inputs["From Min"].default_value = 0.3
-    vignette.inputs["From Max"].default_value = 0.5
-    vignette.inputs["To Min"].default_value = 1.0
-    vignette.inputs["To Max"].default_value = 0.3
-    links.new(edge.outputs[0], vignette.inputs["Value"])
-    darken = nodes.new("ShaderNodeMix")
-    darken.data_type = 'RGBA'
-    darken.blend_type = 'MULTIPLY'
-    darken.inputs[0].default_value = 1.0
-    links.new(tint.outputs[2], darken.inputs[6])
-    links.new(vignette.outputs["Result"], darken.inputs[7])
-    links.new(darken.outputs[2], shader.inputs["Base Color"])
-    return material
-
-
-def glass():
-    material = bpy.data.materials.new("orb_glass")
-    material.use_nodes = True
-    shader = material.node_tree.nodes["Principled BSDF"]
-    shader.inputs["Base Color"].default_value = (0.55, 0.52, 0.5, 1.0)
-    shader.inputs["Roughness"].default_value = 0.05
-    shader.inputs["Transmission Weight"].default_value = 1.0
-    shader.inputs["IOR"].default_value = 1.45
-    return material
-
-
-def liquid(color, glow):
-    material = bpy.data.materials.new("orb_liquid")
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    links = material.node_tree.links
-    shader = nodes["Principled BSDF"]
-    shader.inputs["Base Color"].default_value = (*color, 1.0)
-    shader.inputs["Roughness"].default_value = 0.25
-    noise = nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 3.0
-    noise.inputs["Detail"].default_value = 6.0
-    ramp = nodes.new("ShaderNodeMapRange")
-    ramp.inputs["To Min"].default_value = glow * 0.35
-    ramp.inputs["To Max"].default_value = glow
-    links.new(noise.outputs["Fac"], ramp.inputs["Value"])
-    shader.inputs["Emission Color"].default_value = (*color, 1.0)
-    links.new(ramp.outputs["Result"], shader.inputs["Emission Strength"])
-    return material
-
-
-def dress(objects, style):
-    frame = metal(style)
-    stone = gem(style)
-    for obj in objects:
-        material = stone if obj.get("gem") else frame
-        if obj.type == 'CURVE':
-            obj.data.materials.append(material)
-        elif obj.type == 'MESH':
-            obj.data.materials.clear()
-            obj.data.materials.append(material)
-
-
-# --- Scene -------------------------------------------------------------------------------------------
-
-def studio(width_px, height_px, units_per_px=0.01, samples=64, view="AgX"):
-    """An orthographic camera looking straight down over width_px x height_px (1 unit = 100 px),
-    a warm key light from the top left and a cool rim from the bottom right; transparent film."""
-    scene = bpy.context.scene
-    P.setup_cycles(samples)
-    scene.cycles.use_denoising = True
-    scene.render.film_transparent = True
-    scene.render.resolution_x = width_px
-    scene.render.resolution_y = height_px
-    scene.view_settings.view_transform = view
-    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    camera.data.type = 'ORTHO'
-    camera.data.ortho_scale = max(width_px, height_px) * units_per_px
-    camera.location = (0.0, 0.0, 10.0)
-    scene.collection.objects.link(camera)
-    scene.camera = camera
-    world = bpy.data.worlds.new("world")
-    world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.05, 0.048, 0.046, 1.0)
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.25
-    scene.world = world
-    for name, angle, energy, color in (("key", (40, 0, -135), 2.6, (1.0, 0.9, 0.78)),
-                                       ("rim", (55, 0, 45), 0.7, (0.75, 0.82, 1.0)),
-                                       ("top", (8, 0, 0), 0.25, (1.0, 1.0, 1.0))):
-        light = bpy.data.objects.new(name, bpy.data.lights.new(name, 'SUN'))
-        light.data.energy = energy
-        light.data.color = color
-        light.data.angle = math.radians(28)
-        light.rotation_euler = Euler([math.radians(a) for a in angle])
-        scene.collection.objects.link(light)
-    return camera
-
-
-def text(body, size, location, color, extrude=0.01):
-    font = bpy.data.fonts.load(TITLE_FONT)
-    curve = bpy.data.curves.new("text", 'FONT')
-    curve.body = body
-    curve.font = font
-    curve.size = size
-    curve.extrude = extrude
-    curve.align_x = 'CENTER'
-    curve.align_y = 'CENTER'
-    obj = bpy.data.objects.new("text", curve)
-    bpy.context.collection.objects.link(obj)
-    obj.location = location
-    material = bpy.data.materials.new("text")
-    material.use_nodes = True
-    shader = material.node_tree.nodes["Principled BSDF"]
-    shader.inputs["Base Color"].default_value = (*color, 1.0)
-    shader.inputs["Metallic"].default_value = 0.6
-    shader.inputs["Roughness"].default_value = 0.35
-    shader.inputs["Emission Color"].default_value = (*color, 1.0)
-    shader.inputs["Emission Strength"].default_value = 0.35
-    curve.materials.append(material)
-    return obj
-
-
-# --- Mockup ------------------------------------------------------------------------------------------
-
-def mockup(style, folder):
-    """A sample of the style: a framed panel with a title, three item slots (plain, magic and
-    legendary), a button, a divider, and the health orb in its frame. 1400 x 800 px."""
-    P.reset_scene()
-    studio(1400, 800)
-    look = STYLES[style]
-    built = []
-    # The panel.
-    width, height = 8.4, 6.4
-    center = (-2.4, 0.0)
-    panel = frame_ring("panel", width, height, FRAME_PROFILE, corner_cut=0.12)
-    panel.location = (*center, 0.0)
-    built.append(panel)
-    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(*center, -0.01))
-    back = bpy.context.active_object
-    back.scale = (width - 0.2, height - 0.2, 1.0)
-    back.data.materials.append(backing(style))
-    for k, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        corner = (center[0] + dx * (width / 2.0 - 0.09), center[1] + dy * (height / 2.0 - 0.09))
-        rotation = math.atan2(dy, dx) - math.atan2(-1, -1)
-        built += ornament(style, f"corner{k}", corner, rotation, 1.5)
-    # The title on a plate, with a divider under it.
-    title_plate = banner_ring("title_plate", 4.0, 0.74, [(0.0, 0.0), (0.02, 0.06), (0.05, 0.075), (0.085, 0.03), (0.1, 0.0)],
-                              point=0.36)
-    title_plate.location = (center[0], center[1] + height / 2.0 - 0.75, 0.02)
-    built.append(title_plate)
-    text("INVENTORY", 0.38, (center[0], center[1] + height / 2.0 - 0.76, 0.05), look["title"])
-    divider = frame_ring("divider", 6.6, 0.06, [(0.0, 0.0), (0.012, 0.02), (0.03, 0.0)])
-    divider.location = (center[0], center[1] + height / 2.0 - 1.35, 0.0)
-    built.append(divider)
-    built.append(plate("divider_boss", 0.16, 0.16, 0.06, 0.02, location=(center[0], center[1] + height / 2.0 - 1.35, 0.04),
-                       rotation=math.pi / 4.0))
-    # Three item slots: plain, magic (blue) and legendary (orange), each with an item lying in it.
-    for k, glow in enumerate((None, (0.15, 0.35, 1.0), (1.0, 0.45, 0.08))):
-        x = center[0] - 2.3 + k * 2.3
-        y = center[1] + 0.3
-        slot = frame_ring(f"slot{k}", 1.5, 1.5, SLOT_PROFILE, corner_cut=0.06)
-        slot.location = (x, y, 0.0)
-        built.append(slot)
-        for c, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-            built.append(stud(f"slot{k}_rivet{c}", 0.035, 0.03, (x + dx * 0.68, y + dy * 0.68, 0.05)))
-        if glow:
-            bpy.ops.mesh.primitive_plane_add(size=1.34, location=(x, y, -0.005))
-            light_plane = bpy.context.active_object
-            emission = bpy.data.materials.new(f"glow{k}")
-            emission.use_nodes = True
-            nodes = emission.node_tree.nodes
-            out = nodes["Material Output"]
-            shader = nodes.new("ShaderNodeEmission")
-            shader.inputs["Color"].default_value = (*glow, 1.0)
-            gradient = nodes.new("ShaderNodeTexGradient")
-            gradient.gradient_type = 'SPHERICAL'
-            mapping = nodes.new("ShaderNodeMapping")
-            coords = nodes.new("ShaderNodeTexCoord")
-            mapping.inputs["Location"].default_value = (0.0, 0.0, 0.0)
-            mapping.inputs["Scale"].default_value = (1.3, 1.3, 1.3)
-            emission.node_tree.links.new(coords.outputs["Object"], mapping.inputs["Vector"])
-            emission.node_tree.links.new(mapping.outputs["Vector"], gradient.inputs["Vector"])
-            strength = nodes.new("ShaderNodeMath")
-            strength.operation = 'POWER'
-            strength.inputs[1].default_value = 3.0
-            emission.node_tree.links.new(gradient.outputs["Fac"], strength.inputs[0])
-            scale = nodes.new("ShaderNodeMath")
-            scale.operation = 'MULTIPLY'
-            scale.inputs[1].default_value = 0.9
-            emission.node_tree.links.new(strength.outputs[0], scale.inputs[0])
-            emission.node_tree.links.new(scale.outputs[0], shader.inputs["Strength"])
-            emission.node_tree.links.new(shader.outputs[0], out.inputs["Surface"])
-            light_plane.data.materials.append(emission)
-        # The item: a sword lying across the slot.
-        turn = math.pi / 4.0
-        along = Vector((math.cos(turn), math.sin(turn), 0.0))
-        blade = plate(f"blade{k}", 0.9, 0.09, 0.03, 0.012, location=Vector((x, y, 0.1)) + along * 0.12, rotation=turn)
-        guard = plate(f"guard{k}", 0.08, 0.36, 0.05, 0.015, location=Vector((x, y, 0.12)) - along * 0.36, rotation=turn)
-        grip = plate(f"grip{k}", 0.2, 0.06, 0.05, 0.015, location=Vector((x, y, 0.11)) - along * 0.5, rotation=turn)
-        pommel = stud(f"pommel{k}", 0.05, 0.04, tuple(Vector((x, y, 0.12)) - along * 0.63))
-        for part in (blade, guard, grip, pommel):
-            part["item"] = True
-    # A button.
-    button = frame_ring("button", 3.0, 0.8, [(0.0, 0.0), (0.015, 0.04), (0.04, 0.05), (0.07, 0.02), (0.08, 0.0)],
-                        corner_cut=0.08)
-    button.location = (center[0], center[1] - 2.2, 0.0)
-    built.append(button)
-    face = plate("button_face", 2.86, 0.66, 0.02, 0.01, location=(center[0], center[1] - 2.2, 0.0))
-    red = bpy.data.materials.new("button_face")
-    red.use_nodes = True
-    shader = red.node_tree.nodes["Principled BSDF"]
-    shader.inputs["Base Color"].default_value = (*look["button"], 1.0)
-    shader.inputs["Roughness"].default_value = 0.6
-    face.data.materials.append(red)
-    text("EQUIP", 0.3, (center[0], center[1] - 2.22, 0.05), look["title"])
-    # The health orb, its frame and the stones around it.
-    orb_at = (4.6, -0.4)
-    radius = 1.55
-    ring = circle_ring("orb_ring", radius + 0.36, [(inset * 1.5, z * 1.5) for inset, z in FRAME_PROFILE])
-    ring.location = (*orb_at, 0.0)
-    built.append(ring)
-    for k in range(4):
-        angle = math.pi / 4.0 + k * math.pi / 2.0
-        at = (orb_at[0] + math.cos(angle) * (radius + 0.2), orb_at[1] + math.sin(angle) * (radius + 0.2))
-        built += ornament(style, f"orb{k}", at, angle - math.atan2(-1, -1) + math.pi, 1.1)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=radius, location=(*orb_at, -radius * 0.55))
-    sphere = bpy.context.active_object
-    _smooth(sphere)
-    sphere.data.materials.append(glass())
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=radius * 0.97, location=(*orb_at, -radius * 0.55))
-    fill = bpy.context.active_object
-    _smooth(fill)
-    cut = fill.modifiers.new("level", 'BOOLEAN')
-    # Two thirds full: everything above the level (screen up is +Y) is cut away.
-    bpy.ops.mesh.primitive_cube_add(size=radius * 2.2, location=(orb_at[0], orb_at[1] + radius * 1.45, -radius * 0.55))
-    cutter = bpy.context.active_object
-    cutter.hide_render = True
-    cut.object = cutter
-    cut.operation = 'DIFFERENCE'
-    fill.data.materials.append(liquid((0.3, 0.006, 0.003), 1.1))
-    dress([obj for obj in built if not obj.get("item")], style)
-    item = metal("iron" if style != "iron" else "gold")
-    for obj in bpy.data.objects:
-        if obj.get("item"):
-            obj.data.materials.append(item)
-    os.makedirs(folder, exist_ok=True)
-    bpy.context.scene.render.filepath = os.path.join(folder, f"ui_{style}.png")
-    bpy.ops.render.render(write_still=True)
-    print("RENDERED", bpy.context.scene.render.filepath)
-
-
-# --- The kit -----------------------------------------------------------------------------------------
+import emblems as E  # noqa: E402
+from brush import blur, clouds, halve, look_up, smooth  # noqa: E402
+from fire_flipbook import write_png  # noqa: E402
+from smithy import (FINE, GREY, ROOT, WINE, bead, bench, braid, forge, glassy, knot, rectangle, ribbons, scan, scanned, shadowed,
+                    step, stud)  # noqa: E402
 
 KIT = os.path.join(ROOT, "ui", "kit")
-# The style the game uses (the user's pick, 2026-11-28).
-KIT_STYLE = "iron"
-# Texture pixels per unit. The game draws the pieces at half their size (100 px per unit, as in the
-# mockups), so they stay sharp on screens bigger than the 1600 x 900 the interface is laid out for.
-PX = 200.0
-DRAW_SCALE = 0.5
-CARD_PROFILE = [(0.0, 0.0), (0.01, 0.045), (0.028, 0.07), (0.05, 0.06), (0.065, 0.07), (0.085, 0.05),
-                (0.1, 0.015), (0.105, 0.0)]
-BUTTON_PROFILE = [(0.0, 0.0), (0.012, 0.045), (0.03, 0.06), (0.05, 0.04), (0.065, 0.012), (0.07, 0.0)]
-BAR_PROFILE = [(0.0, 0.0), (0.01, 0.035), (0.025, 0.045), (0.04, 0.02), (0.045, 0.0)]
-# Faces of the buttons: (normal, hover, pressed, disabled) linear colors for each kind.
-BUTTON_FACES = {
-    "primary": [(0.075, 0.009, 0.005), (0.14, 0.02, 0.009), (0.04, 0.005, 0.003), (0.022, 0.018, 0.016)],
-    "secondary": [(0.012, 0.011, 0.01), (0.026, 0.023, 0.02), (0.006, 0.0055, 0.005), (0.01, 0.0095, 0.009)],
-}
+# The game draws the pictures at this share of their size, so they stay sharp on a big screen; they're photographed OVER
+# times as large as they are.
+SCALE = 0.5
+OVER = 2
 
 
-def _units(px):
-    return px / PX
+def save(name, picture, folder=KIT, **info):
+    """Writes a photograph (premultiplied RGBA, or RGB) and what the game needs to draw it."""
+    small = halve(picture, OVER)
+    if small.shape[2] == 4:
+        small[..., :3] /= np.maximum(small[..., 3:4], 1e-3)
+    os.makedirs(folder, exist_ok=True)
+    write_png(os.path.join(folder, name + ".png"), (np.clip(small, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8))
+    info["size"] = [small.shape[1], small.shape[0]]
+    note(name, info)
 
 
-def _flat_material(name, color, roughness=0.6, metallic=0.0, emission=0.0):
-    material = bpy.data.materials.new(name)
-    material.use_nodes = True
-    shader = material.node_tree.nodes["Principled BSDF"]
-    shader.inputs["Base Color"].default_value = (*color, 1.0)
-    shader.inputs["Roughness"].default_value = roughness
-    shader.inputs["Metallic"].default_value = metallic
-    if emission > 0.0:
-        shader.inputs["Emission Color"].default_value = (*color, 1.0)
-        shader.inputs["Emission Strength"].default_value = emission
-    return material
+def note(name, info):
+    """Writes a piece's entry into the manifest."""
+    path = os.path.join(KIT, "kit.json")
+    manifest = {"pieces": {}}
+    if os.path.exists(path):
+        with open(path) as handle:
+            manifest = json.load(handle)
+    kept = {key: value for key, value in manifest["pieces"].items() if key in PIECES or key.startswith("hud_")}
+    manifest = {"scale": SCALE, "pieces": kept}
+    manifest["pieces"][name] = info
+    with open(path, "w") as handle:
+        json.dump(manifest, handle, indent=1, sort_keys=True)
+    print("PIECE", name, info)
 
 
-def _face(name, width, height, color, location=(0.0, 0.0, 0.0), lit=False):
-    """A button's face: a slab lit from above, the shading done by a soft vertical gradient in its
-    color (brighter at the top) and a fine grain."""
-    face = plate(name, width, height, 0.02, 0.008, location=location)
-    material = bpy.data.materials.new(name)
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    links = material.node_tree.links
-    shader = nodes["Principled BSDF"]
-    shader.inputs["Roughness"].default_value = 0.7
-    # Little shine, so the face keeps its color instead of washing out pale.
-    shader.inputs["Specular IOR Level"].default_value = 0.12
-    coords = nodes.new("ShaderNodeTexCoord")
-    split = nodes.new("ShaderNodeSeparateXYZ")
-    links.new(coords.outputs["Generated"], split.inputs[0])
-    shade = nodes.new("ShaderNodeMapRange")
-    shade.inputs["To Min"].default_value = 0.65
-    shade.inputs["To Max"].default_value = 1.35
-    links.new(split.outputs[1], shade.inputs["Value"])
-    tint = nodes.new("ShaderNodeMix")
-    tint.data_type = 'RGBA'
-    tint.blend_type = 'MULTIPLY'
-    tint.inputs[0].default_value = 1.0
-    tint.inputs[6].default_value = (*color, 1.0)
-    links.new(shade.outputs["Result"], tint.inputs[7])
-    links.new(tint.outputs[2], shader.inputs["Base Color"])
-    if lit:
-        links.new(tint.outputs[2], shader.inputs["Emission Color"])
-        shader.inputs["Emission Strength"].default_value = 0.6
-    noise = nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 120.0
-    bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.08
-    links.new(noise.outputs["Fac"], bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], shader.inputs["Normal"])
-    face.data.materials.append(material)
-    return face
+def repeating(picture, margin, blend, axes=(0, 1)):
+    """Makes what's between a picture's margins (px of the photograph) repeat without a seam: its end turns, over blend px,
+    into what comes before its beginning."""
+    for axis in axes:
+        first, last = margin, picture.shape[axis] - margin
+        line_ = np.moveaxis(picture, axis, 0)
+        before = line_.copy()
+        for i in range(blend):
+            t = (i + 1) / (blend + 1)
+            t = t * t * (3.0 - 2.0 * t)
+            line_[last - blend + i] = before[last - blend + i] * (1.0 - t) + before[first - blend + i] * t
+            line_[last + i] = before[first + i] * (1.0 - t) + before[last + i] * t
+    return picture
 
 
-def _seamless(nodes, links, scale):
-    """Texture coordinates for 4D noise that tiles: u and v each wrapped around a circle."""
-    coords = nodes.new("ShaderNodeTexCoord")
-    split = nodes.new("ShaderNodeSeparateXYZ")
-    links.new(coords.outputs["UV"], split.inputs[0])
-    parts = []
-    for channel in (0, 1):
-        angle = nodes.new("ShaderNodeMath")
-        angle.operation = 'MULTIPLY'
-        angle.inputs[1].default_value = 2.0 * math.pi
-        links.new(split.outputs[channel], angle.inputs[0])
-        for operation in ('COSINE', 'SINE'):
-            wave = nodes.new("ShaderNodeMath")
-            wave.operation = operation
-            links.new(angle.outputs[0], wave.inputs[0])
-            sized = nodes.new("ShaderNodeMath")
-            sized.operation = 'MULTIPLY'
-            sized.inputs[1].default_value = scale / (2.0 * math.pi)
-            links.new(wave.outputs[0], sized.inputs[0])
-            parts.append(sized)
-    vector = nodes.new("ShaderNodeCombineXYZ")
-    for k in range(3):
-        links.new(parts[k].outputs[0], vector.inputs[k])
-    return vector, parts[3]
+# --- Frames ------------------------------------------------------------------------------------------
+
+def frame(name, side, margin, outset, border, relief, shadow=(4.0, 0.9, 1.5), blend=0.0, **metal):
+    """A square frame of side px: relief(x, y, inside, along) gives its heights, where it is, and where it's glass; inside is
+    how far in from its edge a place is, along how far along the nearest bar."""
+    whole = side + 2 * outset
+    x, y = bench(whole, whole)
+    inside = rectangle(x, y, side, side)
+    along = np.where(side / 2.0 - np.abs(x) < side / 2.0 - np.abs(y), y, x)
+    height, cover, glass = relief(x, y, inside, along)
+    picture = forge(height, cover.astype(np.float32), enamel=glass, **metal)
+    if blend:
+        repeating(picture, round((margin + outset) * FINE), round(blend * FINE))
+    picture = shadowed(picture, *shadow)
+    if glass is not None:
+        picture = glassy(picture, glass, CLEAR)
+    edge = round((margin + outset) / SCALE)
+    save(name, picture, margins=[edge] * 4, border=round(border / SCALE), outset=round(outset / SCALE))
 
 
-def piece_backing():
-    """A tile of dark leather (512 x 512, seamless): fine pores and creases in a faint warm mottle."""
-    look = STYLES[KIT_STYLE]
-    size = _units(512)
-    bpy.ops.mesh.primitive_plane_add(size=size, location=(0.0, 0.0, 0.0))
-    tile = bpy.context.active_object
-    material = bpy.data.materials.new("backing_tile")
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    links = material.node_tree.links
-    shader = nodes["Principled BSDF"]
-    shader.inputs["Roughness"].default_value = 0.72
-    pores_at, pores_w = _seamless(nodes, links, 70.0)
-    pores = nodes.new("ShaderNodeTexVoronoi")
-    pores.voronoi_dimensions = '4D'
-    links.new(pores_at.outputs[0], pores.inputs["Vector"])
-    links.new(pores_w.outputs[0], pores.inputs["W"])
-    folds_at, folds_w = _seamless(nodes, links, 7.0)
-    folds = nodes.new("ShaderNodeTexNoise")
-    folds.noise_dimensions = '4D'
-    folds.inputs["Detail"].default_value = 8.0
-    links.new(folds_at.outputs[0], folds.inputs["Vector"])
-    links.new(folds_w.outputs[0], folds.inputs["W"])
-    height = nodes.new("ShaderNodeMath")
-    height.operation = 'MULTIPLY_ADD'
-    height.inputs[1].default_value = 0.5
-    links.new(pores.outputs["Distance"], height.inputs[0])
-    links.new(folds.outputs["Fac"], height.inputs[2])
-    bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.18
-    links.new(height.outputs[0], bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], shader.inputs["Normal"])
-    tint = nodes.new("ShaderNodeMix")
-    tint.data_type = 'RGBA'
-    tint.inputs[6].default_value = (*look["backing"], 1.0)
-    tint.inputs[7].default_value = (look["backing"][0] * 1.9, look["backing"][1] * 1.55, look["backing"][2] * 1.35, 1.0)
-    links.new(folds.outputs["Fac"], tint.inputs[0])
-    links.new(tint.outputs[2], shader.inputs["Base Color"])
-    tile.data.materials.append(material)
-    return {"size": [512, 512], "tile": True}
+# How much of what's behind it the red glass between the lines of a frame lets through.
+CLEAR = 0.34
+# The band round a panel: how wide, its rails, one turn of its ribbons and how wide those are.
+BAND = 21.0
+RAIL = 1.7
+TURN = 38.0
+RIBBON = 5.4
 
 
-def piece_panel_frame():
-    """The big panels' frame: the deep iron molding, a stone set in a diamond boss on each corner
-    and thorns running off it along both edges."""
-    texture, outset = 512, 24
-    frame = _units(texture - 2 * outset)
-    built = [frame_ring("panel_frame", frame, frame, FRAME_PROFILE, corner_cut=0.05)]
-    half = frame / 2.0 - 0.09
-    for k, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        built += ornament(KIT_STYLE, f"corner{k}", (dx * half, dy * half), math.atan2(dy, dx) - math.atan2(-1, -1), 1.15)
-    dress(built, KIT_STYLE)
-    # The corner piece reaches this far along each edge (its thorns), with a little to spare.
-    margin = 144
-    return {"size": [texture, texture], "margins": [margin] * 4, "outset": outset, "border": round(0.235 * PX)}
+def panel_frame():
+    """Round a panel: two ribbons winding round each other between two rails, and a block with a pyramid cut into it at each
+    corner."""
+    margin, bar = 28.0, 2.0 * TURN
+    side = bar + 2.0 * margin
+    middle = BAND / 2.0
+
+    def relief(x, y, inside, along):
+        wound = ribbons(along, inside - middle, TURN, middle - 2.0 * RAIL - RIBBON / 2.0, RIBBON)
+        rails = np.maximum(smooth(RAIL, RAIL - 0.7, np.abs(inside - RAIL)), smooth(RAIL, RAIL - 0.7, np.abs(inside - BAND + RAIL)))
+        height = np.maximum(0.8 + 1.9 * wound, 0.8 + 3.4 * rails)
+        cx, cy = np.abs(x) - side / 2.0 + middle, np.abs(y) - side / 2.0 + middle
+        raised, block = stud(cx, cy, 27.0)
+        glass = np.where(block > -0.6, 0.0, smooth(1.5, 1.0, height))
+        return np.where(block > 0.0, 2.2 + raised, height), ((inside > 0.0) & (inside < BAND)) | (block > 0.0), glass
+
+    frame("panel_frame", side, margin, 12, BAND, relief, shadow=(6.0, 0.95, 2.0), blend=2.0, seed=1)
 
 
-def piece_card_frame():
-    """Cards, rows, item details and tooltips: a slimmer molding with a rivet on each corner (many
-    of them sit side by side, so they stay plain)."""
-    texture, outset = 256, 10
-    frame = _units(texture - 2 * outset)
-    built = [frame_ring("card_frame", frame, frame, CARD_PROFILE, corner_cut=0.03)]
-    half = frame / 2.0 - 0.05
-    for k, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        built.append(stud(f"card_rivet{k}", 0.026, 0.022, (dx * half, dy * half, 0.065)))
-    dress(built, KIT_STYLE)
-    return {"size": [texture, texture], "margins": [40] * 4, "outset": outset, "border": round(0.105 * PX)}
+def card_frame():
+    """Round a card: two thin rails, glass between them, and a small block at each corner."""
+    side, wide = 136.0, 8.0
+
+    def relief(x, y, inside, along):
+        rails = np.maximum(smooth(1.5, 0.9, np.abs(inside - 1.5)), smooth(1.1, 0.6, np.abs(inside - wide + 1.1)))
+        cx, cy = np.abs(x) - side / 2.0 + wide / 2.0, np.abs(y) - side / 2.0 + wide / 2.0
+        block = rectangle(cx, cy, 12.0, 12.0)
+        raised = 2.0 + step(block, 0.2, 2.4, 0.8) - step(block, 1.8, 1.4, 0.7) + np.maximum(np.minimum((4.4 - np.abs(cx) - np.abs(cy)) * 0.8, 2.6), 0.0)
+        height = 0.8 + 2.6 * rails
+        return np.where(block > 0.0, raised, height), ((inside > 0.0) & (inside < wide)) | (block > 0.0), np.where(block > -0.4, 0.0, smooth(1.5, 1.0, height))
+
+    frame("card_frame", side, 24, 6, wide, relief, blend=10.0, seed=4)
 
 
-def piece_slot_frame():
-    """An item or power slot: an iron rim with a rivet on each corner around a sunken, dark floor."""
-    texture, outset = 160, 4
-    frame = _units(texture - 2 * outset)
-    built = [frame_ring("slot_frame", frame, frame, SLOT_PROFILE, corner_cut=0.03)]
-    half = frame / 2.0 - 0.04
-    for k, (dx, dy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        built.append(stud(f"slot_rivet{k}", 0.028, 0.025, (dx * half, dy * half, 0.05)))
-    dress(built, KIT_STYLE)
-    bpy.ops.mesh.primitive_plane_add(size=frame - 0.1, location=(0.0, 0.0, -0.03))
-    floor = bpy.context.active_object
-    floor.data.materials.append(backing(KIT_STYLE))
-    return {"size": [texture, texture], "margins": [28] * 4, "outset": outset, "border": round(0.075 * PX)}
+def slot_frame():
+    """Round a power's picture or an item: a rail with its corners cut back in steps, and a thin one inside it."""
+    side = 104.0
+
+    def relief(x, y, inside, along):
+        edge = rectangle(x, y, side, side, 5.0)
+        height = step(edge, 0.2, 3.4, 0.9) - step(edge, 2.5, 2.2, 0.7) + step(edge, 3.5, 1.4, 0.6) - step(edge, 5.0, 3.0, 1.0)
+        return height, (edge > 0.0) & (edge < 5.8), None
+
+    frame("slot_frame", side, 12, 5, 5.2, relief, shadow=(3.0, 0.9, 1.0), blend=4.0, seed=6, bright=1.25)
 
 
-def piece_button(kind, state):
-    """A button: a slim iron rim around a face in the kind's color; hovered, the face glows faintly;
-    pressed, it sinks darker. (The diamond studs on its ends are a piece of their own, so they keep
-    their shape on a button of any height.)"""
-    width_px, height_px, outset = 360, 96, 6
-    width = _units(width_px - 2 * outset)
-    height = _units(height_px - 2 * outset)
-    states = ["normal", "hover", "pressed", "disabled"]
-    color = BUTTON_FACES[kind][states.index(state)]
-    built = [frame_ring(f"button_{kind}", width, height, BUTTON_PROFILE, corner_cut=0.02)]
-    dress(built, KIT_STYLE)
-    _face(f"button_face_{kind}_{state}", width - 0.12, height - 0.1, color, location=(0.0, 0.0, -0.01 if state == "pressed" else 0.0),
-          lit=state == "hover")
-    return {"size": [width_px, height_px], "margins": [48, 30, 48, 30], "outset": outset, "border": round(0.07 * PX)}
+def bar_frame():
+    """Round a bar: a thin rim."""
+    def relief(x, y, inside, along):
+        return step(inside, 0.2, 2.4, 0.8) - step(inside, 1.9, 3.0, 1.0), (inside > 0.0) & (inside < 2.8), None
+
+    frame("bar_frame", 80.0, 5, 4, 2.6, relief, shadow=(2.0, 0.8, 0.6), blend=2.0, seed=8, bright=1.25)
 
 
-def piece_stud():
-    """A diamond stud with a stone in it, for the ends of a button."""
-    built = [plate("stud", 0.12, 0.12, 0.05, 0.015, location=(0.0, 0.0, 0.03), rotation=math.pi / 4.0)]
-    stone = stud("stud_gem", 0.026, 0.02, (0.0, 0.0, 0.062))
-    stone["gem"] = True
-    built.append(stone)
-    dress(built, KIT_STYLE)
-    return {"size": [48, 48]}
+def boss():
+    """What holds a panel's frame together in the middle of its foot: a plate on its point with a knot in it."""
+    side = 46.0
+    x, y = bench(side, side)
+    inside = (side / 2.0 - 3.0 - np.abs(x) - np.abs(y) * 1.15) * 0.72
+    tie = knot(x, y * 1.15, 8.6, 4, 3, 1.15, 0.40, 0.0)
+    height = 3.4 + step(inside, 0.3, 3.0, 1.0) - step(inside, 2.4, 2.0, 0.8) + np.where(inside > 2.6, tie * 0.9, 0.0)
+    save("boss", shadowed(forge(height, (inside > 0.0).astype(np.float32), seed=11), 4.0, 0.9, 1.5))
 
 
-def piece_banner():
-    """The plate a panel's title sits on: pointed at both ends, a dark face inside an iron rim."""
-    width_px, height_px, outset = 640, 112, 6
-    width = _units(width_px - 2 * outset)
-    height = _units(height_px - 2 * outset)
-    profile = [(0.0, 0.0), (0.02, 0.06), (0.05, 0.075), (0.085, 0.03), (0.1, 0.0)]
-    built = [banner_ring("banner", width, height, profile, point=0.36)]
-    dress(built, KIT_STYLE)
-    face = banner_ring("banner_face", width - 0.16, height - 0.16, [(0.0, 0.0), (0.2, 0.0)], point=0.3)
-    face.data.materials.append(_flat_material("banner_face", STYLES[KIT_STYLE]["backing"], 0.7))
-    return {"size": [width_px, height_px], "margins": [110, 0, 110, 0], "outset": outset}
+# --- Buttons -----------------------------------------------------------------------------------------
+
+def forge_button(name, width, height, margin, relief, corner, hot=False, groove=3.2, clear=0.0, glaze=WINE, light=1.0, **metal):
+    """A plate width by height px, its corners cut off; hot: fire runs in the groove round it. light: how much brighter its
+    glass is in its middle than at its edges, as if something burned under it."""
+    room = 8.0
+    x, y = bench(width + 2 * room, height + 2 * room)
+    inside = rectangle(x, y, width, height, corner)
+    raised, glass = relief(x, y, inside)
+    ember = 0.62 * smooth(1.1, 0.2, np.abs(inside - groove)) if hot else None
+    heart = np.exp(-(((y + height * 0.10) / (height * 0.30)) ** 2)) * smooth(0.0, height * 1.1, width / 2.0 - np.abs(x))
+    lit = np.array(glaze, np.float32) * (0.42 + light * heart)[..., None] * np.array((1.0, 1.0, 1.0), np.float32)
+    picture = forge(raised, (inside > 0.0).astype(np.float32), ember=ember, enamel=glass, glaze=lit, **metal)
+    repeating(picture, round((margin + room) * FINE), round(12.0 * FINE), axes=(1,))
+    edge = round((margin + room) / SCALE)
+    picture = glassy(shadowed(picture, 3.0, 0.85, 1.0), glass, clear)
+    save(name, picture, margins=[edge, 0, edge, 0], room=round(room / SCALE))
 
 
-def piece_divider():
-    """The middle of a divider: a diamond boss with a stone, spurs reaching out both ways."""
-    width_px, height_px = 224, 64
-    built = [plate("divider_boss", 0.15, 0.15, 0.06, 0.02, location=(0.0, 0.0, 0.03), rotation=math.pi / 4.0)]
-    stone = stud("divider_gem", 0.035, 0.028, (0.0, 0.0, 0.065))
-    stone["gem"] = True
-    built.append(stone)
-    for k, direction in enumerate((0.0, math.pi)):
-        built.append(thorn(f"divider_spur{k}", 0.42, 0.028, (0.0, 0.0, 0.0), direction, 0.04))
-    dress(built, KIT_STYLE)
-    return {"size": [width_px, height_px]}
+def rims(inside):
+    """The edge every button has: a rail, a groove, a thin rail."""
+    return step(inside, 0.3, 3.6, 1.1) - step(inside, 2.5, 2.4, 0.8) + step(inside, 3.8, 1.7, 0.7) - step(inside, 5.3, 1.5, 0.8)
 
 
-def piece_divider_line():
-    """A divider's line: a thin rounded iron bar, the same all along so it stretches."""
-    width_px, height_px = 64, 16
-    bar = frame_ring("divider_line", _units(width_px) * 3.0, _units(10), [(0.0, 0.0), (0.012, 0.018), (0.025, 0.0)])
-    dress([bar], KIT_STYLE)
-    return {"size": [width_px, height_px], "margins": [0, 0, 0, 0]}
+def button(hot=False):
+    """Every other button: dark glass in an iron edge."""
+    def relief(x, y, inside):
+        return 0.6 + rims(inside), smooth(5.2, 5.9, inside)
+
+    forge_button("button_hot" if hot else "button", 300.0, 44.0, 56.0, relief, 11.0, hot, clear=0.22, light=2.3, seed=2)
 
 
-def piece_bar_frame():
-    """A frame for a progress bar (experience, a boss's health, durability)."""
-    width_px, height_px, outset = 256, 48, 4
-    width = _units(width_px - 2 * outset)
-    height = _units(height_px - 2 * outset)
-    built = [frame_ring("bar_frame", width, height, BAR_PROFILE, corner_cut=0.01)]
-    dress(built, KIT_STYLE)
-    return {"size": [width_px, height_px], "margins": [20, 20, 20, 20], "outset": outset, "border": round(0.045 * PX)}
+def button_main(hot=False):
+    """A screen's one main action: the same dark glass, a knot at each end of it."""
+    width, height = 330.0, 60.0
+    cheek = 52.0
+
+    def relief(x, y, inside):
+        end = width / 2.0 - np.abs(x)
+        tie = knot(end - 29.0, y, 17.6, 4, 3, 2.1, 0.40, math.pi / 4.0)
+        rail = np.abs(end - cheek)
+        raised = 0.6 + rims(inside) + np.where((end < cheek) & (inside > 5.6), tie * 0.9, 0.0)
+        raised = np.where((rail < 1.7) & (inside > 4.6), np.maximum(raised, 0.6 + 3.0 * smooth(1.7, 0.8, rail)), raised)
+        return raised, np.maximum(smooth(0.0, 0.7, np.minimum(end - cheek - 1.6, inside - 5.2)), 0.0)
+
+    forge_button("button_main_hot" if hot else "button_main", width, height, 72.0, relief, 15.0, hot, clear=0.22, light=2.3, seed=3)
+
+
+def signs():
+    """What stands for each kind of gear on the stash's filters: plain shapes on the emblems' sheet, -50 to 50, y up."""
+    helmet = E.cut(E.shape([(-29, -30), (-31, 4), (-25, 25), (-12, 39), (0, 44), (12, 39), (25, 25), (31, 4), (29, -30), (15, -43), (-15, -43)]),
+                   E.stroke([(-19, 5), (-5, 0)], 9.0, 7.0), E.stroke([(19, 5), (5, 0)], 9.0, 7.0), E.shape([(-3.5, -4), (3.5, -4), (6, -46), (-6, -46)]))
+    chest = E.cut(E.shape([(-15, 41), (-8, 31), (8, 31), (15, 41), (35, 31), (41, 8), (27, 3), (24, -14), (28, -41), (-28, -41), (-24, -14), (-27, 3), (-41, 8), (-35, 31)]),
+                  E.stroke([(0, 30), (0, -13)], 3.6), E.stroke([(-26, -18), (26, -18)], 3.6))
+    hand = [E.stroke([(x, -8), (x * 1.12, top)], 9.4, 8.0) for x, top in ((-15.5, 24), (-5.0, 35), (5.5, 37), (16.0, 29))]
+    glove = hand + [E.shape([(-20, 2), (21, 2), (19, -17), (-17, -17)]), E.stroke([(18, -11), (33, 9)], 10.0, 8.0), E.shape([(-17, -23), (18, -23), (25, -44), (-24, -44)])]
+    boot = E.cut(E.turned(E.boot(), 0, -8, -3, 1.06), E.stroke([(-26, 22), (4, 22)], 3.6))
+    cloak = E.cut(E.shape([(-13, 34), (13, 34), (24, 18), (36, -36), (20, -44), (7, -37), (-7, -37), (-20, -44), (-36, -36), (-24, 18)]),
+                  E.stroke([(-6, 20), (-13, -40)], 3.2), E.stroke([(6, 20), (13, -40)], 3.2))
+    rune = E.cut(E.shape([(-20, 42), (14, 44), (29, 27), (31, -12), (21, -38), (-8, -44), (-27, -32), (-31, 8)]),
+                 E.stroke([(-9, -27), (-9, 28)], 6.0), E.stroke([(-9, 16), (12, 2), (-9, -12)], 6.0))
+    return {
+        "all": [E.turned(E.shape([(-15, -15), (15, -15), (15, 15), (-15, 15)]), 0, dx, dy) for dx in (-20, 20) for dy in (-20, 20)],
+        "weapon": E.blade(-45.0, 0, 0, 1.12), "helmet": [helmet], "chest": [chest], "gloves": glove, "boots": [boot],
+        "cloak": [cloak, E.stroke([(-14, 41), (14, 41)], 8.0)],
+        "trinket": [E.curve([(-29, 44), (-24, 16), (0, 0), (24, 16), (29, 44)], 5.5), E.drop(0, -22, 0.62)],
+        "rune": [rune],
+    }
+
+
+def sign(kind, hot=False):
+    """A filter: a small plate of dark glass with a kind of gear raised on it in iron; hot: both its groove and its sign burn."""
+    side, room = 44.0, 6.0
+    x, y = bench(side + 2 * room, side + 2 * room)
+    inside = rectangle(x, y, side, side, 8.0)
+    unit = 16.4 / 50.0
+    shape = np.max([part(x / unit, y / unit) for part in signs()[kind]], axis=0) * unit
+    raised = 0.6 + step(inside, 0.3, 3.0, 1.0) - step(inside, 2.2, 2.2, 0.8)
+    round_top = np.sqrt(np.clip(1.0 - (1.0 - np.clip(shape / 1.7, 0.0, 1.0)) ** 2, 0.0, 1.0))
+    height = raised + blur(np.where(shape > 0.0, 0.8 + 1.7 * round_top, 0.0).astype(np.float32), 0.3)
+    on = smooth(-0.1, 0.3, shape).astype(np.float32)
+    glass = smooth(3.4, 4.1, inside) * (1.0 - on)
+    ember = None
+    if hot:
+        ember = 0.62 * smooth(1.0, 0.2, np.abs(inside - 2.7)) + 0.30 * on
+    glow = np.exp(-((x ** 2 + y ** 2) / (side * 0.36) ** 2))
+    picture = forge(height, (inside > 0.0).astype(np.float32), ember=ember, enamel=glass,
+                    glaze=np.array(WINE, np.float32) * (0.5 + (2.6 if hot else 2.3) * glow)[..., None], bright=1.5, seed=20)
+    if not hot:
+        # The sign is rubbed paler than the plate's edge, so it reads at a glance.
+        gray = picture[..., :3].max(axis=-1, keepdims=True)
+        pale = np.clip(gray * np.array((1.75, 1.22, 1.02), np.float32), 0.0, 1.0)
+        picture[..., :3] += (pale - picture[..., :3]) * on[..., None] * 0.85
+    save("sign_%s%s" % (kind, "_hot" if hot else ""), glassy(shadowed(picture, 2.5, 0.85, 0.8), glass, 0.2), room=round(room / SCALE))
+
+
+def plaque():
+    """What a panel's name is written on, set into the top of its frame: deep glass in an iron edge, a pyramid at each end."""
+    width, height = 330.0, 46.0
+
+    def relief(x, y, inside):
+        end = width / 2.0 - np.abs(x)
+        point = 8.0 - np.abs(end - 19.0) - np.abs(y)
+        raised = 0.6 + rims(inside) + np.maximum(np.minimum(point * 0.6, 3.0), 0.0)
+        return raised, np.where(point > -0.5, 0.0, smooth(5.2, 5.9, inside))
+
+    forge_button("plaque", width, height, 56.0, relief, 11.0, light=2.3, seed=13)
+
+
+# --- Grounds -----------------------------------------------------------------------------------------
+
+def canvas():
+    """What panels are lined with: leather gone nearly black, lit low from the left. It tiles."""
+    size = 512 * OVER
+    line_ = (np.arange(size, dtype=np.float32) + 0.5) / size
+    x, y = np.meshgrid(line_, line_)
+    tile = 1.0 / 2.0
+    hide = scanned(scan("brown_leather", "albedo"), x, -y, tile)
+    bumps = scanned(scan("brown_leather", "nor_gl"), x, -y, tile) * 2.0 - 1.0
+    rng = np.random.default_rng(11)
+    big = look_up(clouds(rng, 2.4, 1.0, 10, 256), x, y)
+    gray = hide.mean(axis=-1, keepdims=True)
+    hide = gray * 0.70 + hide * 0.30
+    light = np.clip(0.72 - 1.7 * bumps[..., 0] + 1.2 * bumps[..., 1], 0.03, 3.0)
+    tone = np.array((2.30, 0.50, 0.46), np.float32) * (0.72 + 0.5 * big[..., None])
+    lin = (hide / float(gray.mean())) ** 1.6 * light[..., None] * tone * 0.0088
+    save("canvas", np.clip(lin, 0.0, 1.0) ** (1.0 / 2.2), tile=True)
+
+
+def wash():
+    """What an item lies on: a soft light from under it, for the game to tint with its rarity."""
+    size = 128 * OVER
+    line_ = (np.arange(size, dtype=np.float32) + 0.5) / size * 2.0 - 1.0
+    x, y = np.meshgrid(line_, line_)
+    rng = np.random.default_rng(17)
+    haze = look_up(clouds(rng, 2.0, 1.0, 14, 256), x * 0.3 + 0.1, y * 0.3 + 0.6)
+    alpha = smooth(1.35, 0.0, np.hypot(x, y * 0.98 - 0.12)) * (0.72 + 0.40 * haze)
+    light = np.clip(0.62 + 0.45 * alpha, 0.0, 1.0)
+    save("wash", np.concatenate([np.repeat((light * alpha)[..., None], 3, axis=2), alpha[..., None]], axis=-1).astype(np.float32))
+
+
+def liquid():
+    """What swirls in the glass of the health and the armor. It tiles."""
+    size = 512 * OVER
+    line_ = (np.arange(size, dtype=np.float32) + 0.5) / size
+    x, y = np.meshgrid(line_, line_)
+    rng = np.random.default_rng(31)
+    big, fine = clouds(rng, 2.2, 1.0, 9, 512), clouds(rng, 1.8, 3.0, 60, 512)
+    bend_x, bend_y = look_up(big, x, y) - 0.5, look_up(big, x + 0.4, y + 0.7) - 0.5
+    bend_x, bend_y = bend_x + 0.4 * (look_up(big, x + 0.5 * bend_y, y) - 0.5), bend_y + 0.4 * (look_up(big, x, y + 0.5 * bend_x) - 0.5)
+    value = look_up(big, x + 0.42 * bend_x, y + 0.42 * bend_y) * 0.62 + look_up(fine, x + 0.34 * bend_y, y + 0.34 * bend_x) * 0.38
+    save("liquid", np.repeat(smooth(0.12, 0.88, value)[..., None], 3, axis=2).astype(np.float32), tile=True)
+
+
+# --- Small things ------------------------------------------------------------------------------------
+
+def line():
+    """A rule: a thin rod, worn away toward both ends."""
+    width, high = 512.0, 8.0
+    x, y = bench(width, high)
+    thick = 1.15 * smooth(0.0, 90.0, width / 2.0 - np.abs(x)) ** 0.5
+    rod = np.sqrt(np.maximum(thick * thick - y * y, 0.0))
+    knob = bead(np.hypot(x, y), 2.6)
+    height = np.maximum(rod, knob)
+    save("line", forge(height, (height > 0.05).astype(np.float32), bright=2.2, seed=5, samples=32), stretch=True)
+
+
+def fill():
+    """What fills a bar: light in frosted glass, brighter along its middle. White: the game tints it."""
+    width, high = 256 * OVER, 24 * OVER
+    x, y = np.meshgrid((np.arange(width, dtype=np.float32) + 0.5) / width, (np.arange(high, dtype=np.float32) + 0.5) / high * 2.0 - 1.0)
+    haze = look_up(clouds(np.random.default_rng(9), 1.7, 1.0, 40, 256), x, y * 0.05 + 0.4)
+    light = 0.50 + 0.30 * np.exp(-((y + 0.30) / 0.42) ** 2) + 0.24 * (haze - 0.5) - 0.24 * smooth(0.2, 1.0, y)
+    save("fill", np.repeat(np.clip(light, 0.0, 1.0)[..., None], 3, axis=2).astype(np.float32))
+
+
+def check(name, on):
+    """A box to tick: iron round a hollow, empty or with a coal glowing in it."""
+    side = 22.0
+    x, y = bench(side + 6.0, side + 6.0)
+    inside = rectangle(x, y, side, side, 2.0)
+    height = step(inside, 0.2, 3.0, 0.9) - step(inside, 2.6, 3.4, 1.2)
+    ember = None
+    if on:
+        coal = 1.0 - np.hypot(x, y) / 6.4 + 0.25 * (look_up(clouds(np.random.default_rng(2), 1.4, 2.0, 20, 128), x / 30.0, y / 30.0) - 0.5)
+        height = height + smooth(0.0, 0.6, coal) * 2.6
+        ember = smooth(0.0, 0.5, coal) * 0.95
+    save(name, shadowed(forge(height, (inside > 0.0).astype(np.float32), ember=ember, bright=1.6, seed=9), 2.0, 0.8, 0.5))
+
+
+def bead_():
+    """What a slider is held by."""
+    x, y = bench(20.0, 20.0)
+    away = np.hypot(x, y)
+    height = bead(away, 7.0) * 0.55 + np.where(np.abs(away - 5.0) < 0.9, -0.5, 0.0)
+    save("bead", shadowed(forge(height, (away < 7.0).astype(np.float32), bright=2.0, seed=10), 2.0, 0.85, 0.6))
+
+
+def kite(x, y, tip, base, wide, shoulder=0.62):
+    """How far inside a slim blade a place is: from its tip to its base (places in px), widest a share shoulder of the way
+    along; and how far from its ridge it is."""
+    way = np.array(base, np.float32) - np.array(tip, np.float32)
+    long = float(np.hypot(*way))
+    way = way / long
+    along = (x - tip[0]) * way[0] + (y - tip[1]) * way[1]
+    across = np.abs(-(x - tip[0]) * way[1] + (y - tip[1]) * way[0])
+    half = np.where(along < long * shoulder, along / (long * shoulder), (long - along) / (long * (1.0 - shoulder))) * wide / 2.0
+    lean = min(wide / 2.0 / (long * shoulder), 1.0)
+    return (half - across) * math.cos(math.atan(lean)), across
+
+
+def pointer():
+    """The mouse in the menus: a spearhead, its tip where it points, bound to the stub of its shaft."""
+    side = 44.0
+    x, y = bench(side, side)
+    tip = (-side / 2.0 + 5.0, side / 2.0 - 5.0)
+    turn = math.radians(-57.0)
+    way = np.array((math.cos(turn), math.sin(turn)))
+    inside, ridge = kite(x, y, tip, tuple(np.array(tip) + way * 27.0), 14.0, 0.70)
+    blade = np.where(inside > 0.0, 0.8 + np.minimum(inside, 3.2) * 1.1 - 0.9 * smooth(1.5, 0.4, ridge), 0.0)
+    along = (x - tip[0]) * way[0] + (y - tip[1]) * way[1]
+    across = -(x - tip[0]) * way[1] + (y - tip[1]) * way[0]
+    shaft = np.where((along > 20.0) & (along < 33.0), bead(across, 2.5), 0.0)
+    bound = np.where((along > 23.0) & (along < 29.0) & (np.abs(across) < 3.2), bead(across, 3.3) + 0.5 * np.sin(along * math.pi), 0.0)
+    height = np.maximum(np.maximum(blade, shaft + 0.6 * (shaft > 0.0)), bound)
+    picture = forge(height, (height > 0.05).astype(np.float32), gold=smooth(0.2, 0.6, bound), bright=4.2, worn=1.3, seed=15, iron=GREY)
+    picture[..., :3] = np.minimum(picture[..., :3] * 1.45, picture[..., 3:])
+    save("pointer", shadowed(shadowed(picture, 0.8, 1.6), 2.4, 0.8, 0.8), spot=[round((tip[0] + side / 2.0) / SCALE), round((side / 2.0 - tip[1]) / SCALE)])
+
+
+def aim(hot=False):
+    """The mouse in a fight: four slim blades that point at what will be struck; hot, over an enemy: they close in and glow."""
+    side = 44.0
+    x, y = bench(side, side)
+    height, inside = np.zeros_like(x), np.full_like(x, -9.0)
+    near, far = (4.2, 14.5) if hot else (6.4, 16.0)
+    for i in range(4):
+        a = math.radians(45.0 + 90.0 * i)
+        way = np.array((math.cos(a), math.sin(a)))
+        within, _ridge = kite(x, y, tuple(way * near), tuple(way * far), 5.2, 0.66)
+        inside = np.maximum(inside, within)
+    height = np.where(inside > 0.0, 0.7 + np.minimum(inside, 1.7) * 1.2, 0.0)
+    ember = smooth(0.0, 0.9, inside) * 0.85 if hot else None
+    picture = forge(height, (inside > 0.0).astype(np.float32), ember=ember, bright=6.5, rust=0.3, worn=1.5, seed=16, iron=GREY)
+    if not hot:
+        picture[..., :3] = np.minimum(picture[..., :3] * 1.9 + 0.10 * picture[..., 3:], picture[..., 3:])
+    save("aim_hot" if hot else "aim", shadowed(shadowed(picture, 0.8, 1.7), 2.2, 0.8), spot=[round(side / 2.0 / SCALE)] * 2)
+
+
+# The hollows of the tree's medallions (px): how wide what lies in them is seen.
+MEDALLIONS = {"medal_power": 27.0, "medal_rule": 18.0, "medal_bridge": 16.0, "medal_crown": 27.0}
+
+
+def medallion(name):
+    """A ring a picture or an emblem of the tree lies in: broad for a power, slim for a rule, square on its point for what
+    grows between two boughs, and with a crown of plaitwork for the great ones at the top."""
+    hole = MEDALLIONS[name]
+    wide = {"medal_power": 6.6, "medal_rule": 4.4, "medal_bridge": 4.8, "medal_crown": 12.0}[name]
+    whole = 2.0 * (hole + wide + 6.0)
+    x, y = bench(whole, whole)
+    if name == "medal_bridge":
+        away = (np.abs(x) + np.abs(y)) / math.sqrt(2.0) * 1.12
+    else:
+        away = np.hypot(x, y)
+    inside = hole + wide - away
+    gold = None
+    if name == "medal_crown":
+        turn = np.arctan2(y, x) * (hole + wide / 2.0)
+        plait = braid(turn, away - hole - wide / 2.0, 2.0 * math.pi * (hole + wide / 2.0) / 9.0, 2.5, 1.2)
+        height = step(inside, 0.3, 3.2, 1.0) - step(inside, 2.0, 1.8, 0.8) + step(inside, wide - 2.6, 1.6, 0.9) - step(inside, wide - 0.8, 5.0, 1.2)
+        height = height + np.where((inside > 2.0) & (inside < wide - 2.4), plait, 0.0)
+        gold = np.where((inside > 2.0) & (inside < wide - 2.4), smooth(0.2, 0.8, plait), 0.0)
+        # Four points, like a compass.
+        for turn_ in range(4):
+            a = turn_ * math.pi / 2.0 + math.pi / 4.0
+            u, v = x * math.cos(a) + y * math.sin(a), np.abs(-x * math.sin(a) + y * math.cos(a))
+            spike = np.minimum((hole + wide + 5.4 - u) * 0.62 - v, u - hole - 3.0)
+            height = np.where(spike > 0.0, np.maximum(height, 1.2 + np.minimum(spike, 2.6) * 1.1), height)
+            inside = np.maximum(inside, np.where(u > hole + 4.0, spike, -1.0))
+    else:
+        height = step(inside, 0.3, 3.4, 1.0) - step(inside, wide * 0.40, 1.3, 0.8) + step(inside, wide * 0.62, 0.8, 0.7) - step(inside, wide - 0.9, 4.6, 1.2)
+        if name == "medal_power":
+            notch = np.abs(((np.arctan2(y, x) / (2.0 * math.pi) * 24.0) % 1.0) - 0.5)
+            height = height - np.where((inside > 0.6) & (inside < wide * 0.42), smooth(0.40, 0.47, notch) * 1.1, 0.0)
+    cover = (inside > 0.0) & (away > hole - 0.4)
+    save(name, shadowed(forge(height, cover.astype(np.float32), bright=1.35, seed=12), 3.0, 0.9, 1.0), hole=round(hole / SCALE))
 
 
 PIECES = {
-    "backing": piece_backing,
-    "panel_frame": piece_panel_frame,
-    "card_frame": piece_card_frame,
-    "slot_frame": piece_slot_frame,
-    "banner": piece_banner,
-    "divider": piece_divider,
-    "divider_line": piece_divider_line,
-    "bar_frame": piece_bar_frame,
-    "stud": piece_stud,
+    "panel_frame": panel_frame, "boss": boss, "plaque": plaque, "card_frame": card_frame, "slot_frame": slot_frame, "bar_frame": bar_frame,
+    "button": button, "button_hot": lambda: button(True), "button_main": button_main, "button_main_hot": lambda: button_main(True),
+    "canvas": canvas, "wash": wash, "liquid": liquid, "line": line, "fill": fill,
+    "check_off": lambda: check("check_off", False), "check_on": lambda: check("check_on", True), "bead": bead_,
+    "pointer": pointer, "aim": aim, "aim_hot": lambda: aim(True),
+    **{name: (lambda name=name: medallion(name)) for name in MEDALLIONS},
+    **{"sign_%s%s" % (kind, "_hot" if hot else ""): (lambda kind=kind, hot=hot: sign(kind, hot)) for kind in signs() for hot in (False, True)},
 }
-for _kind in BUTTON_FACES:
-    for _state in ("normal", "hover", "pressed", "disabled"):
-        PIECES[f"button_{_kind}_{_state}"] = (lambda kind, state: lambda: piece_button(kind, state))(_kind, _state)
-
-
-def export_kit(names=None):
-    """Renders the pieces into ui/kit/ and records their sizes and margins in ui/kit/kit.json."""
-    os.makedirs(KIT, exist_ok=True)
-    manifest_path = os.path.join(KIT, "kit.json")
-    manifest = {"scale": DRAW_SCALE, "style": KIT_STYLE, "pieces": {}}
-    if os.path.exists(manifest_path):
-        with open(manifest_path) as handle:
-            manifest["pieces"] = json.load(handle).get("pieces", {})
-    for name in names or list(PIECES):
-        P.reset_scene()
-        info = None
-        # The studio needs the piece's size first; the builders report it, so build into a probe.
-        sizes = {"backing": (512, 512), "panel_frame": (512, 512), "card_frame": (256, 256), "slot_frame": (160, 160),
-                 "banner": (640, 112), "divider": (224, 64), "divider_line": (64, 16), "bar_frame": (256, 48),
-                 "stud": (48, 48)}
-        width_px, height_px = sizes.get(name, (360, 96))
-        # Standard, not AgX: the kit's colors come out as they're set (AgX turns dark reds pink).
-        studio(width_px, height_px, units_per_px=1.0 / PX, samples=128, view="Standard")
-        info = PIECES[name]()
-        bpy.context.scene.render.filepath = os.path.join(KIT, name + ".png")
-        bpy.ops.render.render(write_still=True)
-        manifest["pieces"][name] = info
-        print("PIECE", name, info)
-    with open(manifest_path, "w") as handle:
-        json.dump(manifest, handle, indent=1, sort_keys=True)
-    print("KIT", manifest_path)
 
 
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    if args and args[0] == "--kit":
-        export_kit(args[1:] or None)
-    elif args and args[0] == "--mockup":
-        folder = args[1]
-        for style in args[2:] or list(STYLES):
-            mockup(style, folder)
+    for name in args or list(PIECES):
+        PIECES[name]()
 
 
 if __name__ == "__main__":

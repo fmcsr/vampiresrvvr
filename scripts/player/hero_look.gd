@@ -3,7 +3,8 @@ extends RefCounted
 ## The hero's body: the model every view of the hero shows (a run, the inventory's doll, the camp's
 ## preview; models/hero/hero.gltf, built by art/blender/hero.py) and the gear it wears. The meshes of
 ## the worn helmet, chest armor, gloves, boots and cloak show and the rest hide, and the weapon in hand
-## takes the worn one's shape. The tunic's panels, the sash and the cloak swing as cloth (HeroCloth).
+## takes the worn one's shape (daggers one in each hand). The tunic's panels, the sash and the cloak swing
+## as cloth (HeroCloth).
 
 const MODEL_SCENE := preload("res://models/hero/hero.gltf")
 ## The hero is 1.82 m tall at scale 1; this brings it to the 2 m of the collision capsule.
@@ -46,6 +47,19 @@ const COVERS := {
 }
 ## The scabbard at the hip only shows with a sword in hand.
 const SCABBARD := "Scabbard"
+## The weapon's mesh on the right hand's bone (hero.py), whatever its shape now, and the left hand's own.
+const RIGHT := "Sword"
+const LEFT := "LeftWeapon"
+## Weapons that come in pairs, one for each hand.
+const PAIRED: Array[String] = ["Daggers", "Axe"]
+## A weapon stands aslant in his fist, so turned over in it, it leans as far the other way: so much in all (degrees;
+## twice TILT in art/blender/posing.py).
+const OVER_LEAN := 40.0
+## How he holds a weapon at rest where that's not how he fights with it: how far it's turned over in his hand (0..1), and
+## how much farther along itself it sits (m). Keep in step with RESTS, SWORD_UP and SPEAR_UP in hero_moves.py.
+const REST_HOLD: Dictionary[String, Vector2] = {"Sword": Vector2(1.0, 0.05), "Spear": Vector2(0.0, -0.56)}
+## How long (s) he takes from one weapon's stance to another's where nothing else moves him (stand()).
+const STANCE_BLEND := 0.25
 
 
 ## A hero in the gear worn, scaled for the game and facing +Z like any model.
@@ -58,20 +72,45 @@ static func create() -> Node3D:
 			if material:
 				material.metallic_specular = GLOSS
 				ModelTools.soften_cutouts(material)
+	var skeleton := model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	fill_left_hand(model, skeleton)
 	dress(model)
-	HeroCloth.hang_on(model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D)
+	HeroCloth.hang_on(skeleton)
 	return model
 
 
-## Dresses a hero (create()) in the gear worn now.
-static func dress(model: Node3D) -> void:
+## A second weapon in his left hand, held the way the right one is (its place mirrored).
+static func fill_left_hand(model: Node3D, skeleton: Skeleton3D) -> void:
+	var right := (model.find_child(RIGHT, true, false) as Node3D).transform
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "hand_l"
+	skeleton.add_child(hand)
+	var left := MeshInstance3D.new()
+	left.name = LEFT
+	left.transform = Transform3D(right.basis, Vector3(-right.origin.x, right.origin.y, right.origin.z))
+	hand.add_child(left)
+
+
+## The gear worn now: the base worn in every slot that has one.
+static func worn_now() -> Dictionary:
+	var gear := {"weapon": weapon_worn()}
+	for slot: String in WORN:
+		var worn: Item = Profile.equipped.get(slot)
+		if worn:
+			gear[slot] = worn.base
+	return gear
+
+
+## Dresses a hero (create()) in gear (a base by slot): what's worn now if it isn't given.
+static func dress(model: Node3D, gear := worn_now()) -> void:
 	# Every mesh the tables name: whether it shows.
 	var shows := {}
 	var covered: Array[String] = []
 	for slot: String in WORN:
-		var worn: Item = Profile.equipped.get(slot)
 		var looks: Dictionary = WORN[slot]
-		var base := worn.base if worn and looks.has(worn.base) else ""
+		var base: String = gear.get(slot, "")
+		if not looks.has(base):
+			base = ""
 		for parts: Array in looks.values():
 			for part: String in parts:
 				shows[part] = shows.get(part, false) or part in looks[base]
@@ -80,18 +119,49 @@ static func dress(model: Node3D) -> void:
 		var mesh := model.find_child(part, true, false) as Node3D
 		if mesh:
 			mesh.visible = shows[part] and not covered.any(func(ending: String) -> bool: return part.ends_with(ending))
-	hold_weapon(model)
+	hold_weapon(model, gear["weapon"])
 
 
-## The weapon in the hand of a hero (the "Sword" on its right hand's bone, hero.py) takes the shape
-## of the one worn, a sword when none is: every weapon model is built the way the hand holds it
-## (art/blender/weapons.py).
-static func hold_weapon(model: Node3D) -> void:
-	var weapon: Item = Profile.equipped.get("weapon")
-	var base := weapon.base if weapon else "Sword"
-	var held := model.find_child("Sword", true, false) as MeshInstance3D
-	if held:
-		held.mesh = PropLook.item_mesh(base)
+## The weapon in the hand of a hero takes the shape of that kind: every weapon model is built the way
+## the hand holds it (art/blender/weapons.py).
+static func hold_weapon(model: Node3D, kind: String) -> void:
+	var held := weapons(model)
+	for mesh in held:
+		mesh.mesh = PropLook.item_mesh(kind)
+	set_hold(held[0])
+	held[1].visible = kind in PAIRED
 	var scabbard := model.find_child(SCABBARD, true, false) as Node3D
 	if scabbard:
-		scabbard.visible = base == "Sword"
+		scabbard.visible = kind == "Sword"
+
+
+## Puts a weapon in his fist the way he fights with it, or turned over in it as far as over says (0..1; 1: it points
+## down) and moved along itself (m).
+static func set_hold(weapon: MeshInstance3D, over := 0.0, along := 0.0) -> void:
+	if not weapon.has_meta(&"held"):
+		weapon.set_meta(&"held", weapon.transform)
+	var turned := Basis(Vector3.BACK, deg_to_rad(OVER_LEAN * over)) * Basis(Vector3.RIGHT, PI * over)
+	weapon.transform = (weapon.get_meta(&"held") as Transform3D) * Transform3D(turned, turned * Vector3.UP * along)
+
+
+## The meshes of what a hero holds: the right hand's, and the left one's (hidden unless they're a pair).
+static func weapons(model: Node3D) -> Array[MeshInstance3D]:
+	return [model.find_child(RIGHT, true, false) as MeshInstance3D, model.find_child(LEFT, true, false) as MeshInstance3D]
+
+
+## The kind of weapon worn (an ItemGenerator base), a sword with none.
+static func weapon_worn() -> String:
+	var weapon: Item = Profile.equipped.get("weapon")
+	return weapon.base if weapon else "Sword"
+
+
+## The hero stands at his ease with the weapon worn, breathing, where no CharacterAnimator moves him (the inventory,
+## the camp).
+static func stand(model: Node3D) -> void:
+	var player := model.get_node("AnimationPlayer") as AnimationPlayer
+	var rest := CharacterAnimator.clip_of(weapon_worn(), &"Rest")
+	if player.current_animation != rest:
+		player.get_animation(rest).loop_mode = Animation.LOOP_LINEAR
+		player.play(rest, STANCE_BLEND)
+	var hold: Vector2 = REST_HOLD.get(weapon_worn(), Vector2.ZERO)
+	set_hold(weapons(model)[0], hold.x, hold.y)

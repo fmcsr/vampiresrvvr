@@ -3,8 +3,9 @@ extends CharacterBody3D
 ## Horde enemy: walks toward the player and swings at them when close. The hit lands after a
 ## short windup, so stepping out of reach in time avoids it. Reused from the EnemySpawner pool.
 ## Types with a model show an animated character (merged into one mesh, with a blob shadow). Every
-## blow jolts it; a heavy one makes it reel. When it dies its body falls the way the blow would have
-## it (DeathFx), or, without that, it plays a death and sinks into the ground.
+## blow jolts it; a heavy one makes it reel, and a quake knocks it off its feet. When it dies its body
+## falls the way the blow would have it (DeathFx), or, without that, it plays a death and sinks into the
+## ground.
 ## In a boss fight it can be called into the boss ring (BossArena): it marches to its place,
 ## then stands guard there, can't be hurt, and strikes at the player who comes too close.
 
@@ -57,12 +58,21 @@ const HOLD_LOOKS := [
 const BURN_LOOK := {"color": Color(1.0, 0.5, 0.12), "core_color": Color(0.12, 0.04, 0.02), "base": 0.3, "rim": 0.3,
 		"glow": 2.5, "fire": 1.0}
 
-## What holds an enemy in place (freeze()): ice, a daze, spectral chains or fear. Each looks its own way.
+## What holds an enemy in place (freeze()): ice, a daze, spectral chains or fear. Each looks its own way; one that flees
+## (flee()) looks afraid too.
 enum Hold { ICE, STUN, CHAINED, FEAR }
 const TURN_SHARPNESS := 12.0
+## Weakened (weaken()), it does this much of its damage.
+const WEAKENED := 0.67
+## Fleeing, it runs this much faster than it comes.
+const FLIGHT_SPEED := 1.15
 ## Climbing out of the ground takes this long; it can be hit meanwhile but doesn't move or attack.
 const RISE_TIME := 1.2
 const RISE_DUST := Color(0.42, 0.36, 0.3, 0.6)
+## Knocked off its feet, it falls on its back this fast (s) and takes this long to get up again; the rest
+## of the time it lies there.
+const FALL_TIME := 0.45
+const GET_UP_TIME := 0.7
 ## A dead enemy lies this long, then sinks this deep into the ground over SINK_TIME.
 const CORPSE_TIME := 1.3
 const SINK_TIME := 0.6
@@ -136,6 +146,12 @@ var _stagger_left := 0.0
 ## Where the last blow came from, seen from here.
 var _blow_from := Vector3.FORWARD
 var _rise_left := 0.0
+## Knocked down: how long (s) until it's back on its feet, and whether it's getting up already.
+var _down_left := 0.0
+var _gets_up := false
+## How long (s) its blows are weaker, and it runs from the hero.
+var _weak_left := 0.0
+var _flee_left := 0.0
 var _swing_left := 0.0
 var _hit_left := 0.0
 var _dying_left := 0.0
@@ -216,6 +232,9 @@ func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising 
 	_flinch_left = 0.0
 	_unbent.clear()
 	_stagger_left = 0.0
+	_down_left = 0.0
+	_weak_left = 0.0
+	_flee_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	_dying_left = 0.0
@@ -323,6 +342,8 @@ func _bind_to_ring(at: Vector3, center: Vector3, new_role: Role) -> void:
 	_burn_dps = 0.0
 	_flash_time = 0.0
 	_stagger_left = 0.0
+	_down_left = 0.0
+	_flee_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	velocity = Vector3.ZERO
@@ -389,19 +410,25 @@ func _chase(player: Player, delta: float) -> void:
 	var distance := to_player.length()
 	var direction := _heading_to(player.global_position, distance, delta)
 	var is_frozen := _freeze_time > 0.0
-	var holds_still := is_frozen or _rise_left > 0.0 or _swing_left > 0.0 or _stagger_left > 0.0
-	velocity = (Vector3.ZERO if holds_still else direction * type.move_speed) + _knockback
+	var is_down := _rise_left > 0.0 or _down_left > 0.0
+	var holds_still := is_frozen or is_down or _swing_left > 0.0 or _stagger_left > 0.0
+	var flees := _flee_left > 0.0
+	if flees:
+		direction = -to_player.normalized() * FLIGHT_SPEED
+	velocity = (Vector3.ZERO if holds_still else direction * type.move_speed * player.rules.pace(distance)) + _knockback
 	_knockback = _knockback.move_toward(Vector3.ZERO, KNOCKBACK_DECAY * delta)
 	move_and_slide()
 	if absf(global_position.y) > 0.001:
 		global_position.y = 0.0
-	if is_frozen or _rise_left > 0.0:
+	if is_frozen or is_down:
 		return
 	if _stagger_left > 0.0:
 		_face(_blow_from, delta)
 		return
 	_face(direction, delta)
 	_attack_cooldown -= delta
+	if flees:
+		return
 	if _swing_left > 0.0:
 		_update_swing(player, distance, delta, _reach() + HIT_REACH * type.size)
 	elif _attack_cooldown <= 0.0 and distance <= _reach():
@@ -492,12 +519,7 @@ func _update_swing(player: Player, distance: float, delta: float, landing_reach:
 	if _hit_left > 0.0:
 		_hit_left -= delta
 		if _hit_left <= 0.0 and distance <= landing_reach:
-			player.take_damage(type.contact_damage)
-			# Bone Shield (Enhanced): enemies that hit a shielded player take damage.
-			if player.thorns_damage > 0.0:
-				take_damage(player.thorns_damage, Vector3.ZERO, true, SkillLibrary.color("bone_shield"))
-				if not is_alive:
-					return
+			player.take_damage(type.contact_damage, false, self)
 	_swing_left -= delta
 	if _swing_left <= 0.0:
 		_resume_animation()
@@ -521,6 +543,10 @@ func take_damage(amount: float, knockback := Vector3.ZERO, flash := true, color 
 		return
 	if _freeze_time > 0.0:
 		amount *= 1.0 + Game.player.frozen_damage_bonus
+	if amount > 0.0:
+		amount = Game.player.rules.toward(self, amount, element, flash)
+	if amount > 0.0:
+		Game.enemy_struck.emit(self, minf(amount, health))
 	health -= amount
 	if Game.damage_numbers:
 		Game.damage_numbers.add(self, amount, color)
@@ -538,7 +564,7 @@ func take_damage(amount: float, knockback := Vector3.ZERO, flash := true, color 
 ## Feels a blow: its upper body jolts away from it while it walks on; a heavy one stops it, throws it
 ## back and leaves it reeling (EnemyType.stagger_time). What holds it frozen holds it still.
 func _reel(knockback: Vector3, heavy: bool) -> void:
-	if _freeze_time > 0.0:
+	if _freeze_time > 0.0 or _down_left > 0.0:
 		return
 	var away := Vector3(knockback.x, 0.0, knockback.z)
 	# Without a push it still comes from somewhere: the player.
@@ -571,6 +597,37 @@ func is_staggered() -> bool:
 	return _stagger_left > 0.0
 
 
+## Shaken off its feet by a quake (or a blow) from `from`: it falls on its back, lies there and gets up
+## again, seconds in all. A kind that can't fall is only dazed that long.
+func knock_down(seconds: float, from: Vector3) -> void:
+	if not is_alive or is_immune() or _rise_left > 0.0:
+		return
+	if _animation == null or type.flung_animation == &"":
+		freeze(seconds, Hold.STUN)
+		return
+	var lies := _down_left > GET_UP_TIME
+	_down_left = maxf(maxf(seconds, FALL_TIME + GET_UP_TIME), _down_left)
+	if lies:
+		return
+	_gets_up = false
+	_stagger_left = 0.0
+	_flinch_left = 0.0
+	_swing_left = 0.0
+	_hit_left = 0.0
+	# It falls away from the blow, so it faces where that came from.
+	_blow_from = Vector3(from.x - global_position.x, 0.0, from.z - global_position.z)
+	if _blow_from.length_squared() > 0.0001:
+		_model.rotation.y = atan2(-_blow_from.x, -_blow_from.z)
+	_play(type.flung_animation, _animation.get_animation(type.flung_animation).length / FALL_TIME * randf_range(0.9, 1.1), 0.06)
+	_animation.seek(0.0)
+	Game.player.rules.knocked_down(self)
+
+
+## Lying on the ground after a fall, or getting up from it.
+func is_down() -> bool:
+	return _down_left > 0.0
+
+
 ## Frozen enemies stop in place; a swing in progress is lost. hold is what holds them, for the look.
 func freeze(duration: float, hold := Hold.ICE) -> void:
 	if is_immune():
@@ -580,6 +637,60 @@ func freeze(duration: float, hold := Hold.ICE) -> void:
 	_stagger_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
+	_refresh_material()
+
+
+## The ice around it breaks.
+func thaw() -> void:
+	_freeze_time = 0.0
+	_refresh_material()
+	if _rise_left <= 0.0 and _down_left <= 0.0:
+		_resume_animation()
+
+
+func is_frozen() -> bool:
+	return _freeze_time > 0.0 and _hold == Hold.ICE
+
+
+## Held by ice or chains.
+func is_bound() -> bool:
+	return _freeze_time > 0.0 and (_hold == Hold.ICE or _hold == Hold.CHAINED)
+
+
+## Something keeps it from moving.
+func is_held() -> bool:
+	return _freeze_time > 0.0 or _down_left > 0.0
+
+
+func is_burning() -> bool:
+	return _burn_time > 0.0
+
+
+## A boss or an elite.
+func is_great() -> bool:
+	return false
+
+
+## The share of its damage it does now.
+func might() -> float:
+	return WEAKENED if _weak_left > 0.0 else 1.0
+
+
+func weaken(seconds: float) -> void:
+	_weak_left = maxf(_weak_left, seconds)
+
+
+## It runs from the hero for seconds; a great one only stands aghast for a moment.
+func flee(seconds: float) -> void:
+	if is_immune():
+		return
+	if is_great():
+		freeze(seconds * 0.4, Hold.FEAR)
+		return
+	_flee_left = maxf(_flee_left, seconds)
+	_swing_left = 0.0
+	_hit_left = 0.0
+	_resume_animation()
 	_refresh_material()
 
 
@@ -596,6 +707,11 @@ func _update_status(delta: float) -> void:
 		_flash_time -= delta
 		if _flash_time <= 0.0:
 			_refresh_material()
+	_weak_left = maxf(_weak_left - delta, 0.0)
+	if _flee_left > 0.0:
+		_flee_left -= delta
+		if _flee_left <= 0.0:
+			_refresh_material()
 	if _stagger_left > 0.0:
 		_stagger_left -= delta
 		if _stagger_left <= 0.0:
@@ -604,12 +720,19 @@ func _update_status(delta: float) -> void:
 		_freeze_time -= delta
 		if _freeze_time <= 0.0:
 			_refresh_material()
-			if _rise_left <= 0.0:
+			if _rise_left <= 0.0 and _down_left <= 0.0:
 				_resume_animation()
 	elif _rise_left > 0.0:
 		_rise_left -= delta
 		if _rise_left <= 0.0:
 			_resume_animation()
+	elif _down_left > 0.0:
+		_down_left -= delta
+		if _down_left <= 0.0:
+			_resume_animation()
+		elif not _gets_up and _down_left <= GET_UP_TIME:
+			_gets_up = true
+			_play(type.rise_animation, _animation.get_animation(type.rise_animation).length / GET_UP_TIME, 0.18)
 	if _burn_time > 0.0:
 		_burn_time -= delta
 		_flame_tick -= delta
@@ -635,6 +758,8 @@ func _refresh_material() -> void:
 		overlay = _flash_material
 	elif _freeze_time > 0.0:
 		overlay = _hold_materials[_hold]
+	elif _flee_left > 0.0:
+		overlay = _hold_materials[Hold.FEAR]
 	elif _burn_time > 0.0:
 		overlay = _burning_material
 	elif role != Role.HUNT:
@@ -649,6 +774,8 @@ func _die(element := Element.STEEL, heavy := false, push := Vector3.ZERO, color 
 	is_alive = false
 	Game.enemies.erase(self)
 	Game.kills += 1
+	Game.enemy_fell.emit(self, element)
+	Game.player.rules.fallen(self, element)
 	_play_death()
 	died.emit(self)
 	if _animation == null:
@@ -705,6 +832,9 @@ func _end_status() -> void:
 	_flinch_left = 0.0
 	_stagger_left = 0.0
 	_rise_left = 0.0
+	_down_left = 0.0
+	_weak_left = 0.0
+	_flee_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	_refresh_material()

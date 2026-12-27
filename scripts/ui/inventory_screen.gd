@@ -8,7 +8,8 @@ extends CanvasLayer
 ## was worn going into the bag; on a worn one, puts it in the bag. Items can be dragged as well:
 ## onto a worn slot to wear, onto the bag to take off, out of the window to drop on the ground,
 ## where it lies until the hero walks off and comes back for it. Hovering an item shows it in full
-## beside it, compared with what's worn in its slot. Mouse only, like the level-up cards.
+## beside it, compared with what's worn in its slot. Mouse only, like the level-up cards. Tab, Esc or a
+## click beside the window closes it.
 
 signal toggle_requested
 signal boon_requested
@@ -19,11 +20,9 @@ const BAG_COLUMNS := 6
 const LEFT_SLOTS: Array[String] = ["helmet", "chest", "gloves", "boots"]
 const RIGHT_SLOTS: Array[String] = ["weapon", "cloak", "trinket"]
 const DOLL_SIZE := Vector2(290, 450)
-const EMPTY_ACCENT := Color(0.35, 0.33, 0.31)
 const TOOLTIP_WIDTH := 340.0
 ## The tooltip stands this far (px) from the item it shows.
 const TOOLTIP_GAP := 12.0
-const HINT_COLOR := Color(0.62, 0.58, 0.52)
 
 
 ## An item's place: one of the worn slots (slot names it) or one of the bag's (slot is ""),
@@ -76,9 +75,16 @@ class ItemSlot extends PanelContainer:
 			screen.hide_tooltip()
 
 
-## The dim screen around the window: an item dragged out onto it is dropped on the ground.
+## The dim screen around the window: an item dragged out onto it is dropped on the ground, a click on it closes
+## the window.
 class DropZone extends ColorRect:
 	var screen: InventoryScreen
+
+	func _gui_input(event: InputEvent) -> void:
+		var click := event as InputEventMouseButton
+		if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
+			screen.toggle_requested.emit()
 
 	func _can_drop_data(_at: Vector2, data: Variant) -> bool:
 		return data is Dictionary and data.has("item")
@@ -112,7 +118,7 @@ func setup(player: Player) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("inventory") or (visible and event.is_action_pressed("pause")):
+	if event.is_action_pressed("inventory"):
 		get_viewport().set_input_as_handled()
 		toggle_requested.emit()
 
@@ -136,13 +142,13 @@ func refresh() -> void:
 	for slot in RIGHT_SLOTS:
 		_right.add_child(_worn_slot(slot))
 	UiKit.clear(_bag)
-	for i in RunDirector.BAG_SIZE:
+	for i in RunDirector.bag_size():
 		_bag.add_child(_item_slot(director.items[i] if i < director.items.size() else null, ""))
-	_bag_title.text = "Bag  ·  %d / %d" % [director.items.size(), RunDirector.BAG_SIZE]
+	_bag_title.text = "Bag, %d of %d" % [director.items.size(), RunDirector.bag_size()]
 	_boon_button.visible = _player.pending_boons > 0
 	_boon_button.text = ("Choose a boon" if _player.pending_boons == 1 else "Choose a boon (%d)" % _player.pending_boons)
-	_armor_label.text = "Armor  %d / %d" % [ceili(_player.armor), roundi(_player.max_armor)]
-	_purse.text = "%d gold   ·   %s   ·   %s" % [director.gold, UiKit.count_text(_player.potions, "potion", "potions"),
+	_armor_label.text = "Armor %d of %d" % [ceili(_player.armor), roundi(_player.max_armor)]
+	_purse.text = "You carry %d gold, %s and %s." % [director.gold, UiKit.count_text(_player.potions, "potion", "potions"),
 			UiKit.count_text(director.run_cores, "core at risk", "cores at risk")]
 
 
@@ -172,7 +178,7 @@ func drop(item: Item) -> void:
 
 ## What follows the mouse while an item is dragged: its icon, a little see-through.
 func drag_preview(item: Item) -> Control:
-	var icon := UiKit.item_icon(item, SLOT_SIZE - 20.0)
+	var icon := UiKit.icon(item.icon(), SLOT_SIZE * 0.88)
 	icon.modulate.a = 0.85
 	return icon
 
@@ -185,19 +191,30 @@ func show_tooltip(place: ItemSlot) -> void:
 		hide_tooltip()
 		return
 	UiKit.clear(_tooltip_body)
-	_tooltip_body.add_child(UiKit.item_card(item, 56.0))
+	var width: float = TOOLTIP_WIDTH - _tooltip.get_theme_stylebox("panel").get_minimum_size().x
+	var worn: Item = Profile.equipped.get(item.slot) if place.slot == "" else null
+	_tooltip_body.add_child(UiKit.item_card(item, 56.0, width, worn == null))
+	if item.is_rune():
+		_tooltip_body.add_child(HSeparator.new())
+		_tooltip_body.add_child(UiKit.as_wide(UiKit.wrapped("Set it into your gear in the camp. Drag it out to drop it.", 14, UiTheme.TEXT_MUTED), width))
+		_show_tooltip_at(place, item)
+		return
+	if item.slot == "weapon":
+		_tooltip_body.add_child(UiKit.as_wide(UiKit.wrapped(SpecialLibrary.text(item.base), 14, UiTheme.TEXT_MUTED), width))
 	if place.slot == "":
 		_tooltip_body.add_child(HSeparator.new())
-		var worn: Item = Profile.equipped.get(item.slot)
 		if worn:
 			_tooltip_body.add_child(UiKit.comparison(item, worn, 15))
 		else:
-			_tooltip_body.add_child(UiKit.wrapped("Nothing worn in this slot: every bonus is a gain.", 14, UiTheme.GOOD))
+			_tooltip_body.add_child(UiKit.as_wide(UiKit.wrapped("Nothing worn in this slot: every bonus is a gain.", 14, UiTheme.TEXT_DIM), width))
 	_tooltip_body.add_child(HSeparator.new())
-	var hint := "Click: wear it  ·  drag out: drop it" if place.slot == "" else "Click: put it in the bag  ·  drag out: drop it"
-	_tooltip_body.add_child(UiKit.label(hint, 14, HINT_COLOR))
-	(_tooltip.get_theme_stylebox("panel") as KitFrame).glow = Color(item.color(), 0.18)
-	(_tooltip.get_theme_stylebox("panel") as KitFrame).line = Color(item.color(), 0.6)
+	var hint := "Click to wear it, drag it out to drop it" if place.slot == "" else "Click to put it in the bag, drag it out to drop it"
+	_tooltip_body.add_child(UiKit.label(hint, 14, UiTheme.TEXT_MUTED))
+	_show_tooltip_at(place, item)
+
+
+func _show_tooltip_at(place: ItemSlot, item: Item) -> void:
+	(_tooltip.get_theme_stylebox("panel") as KitFrame).glow = Color(item.color(), 0.2)
 	_tooltip.reset_size()
 	var size := _tooltip.get_combined_minimum_size()
 	var screen := _tooltip.get_viewport_rect().size
@@ -235,13 +252,14 @@ func slot_of(item: Item) -> ItemSlot:
 func _build() -> void:
 	var dim := DropZone.new()
 	dim.screen = self
-	dim.color = Color(0.02, 0.01, 0.01, 0.8)
-	UiKit.place(dim, Vector4(0, 0, 1, 1), Vector4.ZERO)
+	dim.color = Color(0.012, 0.01, 0.012, 0.8)
+	UiKit.fill(dim)
 	add_child(dim)
-	var panel := UiKit.plate(UiTheme.GOLD, 24.0)
+	var panel := UiKit.plate(32.0)
 	UiKit.place(panel, Vector4(0.5, 0.5, 0.5, 0.5), Vector4(-600, -345, 600, 345))
 	UiTheme.use_on(panel)
 	add_child(panel)
+	UiKit.name_panel(panel, "Inventory")
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	panel.add_child(column)
@@ -249,11 +267,11 @@ func _build() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 16)
 	column.add_child(top)
-	top.add_child(UiKit.title("Inventory", 30, UiTheme.GOLD_BRIGHT, true))
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(gap)
-	_boon_button = UiKit.icon_button("Choose a boon", "upgrade", UiTheme.Kind.PRIMARY, 18)
+	_boon_button = UiKit.button("Choose a boon", UiTheme.Kind.PRIMARY, 21)
+	_boon_button.custom_minimum_size.x = 268
 	_boon_button.pressed.connect(func() -> void: boon_requested.emit())
 	top.add_child(_boon_button)
 
@@ -266,7 +284,6 @@ func _build() -> void:
 	var worn := VBoxContainer.new()
 	worn.add_theme_constant_override("separation", 8)
 	body.add_child(worn)
-	worn.add_child(UiKit.heading("Worn"))
 	var doll := HBoxContainer.new()
 	doll.add_theme_constant_override("separation", 14)
 	worn.add_child(doll)
@@ -281,7 +298,7 @@ func _build() -> void:
 	_right.add_theme_constant_override("separation", 10)
 	_right.alignment = BoxContainer.ALIGNMENT_CENTER
 	doll.add_child(_right)
-	_armor_label = UiKit.title("", 17, Color(0.75, 0.86, 1.0), false, 600)
+	_armor_label = UiKit.title("", 18, UiTheme.ARMOR)
 	_armor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	worn.add_child(_armor_label)
 
@@ -290,36 +307,37 @@ func _build() -> void:
 	bag_box.add_theme_constant_override("separation", 10)
 	bag_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(bag_box)
-	var bag_heading := UiKit.heading("")
-	_bag_title = bag_heading.get_child(0) as Label
-	bag_box.add_child(bag_heading)
+	_bag_title = UiKit.heading("")
+	bag_box.add_child(_bag_title)
 	_bag = GridContainer.new()
 	_bag.columns = BAG_COLUMNS
 	_bag.add_theme_constant_override("h_separation", 10)
 	_bag.add_theme_constant_override("v_separation", 10)
 	bag_box.add_child(_bag)
-	_purse = UiKit.label("", 16, UiTheme.TEXT_MUTED)
+	_purse = UiKit.label("", 17, UiTheme.TEXT_DIM)
 	bag_box.add_child(_purse)
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = 12.0
 	bag_box.add_child(spacer)
 	bag_box.add_child(UiKit.wrapped("What you wear and carry is at risk: fail to escape and it's gone, with everything in the bag.",
-			15, UiTheme.TEXT_MUTED))
+			16, UiTheme.TEXT_MUTED))
 
-	column.add_child(UiKit.label("Click an item to wear it or put it in the bag. Drag it onto a slot, or out of the window to drop it.   %s: close"
+	column.add_child(UiKit.label("Click an item to wear it or put it in the bag. Drag it out of the window to drop it. %s, Esc or a click outside closes the inventory."
 			% UiKit.key_name("inventory"), 15, UiTheme.TEXT_MUTED))
 
 	_tooltip = PanelContainer.new()
 	_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip.custom_minimum_size.x = TOOLTIP_WIDTH
 	UiTheme.use_on(_tooltip)
-	_tooltip.add_theme_stylebox_override("panel", UiTheme.plate(UiTheme.GOLD, false, 14.0))
+	_tooltip.add_theme_stylebox_override("panel", UiTheme.plate(Color.TRANSPARENT, false, 16.0))
 	_tooltip.hide()
 	add_child(_tooltip)
 	_tooltip_body = VBoxContainer.new()
 	_tooltip_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip_body.add_theme_constant_override("separation", 8)
 	_tooltip.add_child(_tooltip_body)
+	# (A card wider than the tooltip leaves its text fewer lines.)
+	_tooltip_body.minimum_size_changed.connect(_tooltip.reset_size)
 
 
 ## A worn slot: the item, or the slot's dim icon.
@@ -336,14 +354,11 @@ func _item_slot(item: Item, slot: String) -> ItemSlot:
 	place.slot = slot
 	place.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
 	place.mouse_filter = Control.MOUSE_FILTER_STOP
-	var accent := item.color() if item else EMPTY_ACCENT
-	place.add_theme_stylebox_override("panel", UiTheme.slot(accent, item != null and item.rarity >= Item.Rarity.RARE))
+	place.add_theme_stylebox_override("panel", UiTheme.slot(item.color() if item else Color.TRANSPARENT, item != null and item.rarity >= Item.Rarity.RARE))
 	if item:
-		place.add_child(UiKit.item_icon(item, SLOT_SIZE - 20.0))
+		place.add_child(UiKit.centered(UiKit.icon(item.icon(), SLOT_SIZE * 0.88)))
 	elif slot != "":
-		var glyph := UiKit.icon(UiKit.icon_texture(Item.SLOT_ICONS[slot]), SLOT_SIZE - 20.0, accent)
-		glyph.modulate.a = 0.35
-		place.add_child(glyph)
+		place.add_child(UiKit.centered(UiKit.ghost(slot, SLOT_SIZE * 0.8)))
 	if item and item.is_broken():
 		place.modulate = Color(0.6, 0.6, 0.6)
 	return place

@@ -346,7 +346,7 @@ def pack(name, spec):
 
 
 def write_png(path, pixels):
-    """An 8-bit RGB PNG, each row filtered the way that packs it best (as PNG optimizers do)."""
+    """An 8-bit PNG, RGB or RGBA, each row filtered the way that packs it best (as PNG optimizers do)."""
     height, width, channels = pixels.shape
     data = pixels.reshape(height, width * channels).astype(np.int16)
     left = np.zeros_like(data)
@@ -369,7 +369,7 @@ def write_png(path, pixels):
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
 
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, 8, 6 if channels == 4 else 2, 0, 0, 0)
     with open(path, "wb") as file:
         file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes(stream), 9))
                    + chunk(b"IEND", b""))

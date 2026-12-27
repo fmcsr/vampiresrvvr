@@ -7,7 +7,7 @@ extends Node3D
 ## --check (headless) only checks that every piece loads with its mesh and painted texture, then
 ## quits with code 0 or 1.
 ## lighting: "game" is the run's current night (main.tscn); "painted" (the default) is a calmer,
-## warmer night that leaves the painted colors alone, a preview of the coming lighting pass.
+## warmer night that leaves the painted colors alone.
 
 const KIT := "res://models/painted/desert_crypt/%s.gltf"
 const PIECES: Array[String] = ["column", "column_broken_tall", "column_broken_short", "column_drum", "wall",
@@ -213,9 +213,7 @@ func _build_ruin() -> void:
 	var hero := HeroLook.create()
 	hero.position = Vector3(0.0, 0.0, -1.0)
 	add_child(hero)
-	var player := hero.get_node("AnimationPlayer") as AnimationPlayer
-	player.get_animation(&"Idle").loop_mode = Animation.LOOP_LINEAR
-	player.play(&"Idle")
+	HeroLook.stand(hero)
 	var torch := OmniLight3D.new()
 	torch.light_color = Color(1.0, 0.78, 0.55)
 	torch.light_energy = 2.2

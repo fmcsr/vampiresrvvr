@@ -43,6 +43,10 @@ func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising 
 	EliteFx.arrive(at, elite_type.aura_color)
 
 
+func is_great() -> bool:
+	return true
+
+
 ## Can't be hurt, frozen or set on fire while it is in the shadows.
 func is_immune() -> bool:
 	return _state == State.SINK or _state == State.HIDDEN or super()
@@ -186,7 +190,7 @@ func _strike(player: Player) -> void:
 	var offset := player.global_position - _spot
 	offset.y = 0.0
 	if offset.length() <= elite_type.strike_radius + Player.BODY_RADIUS:
-		player.take_damage(elite_type.strike_damage)
+		player.take_damage(elite_type.strike_damage, false, self)
 	EliteFx.strike(_spot, elite_type.strike_radius, elite_type.aura_color)
 	Audio.play_at("blade", _spot, 0.8)
 	Game.shake(0.3)
@@ -231,6 +235,10 @@ func _drop_loot() -> void:
 	Game.pickups.spawn_gold(at, elite_type.gold_reward + int(elite_type.gold_per_minute * Game.run_time / 60.0), 5)
 	for i in elite_type.item_count:
 		Game.pickups.spawn_item(at, ItemGenerator.roll_drop(ItemGenerator.Source.ELITE))
+	var rune := ItemGenerator.roll_rune(ItemGenerator.Source.ELITE)
+	if rune:
+		Game.pickups.spawn_item(at, rune)
+	director.feast()
 
 
 ## On top of the normal death effects: an explosion of shadow and a short hit-stop.

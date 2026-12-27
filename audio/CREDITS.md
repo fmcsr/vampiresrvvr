@@ -59,8 +59,6 @@ Made for this project by `tools/synth_sfx.py` (same license as the project): `xp
 | `frost_nova_1.wav` | 75 CC0 breaking / falling / hit sfx | `bfh1_glass_breaking_02.ogg` |
 | `frost_nova_2.wav` | 75 CC0 breaking / falling / hit sfx | `bfh1_glass_breaking_05.ogg` |
 | `frost_nova_3.wav` | 75 CC0 breaking / falling / hit sfx | `bfh1_glass_breaking_01.ogg` |
-| `bone_shield_1.wav` | RPG Sound Pack | `inventory/beads.wav` |
-| `bone_shield_2.wav` | 75 CC0 breaking / falling / hit sfx | `bfh1_wood_hit_01.ogg` |
 | `slam_1.wav` | 100 CC0 SFX | `slam_02.ogg` |
 | `slam_2.wav` | 100 CC0 SFX | `slam_03.ogg` |
 | `war_cry_1.wav` | 80 CC0 creature SFX | `roar_02.ogg` |

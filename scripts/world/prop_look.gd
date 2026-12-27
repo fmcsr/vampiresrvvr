@@ -21,6 +21,11 @@ const MATERIALS := {
 	"stone": preload("res://materials/props/stone.tres"),
 	"gem_red": preload("res://materials/props/glass_red.tres"),
 	"gem_blue": preload("res://materials/props/gem_blue.tres"),
+	"rune_stone": preload("res://materials/props/rune_stone.tres"),
+	"rune_might": preload("res://materials/props/rune_might.tres"),
+	"rune_fire": preload("res://materials/props/rune_fire.tres"),
+	"rune_storm": preload("res://materials/props/rune_storm.tres"),
+	"rune_shadow": preload("res://materials/props/rune_shadow.tres"),
 }
 const ITEM_MODEL := "res://models/items/%s.gltf"
 
@@ -31,8 +36,13 @@ const WORN_RED_WOOD := Color(0.5, 0.56, 0.52)
 
 ## Tinted copies of materials: material -> color -> copy.
 static var _tinted: Dictionary[Material, Dictionary] = {}
-## Item models already dressed, by base.
+## Item models already dressed, by base, and the pairs among them as they lie on the ground.
 static var _item_meshes: Dictionary[String, Mesh] = {}
+static var _pairs: Dictionary[String, Mesh] = {}
+## How a pair lies crossed: turned each way (radians) round a place so far up the weapon (m), one on the other.
+const CROSSED := 0.6
+const CROSSED_AT := 0.15
+const CROSSED_APART := 0.012
 
 
 ## Swaps the materials of every mesh under node for the game's; returns the meshes.
@@ -82,8 +92,26 @@ static func dressed_mesh(model: PackedScene) -> Mesh:
 
 
 ## The model of an item base (ItemGenerator.BASES) wearing the game's materials, dressed once and
-## shared: on the ground, in the hero's hand.
+## shared.
 static func item_mesh(base: String) -> Mesh:
 	if not _item_meshes.has(base):
 		_item_meshes[base] = dressed_mesh(load(ITEM_MODEL % base.to_lower()))
 	return _item_meshes[base]
+
+
+## The same as it lies on the ground: weapons that come in pairs both, crossed.
+static func ground_mesh(base: String) -> Mesh:
+	if not base in HeroLook.PAIRED:
+		return item_mesh(base)
+	if not _pairs.has(base):
+		var one := item_mesh(base)
+		var pair := ArrayMesh.new()
+		for surface in one.get_surface_count():
+			var both := SurfaceTool.new()
+			for side: float in [-1.0, 1.0]:
+				var turn := Transform3D(Basis(Vector3.BACK, side * CROSSED), Vector3.BACK * side * CROSSED_APART)
+				both.append_from(one, surface, turn.translated_local(Vector3.DOWN * CROSSED_AT))
+			both.commit(pair)
+			pair.surface_set_material(surface, one.surface_get_material(surface))
+		_pairs[base] = pair
+	return _pairs[base]

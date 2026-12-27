@@ -17,6 +17,8 @@ const HUB_SCENE := "res://scenes/hub.tscn"
 
 var _paused_by_player := false
 var _is_over := false
+## Cast Again: the level whose boons have been swapped already.
+var _swapped_at := 0
 
 
 func _enter_tree() -> void:
@@ -39,6 +41,9 @@ func _ready() -> void:
 	PowerFx.prepare()
 	Game.damage_numbers = DamageNumbers.new()
 	add_child(Game.damage_numbers)
+	var pointer := Pointer.new()
+	pointer.player = player
+	add_child(pointer)
 	Audio.play_music("run")
 	hud.setup(player)
 	pause_screen.setup(player)
@@ -49,9 +54,16 @@ func _ready() -> void:
 	player.died.connect(_on_player_died)
 	director.run_ended.connect(_on_run_ended)
 	level_up_screen.boon_chosen.connect(_on_boon_chosen)
+	level_up_screen.swap_requested.connect(_on_swap_requested)
 	pause_screen.toggle_requested.connect(_on_pause_toggle_requested)
 	pause_screen.abandon_requested.connect(_on_abandon_requested)
 	game_over_screen.continue_requested.connect(_on_continue_requested)
+	# Dev mode (temporary)
+	if Settings.dev_mode:
+		director.add_dev_weapons()
+	if Profile.is_awake("head_start"):
+		player.pending_boons += 1
+	director.begin()
 	Game.announce("Survive!")
 
 
@@ -66,6 +78,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		Game.run_time += 60.0
 		Game.announce("Test: %s" % UiKit.format_time(Game.run_time))
 		get_viewport().set_input_as_handled()
+	# Dev mode (temporary): Z puts the next kind of weapon in the hero's hand.
+	elif Settings.dev_mode and key and key.pressed and not key.echo and key.physical_keycode == KEY_Z:
+		director.next_dev_weapon()
+		get_viewport().set_input_as_handled()
 
 
 ## The level-up's boon waits in the inventory; the HUD shows that one is ready.
@@ -74,7 +90,7 @@ func _on_player_leveled_up(_level: int) -> void:
 		inventory_screen.refresh()
 
 
-## Tab opens the inventory (and pauses), and closes it again.
+## Tab opens the inventory (and pauses); Tab, Esc or a click beside it closes it again.
 func _on_inventory_toggle_requested() -> void:
 	if _is_over or level_up_screen.visible or _paused_by_player:
 		return
@@ -91,9 +107,20 @@ func _on_inventory_toggle_requested() -> void:
 func _on_boon_requested() -> void:
 	if _is_over or player.pending_boons <= 0:
 		return
-	var shown_level := player.level - player.pending_boons + 1
-	level_up_screen.open(BoonLibrary.roll_choices(player, 3), player, shown_level)
+	_offer_boons()
 	_refresh_pause()
+
+
+func _offer_boons() -> void:
+	var shown_level := player.level - player.pending_boons + 1
+	level_up_screen.open(BoonLibrary.roll_choices(player, 4 if Profile.is_awake("fourth_card") else 3), player, shown_level,
+			Profile.is_awake("cast_again") and _swapped_at != shown_level)
+
+
+## Cast Again: other boons instead of these, once a level.
+func _on_swap_requested() -> void:
+	_swapped_at = player.level - player.pending_boons + 1
+	_offer_boons()
 
 
 func _on_boon_chosen(boon_id: String) -> void:
@@ -118,6 +145,7 @@ func _on_abandon_requested() -> void:
 func _on_run_ended(result: Dictionary) -> void:
 	_is_over = true
 	_paused_by_player = false
+	Game.end_hit_stop()
 	level_up_screen.close()
 	inventory_screen.hide()
 	pause_screen.hide()
@@ -128,7 +156,10 @@ func _on_run_ended(result: Dictionary) -> void:
 
 
 func _on_pause_toggle_requested() -> void:
-	if _is_over or level_up_screen.visible or inventory_screen.visible:
+	if _is_over or level_up_screen.visible:
+		return
+	if inventory_screen.visible:
+		_on_inventory_toggle_requested()
 		return
 	_paused_by_player = not _paused_by_player
 	pause_screen.visible = _paused_by_player

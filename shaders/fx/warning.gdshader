@@ -16,6 +16,8 @@ uniform float alpha = 1.0;
 uniform float intensity = 1.6;
 // The outline's width, as a share of the radius (or of the lane's half width).
 uniform float outline_width = 0.09;
+// How strongly the fill shows inside the outline.
+uniform float filling = 1.0;
 uniform bool lane = false;
 uniform float radius = 4.0;
 uniform float lane_length = 10.0;
@@ -49,7 +51,7 @@ void fragment() {
 	float inside = 1.0 - smoothstep(filled_to - 0.02, filled_to + 0.005, place);
 	float front = exp(-pow((place - filled_to) * 18.0, 2.0)) * step(0.02, progress);
 	float fill = inside * (0.18 + 0.28 * n) + front * 0.9;
-	float shown = clamp(outline * (0.75 + 0.25 * sin(TIME * 9.0)) + fill, 0.0, 1.0) * step(to_edge, 1.0);
+	float shown = clamp(outline * (0.75 + 0.25 * sin(TIME * 9.0)) + fill * filling, 0.0, 1.0) * step(to_edge, 1.0);
 	ALBEDO = color.rgb * intensity * (1.0 + progress);
 	ALPHA = shown * (1.0 - fade) * alpha;
 }

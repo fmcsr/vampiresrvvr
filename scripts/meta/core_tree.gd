@@ -1,81 +1,109 @@
 class_name CoreTree
 extends RefCounted
-## Permanent upgrade tree unlocked with cores. Three branches grow from the "Essence" at the center:
-## Might (offense), Resilience (defense), Fortune (loot and speed). A node can be unlocked once any
-## node in its "requires" list is unlocked. "angle" (degrees, 0 = right, -90 = up) and
-## "radius" are only used for the UI layout.
+## The core tree: the roots of the ash tree. Four roots change how a run goes rather than how the hero fights (that's the
+## crown, SkillTree), and are woken for good with cores. A root wakes once one it grows from is awake; the first of each
+## grows from the trunk, and the last is its great one.
+## "value" is what the root's text calls {v}; with a "stat" it's added to that stat (Stats), otherwise the code that does
+## what the text says asks for it. Where each root lies is in resources/skills/ash_tree.json.
 
-const ROOT := "root"
-const BRANCH_COLORS := {
-	"": Color(0.8, 0.7, 1.0),
-	"Might": Color(1.0, 0.45, 0.2),
-	"Resilience": Color(0.4, 0.85, 0.5),
-	"Fortune": Color(1.0, 0.8, 0.3),
+const ROOTS := {
+	"war": {"title": "War", "text": "What you bring to the fight"},
+	"flesh": {"title": "Flesh", "text": "What it takes to stop you"},
+	"fortune": {"title": "Fortune", "text": "What you carry home"},
+	"paths": {"title": "Paths", "text": "How you get through"},
 }
 const NODES := {
-	"root": {"title": "Essence", "stat": "", "value": 0.0, "cost": 0, "requires": [],
-			"angle": 0.0, "radius": 0.0, "branch": ""},
-	"a1": {"title": "Keen Spirit", "stat": "damage_pct", "value": 0.05, "cost": 1, "requires": ["root"],
-			"angle": -90.0, "radius": 1.3, "branch": "Might"},
-	"a2": {"title": "Quick Hands", "stat": "attack_speed_pct", "value": 0.08, "cost": 2, "requires": ["a1"],
-			"angle": -110.0, "radius": 2.4, "branch": "Might"},
-	"a3": {"title": "Wide Flame", "stat": "area_pct", "value": 0.08, "cost": 2, "requires": ["a1"],
-			"angle": -70.0, "radius": 2.4, "branch": "Might"},
-	"a4": {"title": "Ruin", "stat": "damage_pct", "value": 0.08, "cost": 3, "requires": ["a2"],
-			"angle": -105.0, "radius": 3.5, "branch": "Might"},
-	"a5": {"title": "Growing Power", "stat": "area_pct", "value": 0.10, "cost": 3, "requires": ["a3"],
-			"angle": -75.0, "radius": 3.5, "branch": "Might"},
-	"a6": {"title": "Doom Master", "stat": "cooldown_pct", "value": 0.10, "cost": 4, "requires": ["a4", "a5"],
-			"angle": -90.0, "radius": 4.5, "branch": "Might"},
-	"b1": {"title": "Sturdy Body", "stat": "max_health", "value": 15.0, "cost": 1, "requires": ["root"],
-			"angle": 30.0, "radius": 1.3, "branch": "Resilience"},
-	"b2": {"title": "Bone Skin", "stat": "damage_reduction_pct", "value": 0.04, "cost": 2, "requires": ["b1"],
-			"angle": 10.0, "radius": 2.4, "branch": "Resilience"},
-	"b3": {"title": "Blood Spring", "stat": "regen", "value": 0.4, "cost": 2, "requires": ["b1"],
-			"angle": 50.0, "radius": 2.4, "branch": "Resilience"},
-	"b4": {"title": "Iron Will", "stat": "max_health", "value": 25.0, "cost": 3, "requires": ["b2"],
-			"angle": 15.0, "radius": 3.5, "branch": "Resilience"},
-	"b5": {"title": "Life Essence", "stat": "regen", "value": 0.6, "cost": 3, "requires": ["b3"],
-			"angle": 45.0, "radius": 3.5, "branch": "Resilience"},
-	"b6": {"title": "Undying", "stat": "damage_reduction_pct", "value": 0.08, "cost": 4, "requires": ["b4", "b5"],
-			"angle": 30.0, "radius": 4.5, "branch": "Resilience"},
-	"c1": {"title": "Greedy Eye", "stat": "gold_pct", "value": 0.10, "cost": 1, "requires": ["root"],
-			"angle": 150.0, "radius": 1.3, "branch": "Fortune"},
-	"c2": {"title": "Nimble Step", "stat": "move_speed_pct", "value": 0.05, "cost": 2, "requires": ["c1"],
-			"angle": 130.0, "radius": 2.4, "branch": "Fortune"},
-	"c3": {"title": "Soul Magnet", "stat": "pickup_pct", "value": 0.25, "cost": 2, "requires": ["c1"],
-			"angle": 170.0, "radius": 2.4, "branch": "Fortune"},
-	"c4": {"title": "Treasure Hunter", "stat": "gold_pct", "value": 0.15, "cost": 3, "requires": ["c2"],
-			"angle": 135.0, "radius": 3.5, "branch": "Fortune"},
-	"c5": {"title": "Time Bender", "stat": "cooldown_pct", "value": 0.06, "cost": 3, "requires": ["c3"],
-			"angle": 165.0, "radius": 3.5, "branch": "Fortune"},
-	"c6": {"title": "Lucky Star", "stat": "item_find_pct", "value": 0.30, "cost": 4, "requires": ["c4", "c5"],
-			"angle": 150.0, "radius": 4.5, "branch": "Fortune"},
+	"keen_spirit": {"title": "Keen Spirit", "cost": 1, "next": [], "stat": "damage_pct", "value": 0.06, "text": "You do {v}% more damage with everything."},
+	"cast_again": {"title": "Cast Again", "cost": 2, "next": ["keen_spirit"], "text": "Once at every level you can swap the boons you're offered for others."},
+	"giant_slayer": {"title": "Giant Slayer", "cost": 2, "next": ["keen_spirit"], "value": 0.2, "text": "Bosses and stalkers take {v}% more damage from you."},
+	"quick_hands": {"title": "Quick Hands", "cost": 2, "next": ["cast_again", "giant_slayer"], "stat": "attack_speed_pct", "value": 0.08, "text": "You strike {v}% faster."},
+	"fourth_card": {"title": "Fourth Card", "cost": 3, "next": ["quick_hands"], "text": "Every level offers you four boons instead of three."},
+	"first_blood": {"title": "First Blood", "cost": 3, "next": ["quick_hands"], "value": 0.5, "text": "Your first blow at an unhurt enemy does {v}% more damage."},
+	"double_edge": {"title": "Double Edge", "cost": 5, "next": ["fourth_card", "first_blood"], "great": true, "value": 0.25,
+			"text": "You do {v}% more damage, and take 15% more."},
+
+	"sturdy_body": {"title": "Sturdy Body", "cost": 1, "next": [], "stat": "max_health", "value": 20.0, "text": "You have {v} more health."},
+	"strong_brew": {"title": "Strong Brew", "cost": 2, "next": ["sturdy_body"], "value": 0.5, "text": "Potions heal you {v}% more."},
+	"tempered_plate": {"title": "Tempered Plate", "cost": 2, "next": ["sturdy_body"], "value": 0.25, "text": "Your armor wears down {v}% slower."},
+	"bone_skin": {"title": "Bone Skin", "cost": 2, "next": ["strong_brew", "tempered_plate"], "value": 0.15, "text": "Once your armor is gone, you take {v}% less damage."},
+	"third_flask": {"title": "Spare Flask", "cost": 3, "next": ["bone_skin"], "value": 1.0, "text": "You can carry one more potion, and every run begins with it full."},
+	"victory_feast": {"title": "Victory Feast", "cost": 3, "next": ["bone_skin"], "value": 0.5, "text": "A boss or a stalker you kill gives you back {v}% of your health."},
+	"second_dawn": {"title": "Second Dawn", "cost": 5, "next": ["third_flask", "victory_feast"], "great": true, "value": 0.5,
+			"text": "Once in a run, death lets you go: you rise again with half your health."},
+
+	"greedy_eye": {"title": "Greedy Eye", "cost": 1, "next": [], "stat": "gold_pct", "value": 0.15, "text": "You find {v}% more gold."},
+	"haggler": {"title": "Haggler", "cost": 2, "next": ["greedy_eye"], "value": 0.15, "text": "The shop asks {v}% less for its wares and pays {v}% more for yours."},
+	"treasure_nose": {"title": "Treasure Nose", "cost": 2, "next": ["greedy_eye"], "value": 4.0, "text": "{v} more chests lie in every run."},
+	"lucky_star": {"title": "Lucky Star", "cost": 2, "next": ["haggler", "treasure_nose"], "stat": "item_find_pct", "value": 0.3, "text": "Chests hold something {v}% more often."},
+	"deep_bag": {"title": "Deep Bag", "cost": 3, "next": ["lucky_star"], "value": 6.0, "text": "Your bag holds {v} more things."},
+	"keepsake": {"title": "Keepsake", "cost": 3, "next": ["lucky_star"], "text": "When a run fails, the best thing you wore stays with you."},
+	"grave_goods": {"title": "Grave Goods", "cost": 5, "next": ["deep_bag", "keepsake"], "great": true, "value": 0.5,
+			"text": "When a run fails, half its gold and experience still find their way to the camp."},
+
+	"nimble_step": {"title": "Nimble Step", "cost": 1, "next": [], "stat": "move_speed_pct", "value": 0.05, "text": "You run {v}% faster."},
+	"soul_magnet": {"title": "Soul Magnet", "cost": 2, "next": ["nimble_step"], "stat": "pickup_pct", "value": 0.3, "text": "Souls come to you from {v}% farther."},
+	"open_road": {"title": "Open Road", "cost": 2, "next": ["nimble_step"], "value": 0.5, "text": "A gate lets you through in half the time."},
+	"time_bender": {"title": "Time Bender", "cost": 2, "next": ["soul_magnet", "open_road"], "stat": "cooldown_pct", "value": 0.06, "text": "Your powers are ready again {v}% sooner."},
+	"old_map": {"title": "Old Map", "cost": 3, "next": ["time_bender"], "text": "You always know where the next gate will open."},
+	"head_start": {"title": "Head Start", "cost": 3, "next": ["time_bender"], "text": "Every run begins with a boon of your choice."},
+	"ash_road": {"title": "Ash Road", "cost": 5, "next": ["old_map", "head_start"], "great": true, "text": "A gate stands open from the first moment of the run: leave whenever you like."},
 }
+## What the roots of the old core tree cost, by the ids older saves know: those cores are given back.
+const OLD_COSTS := {"a1": 1, "a2": 2, "a3": 2, "a4": 3, "a5": 3, "a6": 4, "b1": 1, "b2": 2, "b3": 2, "b4": 3, "b5": 3, "b6": 4,
+		"c1": 1, "c2": 2, "c3": 2, "c4": 3, "c5": 3, "c6": 4}
 
 
-static func is_unlocked(node_id: String, unlocked: Array[String]) -> bool:
-	return node_id == ROOT or node_id in unlocked
+static func title(id: String) -> String:
+	return NODES[id]["title"]
 
 
-## Is any of the nodes this one depends on unlocked?
-static func is_reachable(node_id: String, unlocked: Array[String]) -> bool:
-	for required in NODES[node_id]["requires"]:
-		if is_unlocked(required, unlocked):
-			return true
-	return false
+## What the root does, its number filled in.
+static func text(id: String) -> String:
+	var number := value(id)
+	return (NODES[id]["text"] as String).format({"v": UiKit.format_number(number if number >= 1.0 else number * 100.0)})
 
 
-static func cost(node_id: String) -> int:
-	return NODES[node_id]["cost"]
+static func value(id: String) -> float:
+	return NODES[id].get("value", 0.0)
 
 
-static func can_unlock(node_id: String, unlocked: Array[String], cores: int) -> bool:
-	return not is_unlocked(node_id, unlocked) and is_reachable(node_id, unlocked) and cores >= cost(node_id)
+static func cost(id: String) -> int:
+	return NODES[id]["cost"]
 
 
-static func describe(node_id: String) -> String:
-	var node: Dictionary = NODES[node_id]
-	if node["stat"] == "":
-		return "The center of the tree. Three branches grow from here."
-	return Stats.describe(node["stat"], node["value"])
+## The great one at a root's end.
+static func is_great(id: String) -> bool:
+	return NODES[id].get("great", false)
+
+
+## Which of the four it belongs to.
+static func root_of(id: String) -> String:
+	return AshTree.layout()["roots"]["nodes"][id][0]
+
+
+## The roots one grows from (none: the trunk), and those that grow from it.
+static func grows_from(id: String) -> Array[String]:
+	var from: Array[String] = []
+	from.assign(NODES[id]["next"])
+	return from
+
+
+static func leads_to(id: String) -> Array[String]:
+	var further: Array[String] = []
+	for other: String in NODES:
+		if id in NODES[other]["next"]:
+			further.append(other)
+	return further
+
+
+static func is_reached(id: String, awake: Array[String]) -> bool:
+	var from := grows_from(id)
+	return from.is_empty() or from.any(func(other: String) -> bool: return other in awake)
+
+
+static func can_wake(id: String, awake: Array[String], cores: int) -> bool:
+	return id not in awake and is_reached(id, awake) and cores >= cost(id)
+
+
+static func emblem(id: String) -> Texture2D:
+	return load("res://ui/emblems/%s.png" % id)

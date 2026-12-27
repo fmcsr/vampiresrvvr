@@ -1,6 +1,6 @@
 """The items the hero finds and wears, one model for each base (ItemGenerator.BASES: four weapons, ten
-helmets, ten chest armors, five kinds each of gloves, boots and cloaks, and four charms), exported for the
-game (models/items/<base>.gltf) and rendered as the item's icon (ui/items/<base>.png).
+helmets, ten chest armors, five kinds each of gloves, boots and cloaks, and four charms) and for each
+rune (Rune.KINDS), exported for the game (models/items/<base>.gltf) and rendered as the item's icon (ui/items/<base>.png).
 - Weapons are forged in weapons.py with textures of their own, built the way the hero holds them: the
   middle of the grip at the origin, pointing up +Z, flat sides facing -Y and +Y, so the game can swap
   one for another in the hand.
@@ -9,6 +9,8 @@ game (models/items/<base>.gltf) and rendered as the item's icon (ui/items/<base>
 - The charms are built here from shapes. The exported model only names what its parts are made of, and the
   game dresses them in its own materials (PropLook); the icon shows them in richer ones: gold worn bright
   at the edges, grained leather and bone, stones lit from within.
+- The runes are river stones, split flat, with a letter of the old northern alphabet cut into the face and
+  light standing in the cuts.
 
 blender --background --factory-startup --python art/blender/items.py -- [--export] [--icons] [base ...]
 --export writes models/items/<base>.gltf; --icons renders ui/items/<base>.png (256 px). Name bases
@@ -16,25 +18,33 @@ blender --background --factory-startup --python art/blender/items.py -- [--expor
 """
 import math
 import os
+import random
 import sys
 
 import bmesh
 import bpy
-from mathutils import Euler, Matrix, Vector
+import numpy as np
+from mathutils import Euler, Matrix, Vector, noise
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import painted as P  # noqa: E402
+from brush import blur, halve  # noqa: E402
+from fire_flipbook import write_png  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXPORT = os.path.join(ROOT, "models", "items", "%s.gltf")
 ICONS = os.path.join(ROOT, "ui", "items", "%s.png")
 ICON_SIZE = 256
+# Icons are rendered this many times as large.
+OVER = 4
 
 # What each base is made of shows in its icon; the exported model carries only these names.
 # (base color, metallic, roughness) of the plain materials the export carries.
 PLAIN = {
     "gold": ((0.85, 0.6, 0.25), 1.0, 0.3), "leather_dark": ((0.07, 0.045, 0.03), 0.0, 0.6), "bone": ((0.66, 0.6, 0.48), 0.0, 0.5),
     "gem_red": ((0.6, 0.03, 0.03), 0.0, 0.05), "gem_blue": ((0.05, 0.2, 0.7), 0.0, 0.05), "stone": ((0.2, 0.19, 0.18), 0.0, 0.85),
+    "rune_stone": ((0.017, 0.017, 0.020), 0.0, 0.62), "rune_might": ((1.0, 0.50, 0.14), 0.0, 0.4), "rune_fire": ((1.0, 0.12, 0.01), 0.0, 0.4),
+    "rune_storm": ((0.04, 0.32, 1.0), 0.0, 0.4), "rune_shadow": ((0.24, 0.04, 1.0), 0.0, 0.4),
 }
 
 MODE = "export"
@@ -183,6 +193,33 @@ def forged(name):
     return build
 
 
+def pair(name, middle):
+    """Weapons that come in pairs: the one the game puts in each of his hands; the icon shows both, crossed at middle
+    (m up from the grip), each with its edge outward."""
+    def build():
+        made = forged(name)()
+        if MODE == "icon":
+            other = made.copy()
+            other.data = made.data.copy()
+            bpy.context.scene.collection.objects.link(other)
+            for obj, side in ((made, 1.0), (other, -1.0)):
+                facing = Matrix.Rotation(0.0 if side > 0.0 else math.pi, 4, 'Z')
+                obj.data.transform(Matrix.Translation((0.0, side * 0.02, 0.0)) @ Matrix.Rotation(math.radians(side * 36.0), 4, 'Y') @ facing @ Matrix.Translation((0.0, 0.0, -middle)))
+            made = P.join([made, other], name)
+        return made
+    return build
+
+
+def spear():
+    """The spear; in the icon its haft is cut short, or it would be a thin line across the square."""
+    made = forged("Spear")()
+    if MODE == "icon":
+        for vertex in made.data.vertices:
+            if vertex.co.z < 0.58:
+                vertex.co.z = 0.58 + (vertex.co.z - 0.58) * 0.26
+    return made
+
+
 # --- Armor -------------------------------------------------------------------------------------------
 
 def _worn(name):
@@ -237,7 +274,57 @@ def build_talisman():
     return finish("Talisman", [paint(disc, "stone"), paint(cord, "leather_dark")] + [paint(r, "gem_red") for r in rune])
 
 
-WEAPONS = ("Sword", "Axe", "Staff", "Dagger")
+# --- Runes -------------------------------------------------------------------------------------------
+
+# Each bough's letter as strokes on a face from -1 to 1: ur (the aurochs, strength), kaun (the torch), thurs (the
+# giant, the thunderer's foe) and perth (what's hidden).
+LETTERS = {
+    "might": [((-0.42, -0.95), (-0.42, 0.95)), ((-0.42, 0.95), (0.42, 0.45)), ((0.42, 0.45), (0.42, -0.95))],
+    "fire": [((0.38, 0.9), (-0.36, 0.0)), ((-0.36, 0.0), (0.38, -0.9))],
+    "storm": [((-0.32, -0.98), (-0.32, 0.98)), ((-0.32, 0.5), (0.4, 0.02)), ((0.4, 0.02), (-0.32, -0.46))],
+    "shadow": [((-0.36, -0.95), (-0.36, 0.95)), ((-0.36, 0.95), (0.08, 0.52)), ((0.08, 0.52), (0.44, 0.92)),
+               ((-0.36, -0.95), (0.08, -0.52)), ((0.08, -0.52), (0.44, -0.92))],
+}
+RUNE_SIZE = (0.062, 0.017, 0.078)
+
+
+def rune(bough):
+    """A flat river stone, no two alike, the bough's letter cut into its face with light in the cuts."""
+    def build():
+        rng = random.Random(bough)
+        stone = sphere("stone", 1.0, segments=96)
+        shift = Vector([rng.uniform(-20.0, 20.0) for _ in range(3)])
+        for vertex in stone.data.vertices:
+            way = vertex.co.normalized()
+            # Nearer a rounded slab than a ball, its edge uneven and its face slightly worn.
+            slab = Vector((way.x, math.copysign(min(abs(way.y) * 2.1, 1.0) ** 0.8, way.y), way.z))
+            edge = 1.0 + 0.10 * noise.noise(Vector((way.x, 0.0, way.z)) * 1.4 + shift) + 0.03 * noise.noise(way * 4.5 + shift)
+            chip = max(0.0, noise.noise(way * 2.6 - shift) - 0.32) * 0.35
+            face = 1.0 + 0.07 * noise.noise(way * 3.2 + shift) + 0.02 * noise.noise(way * 14.0 + shift)
+            vertex.co = Vector((slab.x * RUNE_SIZE[0] * (edge - chip), slab.y * RUNE_SIZE[1] * face, slab.z * RUNE_SIZE[2] * (edge - chip)))
+        cuts, lights = [], []
+        for k, ((x0, z0), (x1, z1)) in enumerate(LETTERS[bough]):
+            begin, end = Vector((x0 * 0.040, 0.0, z0 * 0.046)), Vector((x1 * 0.040, 0.0, z1 * 0.046))
+            middle, length = (begin + end) / 2.0, (end - begin).length
+            turn = math.atan2(end.x - begin.x, end.z - begin.z)
+            for parts, wide, deep, at in ((cuts, 0.0125, 0.016, -0.0170), (lights, 0.0064, 0.0016, -0.0092)):
+                part = box(f"cut{k}", (wide, deep, length + wide * 0.7), location=(middle.x, at + k * 0.00023, middle.z), rotation=(0.0, turn, 0.0))
+                parts.append(part)
+        for part in cuts:
+            P.select_only(part)
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+            carve = stone.modifiers.new("carve", 'BOOLEAN')
+            carve.operation = 'DIFFERENCE'
+            carve.solver = 'MANIFOLD'
+            carve.object = part
+        P.apply_modifiers(stone)
+        for part in cuts:
+            bpy.data.objects.remove(part)
+        return finish("Rune_" + bough, [paint(stone, "rune_stone")] + [paint(light, "rune_" + bough) for light in lights])
+    return build
+
+
+WEAPONS = ("Sword", "Axe", "Spear", "Daggers")
 HELMETS = ("Circlet", "Cap", "Coif", "Warhat", "Helm", "Barbute", "Sallet", "Greathelm", "Hornhelm", "Wolfhead")
 CHESTS = ("Tunic", "Gambeson", "Robe", "Furs", "Brigandine", "Scalemail", "Hauberk", "Lamellar", "Cuirass", "Plate")
 GLOVES = ("Bracers", "Gloves", "Cuffs", "Vambraces", "Gauntlets")
@@ -245,10 +332,12 @@ BOOTS = ("Boots", "Furboots", "Greaves", "Treads", "Sabatons")
 CLOAKS = ("Cloak", "Mantle", "Drape", "Shroud", "Bearskin")
 ARMOR = HELMETS + CHESTS + GLOVES + BOOTS + CLOAKS
 CHARMS = ("Charm", "Ring", "Amulet", "Talisman")
+RUNES = tuple("rune_" + bough for bough in LETTERS)
 BUILDERS = {
-    "Sword": forged("Sword"), "Axe": forged("Axe"), "Staff": forged("Staff"), "Dagger": forged("Dagger"),
+    "Sword": forged("Sword"), "Axe": pair("Axe", 0.14), "Spear": spear, "Daggers": pair("Daggers", 0.15),
     **{name: _worn(name) for name in ARMOR},
     "Charm": build_charm, "Ring": build_ring, "Amulet": build_amulet, "Talisman": build_talisman,
+    **{"rune_" + bough: rune(bough) for bough in LETTERS},
 }
 
 
@@ -315,7 +404,7 @@ def _icon_material(name):
         links.new(rough.outputs["Result"], shader.inputs["Roughness"])
         bump.inputs["Strength"].default_value = 0.08
         links.new(scratches.outputs["Fac"], bump.inputs["Height"])
-    elif name.startswith("leather") or name in ("bone", "stone"):
+    elif name.startswith("leather") or name in ("bone", "stone", "rune_stone"):
         grain = nodes.new("ShaderNodeTexVoronoi")
         grain.inputs["Scale"].default_value = 220.0 if name.startswith("leather") else 60.0
         links.new(coords.outputs["Object"], grain.inputs["Vector"])
@@ -335,9 +424,9 @@ def _icon_material(name):
         links.new(darken.outputs[2], tint.inputs[6])
         tint.inputs[7].default_value = (color[0] * 1.5, color[1] * 1.4, color[2] * 1.3, 1.0)
         base = tint
-    elif name.startswith("gem"):
+    elif name.startswith(("gem", "rune_")):
         shader.inputs["Emission Color"].default_value = (*color, 1.0)
-        shader.inputs["Emission Strength"].default_value = 2.0
+        shader.inputs["Emission Strength"].default_value = 2.0 if name.startswith("gem") else 0.9
         shader.inputs["Coat Weight"].default_value = 1.0
     links.new(base.outputs[2], shader.inputs["Base Color"])
     return mat
@@ -349,27 +438,48 @@ def _icon_pose(name, obj):
     """How the item lies in its icon: weapons slanted corner to corner, the rest turned a little to
     show their shape, all seen from the front and a little above."""
     if name in WEAPONS:
-        obj.rotation_euler = Euler((0.0, math.radians(-45.0), 0.0))
+        obj.rotation_euler = Euler((0.0, 0.0 if name in ("Axe", "Daggers") else math.radians(-45.0), 0.0))
     elif name in BOOTS:
         obj.rotation_euler = Euler((0.0, 0.0, math.radians(-35.0)))
     elif name in CHARMS:
         obj.rotation_euler = Euler((math.radians(-10.0), 0.0, math.radians(-15.0)))
+    elif name in RUNES:
+        obj.rotation_euler = Euler((math.radians(-14.0), math.radians(8.0), math.radians(-20.0)))
     elif name in GLOVES:
         obj.rotation_euler = Euler((math.radians(-12.0), 0.0, math.radians(-10.0)))
     else:
         obj.rotation_euler = Euler((0.0, 0.0, math.radians(-22.0)))
 
 
+def _finish_icon(path):
+    """Deepens a rendered icon's darks and lights, as the powers' pictures have them, and lays a soft shadow under it."""
+    image = bpy.data.images.load(path)
+    size = image.size[0]
+    pixels = np.empty(size * size * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    bpy.data.images.remove(image)
+    pixels = pixels.reshape(size, size, 4)[::-1].copy()
+    light = pixels[..., :3]
+    pixels[..., :3] = np.clip(light + (light * light * (3.0 - 2.0 * light) - light) * 0.55, 0.0, 1.0) * pixels[..., 3:]
+    shadow = np.clip(np.roll(blur(pixels[..., 3], 26.0), 10, axis=0) * 0.75, 0.0, 1.0)
+    pixels[..., 3] += (1.0 - pixels[..., 3]) * shadow
+    small = halve(pixels, OVER)
+    small[..., :3] /= np.maximum(small[..., 3:], 1e-3)
+    write_png(path, (np.clip(small, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8))
+
+
 def render_icon(name, obj):
-    """The item alone in the dark, lit warm from the upper left with a cold light behind it, its
-    whole shape filling the square."""
+    """The item alone in the dark, in the light of the interface's pictures: a warm lamp from the upper left and a
+    cold moon from the lower right. Its shape fills the square."""
     scene = bpy.context.scene
     _icon_pose(name, obj)
     bpy.context.view_layer.update()
-    corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
-    low = Vector((min(c.x for c in corners), min(c.y for c in corners), min(c.z for c in corners)))
-    high = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
-    middle = (low + high) / 2.0
+    mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", points)
+    turned = np.asarray(obj.matrix_world, dtype=np.float32)
+    points = points.reshape(-1, 3) @ turned[:3, :3].T + turned[:3, 3]
+    middle = Vector((points.min(axis=0) + points.max(axis=0)) / 2.0)
     tilt = math.radians(16.0)
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     camera.data.type = 'ORTHO'
@@ -380,16 +490,17 @@ def render_icon(name, obj):
     scene.collection.objects.link(camera)
     scene.camera = camera
     bpy.context.view_layer.update()
-    # Fit: the box's corners in the camera's view, with a margin.
-    view = camera.matrix_world.inverted()
-    spread = 0.0
-    for corner in corners:
-        local = view @ corner
-        spread = max(spread, abs(local.x), abs(local.y))
-    camera.data.ortho_scale = spread * 2.0 * 1.14
-    for light_name, location, energy, color, size in (("key", (-2.0, -3.0, 4.0), 900.0, (1.0, 0.86, 0.7), 3.0),
-                                                       ("rim", (2.5, 3.0, 2.0), 700.0, (0.55, 0.65, 1.0), 2.0),
-                                                       ("fill", (3.0, -3.5, 0.5), 150.0, (1.0, 0.95, 0.9), 4.0)):
+    # What the camera sees of it, in the middle and with a margin.
+    view = np.asarray(camera.matrix_world.inverted(), dtype=np.float32)
+    seen = points @ view[:2, :3].T + view[:2, 3]
+    low, high = seen.min(axis=0), seen.max(axis=0)
+    aside = camera.matrix_world.to_3x3() @ Vector((*((low + high) / 2.0), 0.0))
+    camera.location += aside
+    camera.data.ortho_scale = float((high - low).max()) * 1.12
+    for light_name, location, energy, color, size in (("lamp", (-3.0, -2.2, 3.4), 1300.0, (1.0, 0.82, 0.62), 1.8),
+                                                       ("moon", (3.4, 0.8, -1.6), 480.0, (0.42, 0.56, 1.0), 1.6),
+                                                       ("rim", (2.0, 3.4, 2.6), 620.0, (0.62, 0.72, 1.0), 1.4),
+                                                       ("front", (0.6, -4.0, 2.4), 300.0, (0.95, 0.94, 1.0), 5.0)):
         light = bpy.data.objects.new(light_name, bpy.data.lights.new(light_name, 'AREA'))
         light.data.energy = energy
         light.data.color = color
@@ -399,20 +510,21 @@ def render_icon(name, obj):
         scene.collection.objects.link(light)
     world = bpy.data.worlds.new("world")
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.3, 0.29, 0.28, 1.0)
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.075, 0.075, 0.085, 1.0)
     world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.0
     scene.world = world
-    P.setup_cycles(96)
+    P.setup_cycles(48)
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True
-    scene.render.resolution_x = ICON_SIZE
-    scene.render.resolution_y = ICON_SIZE
+    scene.render.resolution_x = ICON_SIZE * OVER
+    scene.render.resolution_y = ICON_SIZE * OVER
     scene.view_settings.view_transform = 'AgX'
     scene.view_settings.look = 'AgX - Medium High Contrast'
     path = ICONS % name.lower()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
+    _finish_icon(path)
     print("ICON", path)
 
 
