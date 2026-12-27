@@ -26,18 +26,40 @@ func _ready() -> void:
 	hide()
 
 
-## Fills the control list with the player's ability names and keys.
 func setup(player: Player) -> void:
 	_player = player
-	_add_line("WASD", "Move; your character faces the mouse")
-	_add_line("AUTO", "Sword Swing: a quarter-circle slash at the nearest enemy")
-	for i in player.abilities.size():
-		var ability := player.abilities[i]
-		_add_line(UiKit.key_name(Player.ABILITY_ACTIONS[i]), ability.display_name if ability else "Empty slot")
-	_add_line("GATE", "Stand inside for 3 s without taking damage to escape")
+
+
+## Fills the control list with the player's ability names and keys, as they are now.
+func _list_controls() -> void:
+	UiKit.clear(_controls)
+	var player := _player
+	_add_line("WASD", "Move; your character faces the way it goes and turns to the mouse to strike")
+	if Settings.mouse_walk:
+		_add_line(UiKit.key_name(Player.WALK_ACTION), "Hold to walk to the mouse")
+	_add_line("Left click", "Attack toward the mouse; hold for the whole chain, its third blow is the hardest")
+	_add_line(UiKit.key_name(Player.SPECIAL_ACTION), "%s, the special move of the weapon in your hand" % player.special.display_name)
+	# Dev mode (temporary): every power has a slot then, too many to list one by one.
+	var last := player.abilities.size() - 1
+	if last >= Player.ABILITY_ACTIONS.size():
+		_add_line("1 to %s" % UiKit.key_name(Player.action_for(last)), "Every power, from left to right on the bar")
+	else:
+		for i in player.abilities.size():
+			var ability := player.abilities[i]
+			_add_line(UiKit.key_name(Player.action_for(i)), ability.display_name if ability else "Empty slot")
+	_add_line(UiKit.key_name(Player.DODGE_ACTION), "Dodge: roll the way you move (back when standing still); nothing hurts you mid-roll")
+	if player.dash:
+		_add_line(UiKit.key_name(Player.DASH_ACTION), "%s: dash toward the mouse, hitting enemies on the way" % player.dash.display_name)
+	_add_line(UiKit.key_name(Player.POTION_ACTION), "Drink a healing potion")
+	_add_line(UiKit.key_name("inventory"), "Inventory: your gear, the bag and boons waiting to be picked")
+	_add_line("The gate", "Stand inside for 3 s without taking damage to escape")
 	_add_line(UiKit.key_name("pause"), "Pause and resume")
 	if OS.is_debug_build():
-		_add_line("SHIFT+T", "Test: skip ahead 1 minute")
+		_add_line("Shift+T", "Test: skip ahead 1 minute")
+	# Dev mode (temporary)
+	if Settings.dev_mode:
+		_add_line("Z", "Dev mode: the next kind of weapon in your hand (they're all in your bag)")
+		_add_line("M", "Dev mode: sound off and on")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -55,10 +77,12 @@ func _on_visibility_changed() -> void:
 		return
 	_show_page(_menu)
 	if _player:
-		_run_info.text = "%s   ·   Level %d   ·   %d kills" % [UiKit.format_time(Game.run_time), _player.level, Game.kills]
+		_run_info.text = "%s in, level %d, %s" % [UiKit.format_time(Game.run_time), _player.level, UiKit.count_text(Game.kills, "kill", "kills")]
 
 
 func _show_page(page: Control) -> void:
+	if page == _controls_page:
+		_list_controls()
 	for each: Control in [_menu, _settings_page, _controls_page]:
 		each.visible = each == page
 
@@ -83,24 +107,22 @@ func _ask_withdraw() -> void:
 
 func _build() -> void:
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.015, 0.015, 0.78)
-	UiKit.place(dim, Vector4(0, 0, 1, 1), Vector4.ZERO)
+	dim.color = Color(0.012, 0.01, 0.012, 0.8)
+	UiKit.fill(dim)
 	add_child(dim)
 
 	var center := CenterContainer.new()
-	UiKit.place(center, Vector4(0, 0, 1, 1), Vector4.ZERO)
+	UiKit.fill(center)
 	UiTheme.use_on(center)
 	add_child(center)
 
-	var panel := UiKit.plate(UiTheme.GOLD, 30.0)
+	var panel := UiKit.plate(38.0)
 	panel.custom_minimum_size.x = PANEL_WIDTH
 	center.add_child(panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	panel.add_child(column)
-	var title := UiKit.title("Paused", 46)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
+	UiKit.name_panel(panel, "Paused")
 	_run_info = UiKit.label("", 17, UiTheme.TEXT_DIM)
 	_run_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_run_info)
@@ -109,26 +131,26 @@ func _build() -> void:
 	_menu = VBoxContainer.new()
 	_menu.add_theme_constant_override("separation", 10)
 	column.add_child(_menu)
-	var resume := UiKit.big_button("Resume", "play-button", UiTheme.Kind.PRIMARY, 22)
-	resume.custom_minimum_size.y = 58
+	var resume := UiKit.button("Resume", UiTheme.Kind.PRIMARY, 26)
+	resume.custom_minimum_size.y = 62
 	resume.pressed.connect(toggle_requested.emit)
 	_menu.add_child(resume)
-	var settings := UiKit.icon_button("Settings", "cog", UiTheme.Kind.SECONDARY, 18)
-	settings.custom_minimum_size.y = 46
+	var settings := UiKit.button("Settings", UiTheme.Kind.SECONDARY, 20)
+	settings.custom_minimum_size.y = 48
 	settings.pressed.connect(func() -> void: _show_page(_settings_page))
 	_menu.add_child(settings)
-	var controls := UiKit.icon_button("Controls", "keyboard", UiTheme.Kind.SECONDARY, 18)
-	controls.custom_minimum_size.y = 46
+	var controls := UiKit.button("Controls", UiTheme.Kind.SECONDARY, 20)
+	controls.custom_minimum_size.y = 48
 	controls.pressed.connect(func() -> void: _show_page(_controls_page))
 	_menu.add_child(controls)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
 	_menu.add_child(gap)
-	var withdraw := UiKit.icon_button("Withdraw from Run", "exit-door", UiTheme.Kind.DANGER, 17, UiTheme.DANGER)
-	withdraw.custom_minimum_size.y = 44
+	var withdraw := UiKit.button("Withdraw from the run", UiTheme.Kind.DANGER, 19)
+	withdraw.custom_minimum_size.y = 46
 	withdraw.pressed.connect(_ask_withdraw)
 	_menu.add_child(withdraw)
-	var note := UiKit.label("Withdrawing counts as a loss: your equipped gear is gone.", 14, UiTheme.TEXT_MUTED)
+	var note := UiKit.label("Withdrawing counts as a loss: your equipped gear is gone.", 15, UiTheme.TEXT_MUTED)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu.add_child(note)
 
@@ -149,8 +171,8 @@ func _build() -> void:
 func _page(heading_text: String) -> VBoxContainer:
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 14)
-	page.add_child(UiKit.heading(heading_text, 18))
-	var back := UiKit.button("Back", UiTheme.Kind.SECONDARY, 16)
+	page.add_child(UiKit.heading(heading_text, 24))
+	var back := UiKit.button("Back", UiTheme.Kind.SECONDARY, 18)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	back.custom_minimum_size.x = 160
 	back.pressed.connect(func() -> void: _show_page(_menu))
@@ -161,8 +183,8 @@ func _page(heading_text: String) -> VBoxContainer:
 func _add_line(key: String, description: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
-	var key_label := UiKit.title(key, 16, UiTheme.GOLD, false, 700)
-	key_label.custom_minimum_size.x = 90
+	var key_label := UiKit.title(key, 17, UiTheme.EMBER)
+	key_label.custom_minimum_size.x = 104
 	key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(key_label)
 	var text := UiKit.wrapped(description, 17, UiTheme.TEXT)

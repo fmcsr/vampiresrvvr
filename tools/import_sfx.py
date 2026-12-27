@@ -56,7 +56,6 @@ SFX = {
     "soul_chain": [("artisticdude", "inventory/chainmail1.wav"), ("kenney_rpg", "metalLatch.ogg")],
     "frost_nova": [("rd_hits", "bfh1_glass_breaking_02.ogg"), ("rd_hits", "bfh1_glass_breaking_05.ogg"),
                    ("rd_hits", "bfh1_glass_breaking_01.ogg")],
-    "bone_shield": [("artisticdude", "inventory/beads.wav"), ("rd_hits", "bfh1_wood_hit_01.ogg")],
     "slam": [("rd_100", "slam_02.ogg"), ("rd_100", "slam_03.ogg")],
     "war_cry": [("rd_creature", "roar_02.ogg"), ("rd_creature", "troll_02.ogg")],
     "thunder": [("rd_100", "explosion.ogg")],

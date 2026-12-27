@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://shaders/lava.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://textures/lava/lava_relief.png" id="2_relief"]
+[ext_resource type="Texture2D" path="res://textures/lava/lava_heat.png" id="3_heat"]
+[ext_resource type="Texture2D" path="res://materials/fortress/noise_fbm.tres" id="4_noise"]
+
+[resource]
+shader = ExtResource("1_shader")
+shader_parameter/relief = ExtResource("2_relief")
+shader_parameter/heat_map = ExtResource("3_heat")
+shader_parameter/noise = ExtResource("4_noise")
+shader_parameter/channel = true
+shader_parameter/tile = 5.0
+shader_parameter/flow = 0.14

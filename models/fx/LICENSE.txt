@@ -1,0 +1,2 @@
+The powers' shapes (kit.gltf: rocks, slabs of earth, ice, splinters, an arrow and a hook) are made for this game in
+Blender (art/blender/fx_kit.py).

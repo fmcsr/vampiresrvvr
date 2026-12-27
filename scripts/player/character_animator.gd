@@ -1,146 +1,304 @@
 class_name CharacterAnimator
 extends AnimationTree
-## Animation tree for a KayKit character (they all share one rig and animation names), built in
-## code. Three layers on top of each other:
-## - locomotion: a 2D blend space of idle, running forward and backward and strafing, so the
-##   character can face the mouse while moving any way;
-## - upper body: one-shot actions on the spine, arms and head (sword swings, casts, flinches)
-##   that play while the legs keep running;
-## - full body: one-shot actions (dodges, leaps) and held poses (the Whirlwind spin, death).
-## Add it as a child of the model's root (next to its AnimationPlayer) and call setup().
+## Animation tree for the hero (models/hero/hero.gltf, the Universal Animation Library rig), built in
+## code. The hero runs the way it faces, but strikes toward the mouse even as it runs elsewhere, so it has a
+## run for each of eight directions (art/blender/hero_moves.py): the hips turn half way toward the way it goes
+## and the chest stays on the mouse. Layers on top of each other:
+## - locomotion: the guard and the eight runs of the weapon in hand (set_weapon()), blended by the way the
+##   hero moves;
+## - upper body: strikes, casts and flinches on the spine, arms and head. Standing still, the hips and
+##   legs join in (the step into a strike, the crouch of a cast); running, they keep running;
+## - full body: a roll, a dash, a leap, a special move;
+## - held: death, which plays once and stays down.
+## HeroPose smooths the seams between them and keeps his feet where they stand as he turns. Clip names are the
+## game's own (hero.py exports them under these names). Add it as a child of the model's root (next to its AnimationPlayer) and call setup().
 
-const UPPER_BONES: Array[String] = ["spine", "chest", "head", "upperarm.l", "lowerarm.l", "wrist.l", "hand.l",
-		"handslot.l", "upperarm.r", "lowerarm.r", "wrist.r", "hand.r", "handslot.r", "elbowIK.l", "handIK.l",
-		"elbowIK.r", "handIK.r"]
-const LOOPED: Array[StringName] = [&"Idle", &"Running_A", &"Running_Strafe_Left", &"Running_Strafe_Right",
-		&"2H_Melee_Attack_Spinning"]
-## Ground speed (m/s) at which the run cycle's feet don't slide, for a model at scale 1.
-const RUN_ANIMATION_SPEED := 6.0
-const HOLD_FADE_PER_SECOND := 10.0
+## The upper-body moves have this bone and everything above it.
+const UPPER_ROOT_BONE := "spine_01"
+## The weapons he stands and runs with each their own way (clip_of()).
+const WEAPONS: Array[String] = ["Sword", "Axe", "Spear", "Daggers"]
+## The runs and the way each goes (x = right, y = ahead).
+const RUNS: Dictionary[StringName, Vector2] = {
+	&"Run_F": Vector2(0.0, 1.0), &"Run_FR": Vector2(0.7071, 0.7071), &"Run_R": Vector2(1.0, 0.0), &"Run_BR": Vector2(0.7071, -0.7071),
+	&"Run_B": Vector2(0.0, -1.0), &"Run_BL": Vector2(-0.7071, -0.7071), &"Run_L": Vector2(-1.0, 0.0), &"Run_FL": Vector2(-0.7071, 0.7071),
+}
+## Ground speed (m/s) at which the runs' feet don't slide, in the game's scale (hero_moves.py's RUN_SPEED).
+const RUN_ANIMATION_SPEED := 6.5
+## Moves his left hand has to be empty for.
+const EMPTY_LEFT_HAND: Array[StringName] = [&"Bow", &"Cast_Shoot", &"Cast_Raise", &"Drink"]
+## How quickly the legs follow the way the hero moves (higher is snappier), and how quickly they join a
+## strike once it stands (per second).
+const LOCOMOTION_SHARPNESS := 16.0
+const STANCE_PER_SECOND := 9.0
+## How long (s) one move takes to melt into the next: into a strike, out of one, and to and from the
+## whole-body moves.
+const SOFT_STRIKE := 0.07
+const SOFT_OUT := 0.2
+const SOFT_FULL := 0.08
 
-var _model_scale := 1.0
-var _upper_animation: AnimationNodeAnimation
-var _full_animation: AnimationNodeAnimation
-var _hold_animation: AnimationNodeAnimation
-var _hold_target := 0.0
-var _hold_amount := 0.0
+## The move on a layer: its clip, how far in it is (s), how fast it plays, and its length (0: none).
+class Move:
+	var clip: AnimationNodeAnimation
+	var seeks: Array[StringName] = []
+	var time := 0.0
+	## The time the pose shows this frame.
+	var shown := 0.0
+	var speed := 1.0
+	var length := 0.0
+	## How long (s) it takes to melt into what comes after it.
+	var soft := SOFT_OUT
+	## Stays at its end instead of giving way (death, a leap in the air).
+	var stays := false
+	## It goes no farther than this for now (s): a bow kept drawn.
+	var halt := INF
+
+	func playing() -> bool:
+		return length > 0.0
+
+## The kind of weapon in hand, and the clips he stands and runs with it by, under the sword's names.
+var _weapon := "Sword"
+var _ground: Dictionary[StringName, AnimationNodeAnimation] = {}
+var _upper := Move.new()
+var _lower_clip: AnimationNodeAnimation
+var _full := Move.new()
+var _held := Move.new()
 var _missing_warned: Dictionary = {}
+var _pose: HeroPose
+## Which way the legs go (x = right, y = ahead; length 0..1): asked for and shown.
+var _way := Vector2.ZERO
+var _way_shown := Vector2.ZERO
+var _pace := 1.0
+## 1 while the hero stands (its legs join its strikes) .. 0 while it runs.
+var _stance := 1.0
+## The slam that ends a leap starts in this many seconds (below 0: none), and its clip.
+var _slam_in := -1.0
+var _slam := &"Leap_Slam"
 
 
-## model_scale: the model's scale, so the run cycle matches the ground speed.
-func setup(model_scale := 1.0) -> void:
-	_model_scale = model_scale
+func setup(_model_scale := 1.0) -> void:
 	anim_player = NodePath("../AnimationPlayer")
+	callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	var player := get_node(anim_player) as AnimationPlayer
-	for name in LOOPED:
-		if player.has_animation(name):
-			player.get_animation(name).loop_mode = Animation.LOOP_LINEAR
+	_ground[&"Idle"] = _clip(&"Idle")
+	for name in RUNS:
+		_ground[name] = _clip(name)
+	for weapon in WEAPONS:
+		for name in _ground:
+			player.get_animation(clip_of(weapon, name)).loop_mode = Animation.LOOP_LINEAR
+	var skeleton := get_node(root_node).find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	_pose = HeroPose.new()
+	skeleton.add_child(_pose)
+	# Before the cloth, which hangs from the pose this leaves.
+	skeleton.move_child(_pose, 0)
+	var upper_paths: Array[NodePath] = []
+	var lower_paths: Array[NodePath] = []
+	_sort_bones(skeleton, upper_paths, lower_paths)
+
 	var tree := AnimationNodeBlendTree.new()
-
 	var locomotion := AnimationNodeBlendSpace2D.new()
-	locomotion.add_blend_point(_clip(&"Idle"), Vector2.ZERO, -1, &"idle")
-	locomotion.add_blend_point(_clip(&"Running_A"), Vector2(0.0, 1.0), -1, &"forward")
-	# No backward run in the set: the forward run played in reverse reads well from above.
-	var backward := _clip(&"Running_A")
-	backward.play_mode = AnimationNodeAnimation.PLAY_MODE_BACKWARD
-	locomotion.add_blend_point(backward, Vector2(0.0, -1.0), -1, &"backward")
-	locomotion.add_blend_point(_clip(&"Running_Strafe_Left"), Vector2(-1.0, 0.0), -1, &"left")
-	locomotion.add_blend_point(_clip(&"Running_Strafe_Right"), Vector2(1.0, 0.0), -1, &"right")
+	# All of them keep time together, shown or not, so the feet stay in step from one to the next.
+	locomotion.sync = true
+	for name in _ground:
+		locomotion.add_blend_point(_ground[name], RUNS.get(name, Vector2.ZERO), -1, name)
 	tree.add_node(&"Locomotion", locomotion)
-	tree.add_node(&"LocomotionSpeed", AnimationNodeTimeScale.new())
-	tree.connect_node(&"LocomotionSpeed", 0, &"Locomotion")
+	tree.add_node(&"Pace", AnimationNodeTimeScale.new())
+	tree.connect_node(&"Pace", 0, &"Locomotion")
 
-	_upper_animation = _clip(&"Idle")
-	tree.add_node(&"UpperClip", _upper_animation)
-	tree.add_node(&"UpperSpeed", AnimationNodeTimeScale.new())
-	tree.connect_node(&"UpperSpeed", 0, &"UpperClip")
-	var upper := AnimationNodeOneShot.new()
-	upper.fadein_time = 0.05
-	upper.fadeout_time = 0.15
-	upper.filter_enabled = true
-	for bone in UPPER_BONES:
-		upper.set_filter_path(NodePath("Rig/Skeleton3D:" + bone), true)
-	tree.add_node(&"Upper", upper)
-	tree.connect_node(&"Upper", 0, &"LocomotionSpeed")
-	tree.connect_node(&"Upper", 1, &"UpperSpeed")
-
-	_full_animation = _clip(&"Idle")
-	tree.add_node(&"FullClip", _full_animation)
-	tree.add_node(&"FullSpeed", AnimationNodeTimeScale.new())
-	tree.connect_node(&"FullSpeed", 0, &"FullClip")
-	var full := AnimationNodeOneShot.new()
-	full.fadein_time = 0.05
-	full.fadeout_time = 0.12
-	tree.add_node(&"Full", full)
-	tree.connect_node(&"Full", 0, &"Upper")
-	tree.connect_node(&"Full", 1, &"FullSpeed")
-
-	_hold_animation = _clip(&"Idle")
-	tree.add_node(&"HoldClip", _hold_animation)
-	tree.add_node(&"HoldSeek", AnimationNodeTimeSeek.new())
-	tree.connect_node(&"HoldSeek", 0, &"HoldClip")
-	tree.add_node(&"HoldSpeed", AnimationNodeTimeScale.new())
-	tree.connect_node(&"HoldSpeed", 0, &"HoldSeek")
-	tree.add_node(&"Hold", AnimationNodeBlend2.new())
-	tree.connect_node(&"Hold", 0, &"Full")
-	tree.connect_node(&"Hold", 1, &"HoldSpeed")
-	tree.connect_node(&"output", 0, &"Hold")
-
+	_upper.clip = _add_move(tree, &"Upper", &"Pace", upper_paths)
+	_lower_clip = _add_move(tree, &"Lower", &"Upper", lower_paths)
+	_upper.seeks = [&"parameters/UpperSeek/seek_request", &"parameters/LowerSeek/seek_request"]
+	_full.clip = _add_move(tree, &"Full", &"Lower")
+	_full.seeks = [&"parameters/FullSeek/seek_request"]
+	_held.clip = _add_move(tree, &"Held", &"Full")
+	_held.seeks = [&"parameters/HeldSeek/seek_request"]
+	tree.connect_node(&"output", 0, &"Held")
 	tree_root = tree
 	active = true
 
 
 func _process(delta: float) -> void:
-	_hold_amount = move_toward(_hold_amount, _hold_target, HOLD_FADE_PER_SECOND * delta)
-	set(&"parameters/Hold/blend_amount", _hold_amount)
+	if _slam_in >= 0.0:
+		_slam_in -= delta
+		if _slam_in < 0.0:
+			play_full(_slam)
+	_way_shown = _way_shown.lerp(_way, 1.0 - exp(-LOCOMOTION_SHARPNESS * delta))
+	_stance = move_toward(_stance, 0.0 if _way.length() > 0.1 else 1.0, STANCE_PER_SECOND * delta)
+	set(&"parameters/Locomotion/blend_position", _way_shown)
+	set(&"parameters/Pace/scale", lerpf(1.0, _pace, clampf(_way_shown.length() * 2.0, 0.0, 1.0)))
+	_run(_upper, delta)
+	_run(_full, delta)
+	_run(_held, delta)
+	var upper := 1.0 if _upper.playing() else 0.0
+	var stance := smoothstep(0.0, 1.0, _stance)
+	var whole := _full.playing() or _held.playing()
+	set(&"parameters/Upper/blend_amount", upper)
+	set(&"parameters/Lower/blend_amount", upper * stance)
+	set(&"parameters/Full/blend_amount", 1.0 if _full.playing() else 0.0)
+	set(&"parameters/Held/blend_amount", 1.0 if _held.playing() else 0.0)
+	_pose.upper = _upper.playing() and not whole
+	_pose.stands = stance if not whole else 0.0
+	_pose.busy = _upper.playing() and StrikeMoves.ALL.has(_upper.clip.animation)
+	advance(delta)
 
 
 ## direction: movement relative to where the model faces (x = right, y = forward), length 0..1;
 ## speed: ground speed in m/s, which sets how fast the feet move.
 func set_locomotion(direction: Vector2, speed: float) -> void:
-	set(&"parameters/Locomotion/blend_position", direction.limit_length(1.0))
-	var cycle := speed / (RUN_ANIMATION_SPEED * _model_scale) if direction.length() > 0.1 else 1.0
-	set(&"parameters/LocomotionSpeed/scale", clampf(cycle, 0.6, 2.2))
+	_way = direction.limit_length(1.0)
+	if _way.length() > 0.1:
+		_way = _way.normalized()
+		_pace = clampf(speed / RUN_ANIMATION_SPEED, 0.6, 1.7)
+	else:
+		_way = Vector2.ZERO
 
 
-## Plays an action on the upper body only; seconds > 0 fits the clip into that time.
-func play_upper(animation: StringName, seconds := 0.0) -> void:
-	if _fit(_upper_animation, &"parameters/UpperSpeed/scale", animation, seconds):
-		set(&"parameters/Upper/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+## Which way the legs go now (x = right, y = ahead).
+func way() -> Vector2:
+	return _way_shown
 
 
-## True while an upper-body action is playing.
-func is_upper_busy() -> bool:
-	return get(&"parameters/Upper/active")
+## The clip a hero with a weapon of that kind stands or runs by: "Idle" or one of RUNS, the sword's own names.
+static func clip_of(weapon: String, name: StringName) -> StringName:
+	return name if weapon == "Sword" else StringName("%s_%s" % [weapon, name])
 
 
-## Plays an action on the whole body (dodge, leap); seconds > 0 fits the clip into that time.
-func play_full(animation: StringName, seconds := 0.0) -> void:
-	if _fit(_full_animation, &"parameters/FullSpeed/scale", animation, seconds):
-		set(&"parameters/Full/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-
-
-## Holds a whole-body animation (looped or not) until release(), e.g. the Whirlwind spin or death.
-func hold(animation: StringName, speed := 1.0) -> void:
-	if not _has(animation):
+## The hero has a weapon of another kind in hand: he stands and runs with it its own way.
+func set_weapon(kind: String) -> void:
+	if kind == _weapon:
 		return
-	_hold_animation.animation = animation
-	set(&"parameters/HoldSpeed/scale", speed)
-	set(&"parameters/HoldSeek/seek_request", 0.0)
-	_hold_target = 1.0
+	_weapon = kind
+	for name in _ground:
+		_ground[name].animation = clip_of(kind, name)
+	_pose.soften(SOFT_OUT)
 
 
-func release() -> void:
-	_hold_target = 0.0
+## The move under way needs his left hand empty.
+func uses_left_hand() -> bool:
+	return _upper.playing() and not _full.playing() and _upper.clip.animation in EMPTY_LEFT_HAND
 
 
-func _fit(clip: AnimationNodeAnimation, scale_parameter: StringName, animation: StringName, seconds: float) -> bool:
+## Plays a move on the upper body (and the legs, standing still); seconds > 0 fits the clip into that
+## time.
+func play_upper(animation: StringName, seconds := 0.0) -> void:
+	if _start(_upper, animation, seconds):
+		_lower_clip.animation = animation
+		_pose.soften(SOFT_STRIKE)
+
+
+## The same at a multiple of the clip's own speed (a strike of the chain).
+func play_strike(animation: StringName, speed := 1.0) -> void:
+	play_upper(animation)
+	_upper.speed = speed
+
+
+## Keeps an upper-body move from going on past `at` (s of its clip) while it's under way; INF lets it go on.
+func halt_upper(animation: StringName, at: float) -> void:
+	if _upper.playing() and _upper.clip.animation == animation:
+		_upper.halt = at
+
+
+## True while an upper-body move is playing.
+func is_upper_busy() -> bool:
+	return _upper.playing()
+
+
+## How far in a move is (s of its clip) in the pose shown this frame, whichever part of him plays it; below 0
+## when it isn't under way.
+func time_in(animation: StringName) -> float:
+	for move: Move in [_held, _full, _upper]:
+		if move.playing() and move.clip.animation == animation:
+			return move.shown
+	return -1.0
+
+
+## Plays a move on the whole body (dodge, dash); seconds > 0 fits the clip into that time. stays: it
+## holds its last pose until another one starts or stop_full().
+func play_full(animation: StringName, seconds := 0.0, stays := false) -> void:
+	if _start(_full, animation, seconds):
+		_full.stays = stays
+		_slam_in = -1.0
+		_pose.soften(SOFT_FULL)
+
+
+func stop_full() -> void:
+	_slam_in = -1.0
+	if _full.playing():
+		_full.length = 0.0
+		_pose.soften(SOFT_OUT)
+
+
+## A leap that lands in landing seconds: up from a crouch, then the slam. moves is which one: &"Leap" has the
+## weapon overhead and brings its blade down as the hero lands, &"Stomp" comes down with both feet and a fist.
+func play_leap(landing: float, moves := &"Leap") -> void:
+	var up := StringName(moves + "_Up")
+	var slam_in := maxf(landing - StrikeMoves.SLAM_HIT, 0.05)
+	play_full(up, minf(slam_in, _length(up)), true)
+	_slam = StringName(moves + "_Slam")
+	_slam_in = slam_in
+
+
+## A move on the whole body plays out like a strike does: the legs may run, and the next strike or cast cuts it off.
+func let_go_full() -> void:
+	if not _full.playing():
+		return
+	var time := _full.time
+	play_upper(_full.clip.animation)
+	_upper.time = time
+	_upper.shown = time
+	_full.length = 0.0
+	_pose.soften(SOFT_OUT)
+
+
+## Plays a whole-body animation over all the others that stays at its end: death.
+func hold(animation: StringName) -> void:
+	if _start(_held, animation, 0.0):
+		_held.stays = true
+		_pose.soften(SOFT_FULL)
+
+
+## What's held; &"" for nothing.
+func held_clip() -> StringName:
+	return _held.clip.animation if _held.playing() else &""
+
+
+## Moves a layer's move on; one that's over gives way to what's under it.
+func _run(move: Move, delta: float) -> void:
+	if not move.playing():
+		return
+	move.time = minf(move.time, move.halt)
+	if move.time >= move.length:
+		if move.stays:
+			move.time = move.length
+		else:
+			move.length = 0.0
+			_pose.soften(move.soft)
+			return
+	for seek in move.seeks:
+		set(seek, move.time)
+	move.shown = move.time
+	move.time += delta * move.speed
+
+
+func _start(move: Move, animation: StringName, seconds: float) -> bool:
 	if not _has(animation):
 		return false
-	clip.animation = animation
-	var length := (get_node(anim_player) as AnimationPlayer).get_animation(animation).length
-	set(scale_parameter, length / seconds if seconds > 0.0 else 1.0)
+	move.clip.animation = animation
+	move.time = 0.0
+	move.shown = 0.0
+	move.length = _length(animation)
+	move.speed = move.length / seconds if seconds > 0.0 else 1.0
+	move.halt = INF
+	move.soft = SOFT_OUT
+	if _weapon != "Sword" and StrikeMoves.SETTLE.has(animation):
+		# What's left of it goes back to the sword's guard: he goes back to this weapon's instead.
+		move.soft = (move.length - StrikeMoves.SETTLE[animation]) / move.speed
+		move.length = StrikeMoves.SETTLE[animation]
+	move.stays = false
 	return true
+
+
+func _length(animation: StringName) -> float:
+	return (get_node(anim_player) as AnimationPlayer).get_animation(animation).length
 
 
 func _has(animation: StringName) -> bool:
@@ -150,6 +308,38 @@ func _has(animation: StringName) -> bool:
 		_missing_warned[animation] = true
 		push_warning("Missing animation: %s" % animation)
 	return false
+
+
+## Every bone of the skeleton: those from UPPER_ROOT_BONE up, and the rest (hips and legs).
+func _sort_bones(skeleton: Skeleton3D, upper: Array[NodePath], lower: Array[NodePath]) -> void:
+	var skeleton_path := get_node(root_node).get_path_to(skeleton)
+	var upper_root := skeleton.find_bone(UPPER_ROOT_BONE)
+	for bone in skeleton.get_bone_count():
+		var ancestor := bone
+		while ancestor != -1 and ancestor != upper_root:
+			ancestor = skeleton.get_bone_parent(ancestor)
+		var path := NodePath("%s:%s" % [skeleton_path, skeleton.get_bone_name(bone)])
+		if ancestor == upper_root:
+			upper.append(path)
+		else:
+			lower.append(path)
+
+
+## A layer over `below` that shows a clip on the bones given (none: all of them): the clip, the seek that
+## sets its time and the blend, named after the layer. Returns the clip.
+static func _add_move(tree: AnimationNodeBlendTree, layer: String, below: StringName, bones: Array[NodePath] = []) -> AnimationNodeAnimation:
+	var clip := _clip(&"Idle")
+	tree.add_node(layer + "Clip", clip)
+	tree.add_node(layer + "Seek", AnimationNodeTimeSeek.new())
+	tree.connect_node(layer + "Seek", 0, layer + "Clip")
+	var blend := AnimationNodeBlend2.new()
+	blend.filter_enabled = not bones.is_empty()
+	for path in bones:
+		blend.set_filter_path(path, true)
+	tree.add_node(layer, blend)
+	tree.connect_node(layer, 0, below)
+	tree.connect_node(layer, 1, layer + "Seek")
+	return clip
 
 
 static func _clip(animation: StringName) -> AnimationNodeAnimation:

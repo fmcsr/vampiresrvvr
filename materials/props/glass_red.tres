@@ -1,0 +1,13 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "glass_red"
+transparency = 1
+albedo_color = Color(0.6, 0.015, 0.02, 0.92)
+roughness = 0.08
+metallic_specular = 0.8
+emission_enabled = true
+emission = Color(0.8, 0.03, 0.02, 1)
+emission_energy_multiplier = 0.3
+rim_enabled = true
+rim = 0.5

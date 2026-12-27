@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/game_map.gd" id="1_map"]
+[ext_resource type="JSON" path="res://resources/maps/ash_fortress.json" id="2_layout"]
+[ext_resource type="PackedScene" path="res://models/blockout/ash_fortress.gltf" id="3_model"]
+
+[node name="AshFortress" type="Node3D"]
+script = ExtResource("1_map")
+layout = ExtResource("2_layout")
+
+[node name="Model" parent="." instance=ExtResource("3_model")]

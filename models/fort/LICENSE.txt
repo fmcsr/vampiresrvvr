@@ -1,0 +1,2 @@
+The walls, towers, gate, posts and stairs are pieces of "Modular Fort 01" by Rico Cilliers, from Poly Haven
+(https://polyhaven.com/a/modular_fort_01), CC0, taken apart by art/blender/fort_kit.py.

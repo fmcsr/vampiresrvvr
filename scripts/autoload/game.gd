@@ -4,16 +4,25 @@ extends Node
 
 ## Shows a short announcement on the HUD (e.g. "Surrounded!").
 signal announced(text: String)
+## The hero, or something he set off, did amount of damage to enemy (no more than it had health left).
+signal enemy_struck(enemy: Enemy, amount: float)
+## An enemy has died of a blow of element.
+signal enemy_fell(enemy: Enemy, element: Enemy.Element)
 ## Shakes the camera; strength ranges from 0 to 1.
 signal camera_shake_requested(strength: float)
+## Frames the camera partly on a point and zooms it out (the boss ring); see focus_camera().
+signal camera_focus_requested(point: Vector3, weight: float, zoom: float)
 
 var player: Player
+## The map: walls, lava, exit sites and the way around walls.
+var map: GameMap
 ## Root node that projectiles and effects are added to.
 var world: Node3D
 var pickups: PickupManager
+## Crates, barrels and urns that swings and powers smash.
+var breakables: BreakableManager
 var spawner: EnemySpawner
 var director: RunDirector
-var particles: ParticleBursts
 var damage_numbers: DamageNumbers
 ## Enemies currently alive in the scene.
 var enemies: Array[Enemy] = []
@@ -24,13 +33,18 @@ var kills := 0
 var _slow_left := 0.0
 
 
+func _exit_tree() -> void:
+	Pointer.let_go()
+
+
 func reset() -> void:
 	player = null
+	map = null
 	world = null
 	pickups = null
+	breakables = null
 	spawner = null
 	director = null
-	particles = null
 	damage_numbers = null
 	enemies.clear()
 	run_time = 0.0
@@ -56,6 +70,12 @@ func shake(strength: float) -> void:
 	camera_shake_requested.emit(strength)
 
 
+## The camera aims between the player and point (weight 0 = the player, 1 = point) and pulls back
+## by zoom (1 = normal distance). focus_camera(Vector3.ZERO, 0.0, 1.0) gives the normal camera back.
+func focus_camera(point: Vector3, weight: float, zoom: float) -> void:
+	camera_focus_requested.emit(point, weight, zoom)
+
+
 ## Hit-stop: slows time for a moment so a big hit lands harder (a boss dying slows longer and
 ## gentler). A call shorter than what is left of the current one is ignored. The countdown
 ## pauses with the game.
@@ -64,6 +84,12 @@ func hit_stop(duration: float, time_scale := 0.05) -> void:
 		return
 	_slow_left = duration
 	Engine.time_scale = time_scale
+
+
+## Time runs at its own speed again, whatever hit-stop was under way (the run has just ended in one).
+func end_hit_stop() -> void:
+	_slow_left = 0.0
+	Engine.time_scale = 1.0
 
 
 func nearest_enemy(origin: Vector3, max_distance: float) -> Enemy:
