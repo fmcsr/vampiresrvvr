@@ -14,7 +14,7 @@ Characters keep their size in the world; the camera decides how big they look. T
 | Skeleton | 1.9 m, thin |
 | Bone Giant | 3.2 m |
 | Bosses | about 4.5 m |
-| Running | 6.5 m/s (World of Warcraft's run speed for characters this size); a run cycle covers 6.5 m a second so the feet don't slide |
+| Running | 7 m/s; the run cycle is played at the pace he goes, so the feet don't slide |
 | Gates and breaches | at least 5 m wide and 4.6 m tall |
 | Walls | 4 to 6 m tall; walls between the camera and the hero (the south side) stand lower |
 | Courtyards | at least 24 m across |
@@ -31,6 +31,31 @@ When a layout grows or shrinks, only the plan grows (positions, distances, openi
 - **Dark base colors.** The game's exposure is high and the hero carries a torch: steel is about 0.1 to 0.2 (linear), dyed wool under 0.15, stone 0.2 to 0.35. Paler than that turns to plaster. Metal is 0.6 to 0.85 metallic, with a normal and a roughness map; a flat metal looks like plastic.
 - **Things run into the ground.** Heaps, mounds and trenches wear the ground's own shader; stones and posts get mud at the foot and shade under them.
 - **Fire makes the picture.** Warm light pools around fires, forges and lava against a cold moon; saturated color is kept for fire, the army's red, the powers and the loot.
+
+## Light
+
+Since 2026-12-25 the night is truly dark; what's worth seeing is lit by something in it.
+
+- **The hero carries his own light:** a warm circle that moves with him and throws shadows, and a small light on his clothes so he never sinks into the ground.
+- **Fires, forges and lava light what's around them.** The two nearest to him throw real shadows; the rest only light. Lava lights its banks from below.
+- **The moon is only a cold edge** on things, so walls and enemies outside the fires' reach show as dark shapes, not as nothing.
+- **Danger stays readable:** the warnings on the ground, the bosses' eyes and the powers shine by themselves.
+- A power's light belongs to its element: orange fire, pale blue ice, teal spirits, violet shadow, gold for the arrow and the wrath of heaven, red for blood.
+
+## The interface: dark red iron
+
+Since 2026-12-27, evening, the interface is iron stained dark red (the user's idea, after the carved metal menus of old strategy games; every shape is ours). Before it: brush strokes for two days, which read as pastel, then black iron and leather for an afternoon.
+
+- **Real things.** Frames, buttons and vessels are modelled, forged from iron and photographed; nothing is a flat shape with an outline. A button is a plate one could lift.
+- **One red.** Iron and glass are a dark, dried-blood red, never orange or bright. Buttons all have the same dark glass; a screen's main one is told by the knot at each of its ends, not by its color. Panels let a little of the world through.
+- **A northern smith's hand:** bands of two flat ribbons that wind round each other between two rails, square blocks with a cut pyramid at a frame's corners, knots, corners cut off at a slant. No gems, skulls, neon lines or pills; no square key patterns and no bright vermilion, which look Far Eastern.
+- **Fire answers the hand.** What's under the mouse or chosen glows in its grooves, like iron pulled from the coals.
+- **One frame at a time.** A panel has a frame; what's in it lies on plain shade.
+- **Few colors, each with one meaning:** bone for reading, ash for what's secondary, ember for what's chosen or under way, bright red for danger, gold only for coins, teal only for cores; the rarities and the boughs (Might gold, Fire orange, Storm blue, Shadow violet) keep theirs.
+- **A power's picture is the moment it strikes,** not a symbol; one subject, large, that still reads at 48 px. The hero shows from behind, in a hood or as a shadow, never with a face: he may be wearing any helmet.
+- **Type:** Texturina for titles, in sentence case; Alegreya Sans for everything else. No words in capitals.
+- **The camp is a place, not a menu.** The tabs lie over a living scene, shown as it is, and the trees are a real tree in it. The hero is never behind a panel where he's what one is looking at.
+- **The HUD's bar stands in the two lower corners** and leaves the middle to the fight: a glass in a thin ring, then what's big, then what's small, coming down toward the middle in steps. Both pieces are as long and mirror each other.
 
 ## Shapes (the painted kit)
 
@@ -65,9 +90,9 @@ The color lives in the texture; lighting only adds to it. Each piece is painted 
 | Collision | Added by the arena code, not part of the models |
 | Crevice shadows | Baked from the piece alone, so a piece looks right wherever it stands |
 
-## Lighting
+## Seeing the painted kit
 
-The run's current blue night pulls the paint toward lilac. The coming lighting pass is meant to keep the paint's colors: a darker, neutral-warm ambient light, a pale moon and warm fires. `tests/kit_gallery.tscn --lighting=painted` previews it; `--lighting=game` shows the current night.
+`tests/kit_gallery.tscn --lighting=painted` shows the kit in a darker, neutral-warm light that keeps the paint's colors; `--lighting=game` shows it in the game's night.
 
 ## Kits
 
