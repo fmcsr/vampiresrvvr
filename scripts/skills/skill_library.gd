@@ -203,13 +203,6 @@ const DASHES := {
 	"might": ["Crushing Dash", "Those in your way are knocked down, and the ground breaks where you stop."],
 }
 const FORMS: Array[String] = ["a", "b", "c"]
-## Powers that took another one's place, by the id older saves know.
-const REPLACED := {"bone_shield": "blood_bond", "ice_armor": "blood_bond", "sword_rain": "meteor_rain"}
-
-
-## The id a saved power goes by now.
-static func current_id(saved_id: String) -> String:
-	return REPLACED.get(saved_id, saved_id)
 
 
 ## True for the dash: it needs no slot.
@@ -274,10 +267,6 @@ static func form_title(skill_id: String, form: String) -> String:
 
 static func form_text(skill_id: String, form: String) -> String:
 	return SKILLS[skill_id]["forms"][FORMS.find(form)][1]
-
-
-static func has_forms(skill_id: String) -> bool:
-	return SKILLS[skill_id].has("forms")
 
 
 ## Creates the node that runs the power during a run.

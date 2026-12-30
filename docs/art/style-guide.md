@@ -59,6 +59,8 @@ Since 2026-12-27, evening, the interface is iron stained dark red (the user's id
 
 ## Shapes (the painted kit)
 
+The desert crypt, the one kit made this way, left the game on 2026-12-30 (it's in the git history, commit 4a4bd01). `painted.py` stays: the other scripts use its shapes and its baking.
+
 - **Chunky and heavy.** Thick columns on big plinths under wide capitals, oversized stones, generous bevels on every edge; no razor-sharp corners.
 - **Nothing perfectly straight or round.** Corners are pushed a few centimetres off, columns taper and bulge, round pieces have 8 to 12 sides, and pieces lean a little when they're placed.
 - **Shapes that read from the game camera** (20 m away, looking 55° down). Silhouettes and big masses matter; detail under about 10 cm doesn't show.
@@ -85,23 +87,7 @@ The color lives in the texture; lighting only adds to it. Each piece is painted 
 | Walls | 4 m long along X, ending flush at x = −2 and 2 m so they line up |
 | Faces | 25 to 500 per piece (props under 400) |
 | Texture | One per piece: 256 px for small rocks, 512 px for props and tiles, 1024 px for columns, walls and arches (about 128 px per metre) |
-| Export | glTF (`.gltf`, `.bin` and one PNG) into `models/painted/<kit>/`; Godot imports them as they are |
+| Export | glTF (`.gltf`, `.bin` and one PNG) into `models/<kit>/`; Godot imports them as they are |
 | Material in Godot | Lambert-wrap diffuse and no specular, so the paint isn't fought by shine; glowing parts (coals) use emission |
 | Collision | Added by the arena code, not part of the models |
 | Crevice shadows | Baked from the piece alone, so a piece looks right wherever it stands |
-
-## Seeing the painted kit
-
-`tests/kit_gallery.tscn --lighting=painted` shows the kit in a darker, neutral-warm light that keeps the paint's colors; `--lighting=game` shows it in the game's night.
-
-## Kits
-
-**desert_crypt** (first batch, 19 pieces) in `models/painted/desert_crypt/`:
-
-- columns: `column`, `column_broken_tall`, `column_broken_short`, `column_drum`
-- walls: `wall`, `wall_broken`
-- `arch`, `rubble_pile`, rocks: `rock_large`, `rock_medium`, `rock_small`
-- props: `urn`, `urn_broken`, `brazier`, `sarcophagus`, `obelisk_broken`
-- floor: `floor_tile`, `floor_tile_cracked`, `floor_tile_broken` (2 m tiles)
-
-The sand ground is not a piece: `shaders/painted_sand.gdshader` paints it in world space, so 200 m of sand never shows a repeating tile.

@@ -1,26 +1,10 @@
 # Art sources
 
-The hand-painted art is generated: Blender scripts build each piece, paint it, bake the paint into a texture and export it for Godot. The look and its rules are in the [style guide](../docs/art/style-guide.md). Godot ignores this folder (`.gdignore`); the results go to `models/painted/`.
+The art is generated: Blender scripts build each piece, give it its surface, bake what needs baking and export it for Godot. The look and its rules are in the [style guide](../docs/art/style-guide.md). Godot ignores this folder (`.gdignore`); the results go to `models/`, `textures/` and `ui/`.
 
-Needs [Blender](https://www.blender.org/download/) 5.2 (on macOS at `/Applications/Blender.app`). Baking uses Cycles on the GPU; the whole desert crypt kit takes about 20 seconds.
+Needs [Blender](https://www.blender.org/download/) 5.2 (on macOS at `/Applications/Blender.app`). Baking uses Cycles on the GPU.
 
-## Rebuilding a kit
-
-From the project folder, rebuild every piece of the desert crypt kit, or only the ones you name:
-
-```bash
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/desert_crypt_kit.py -- column arch
-```
-
-Then let Godot import the changes (open the editor, or run `godot --headless --path . --import`) and look at them in `tests/kit_gallery.tscn` (open it and press F6). For screenshots:
-
-```bash
-godot --path . --resolution 1600x900 res://tests/kit_gallery.tscn -- --no-save --screenshots=/absolute/folder --lighting=painted
-```
-
-`--check` (headless) only checks that every piece loads with its painted texture.
-
-Every piece has its own fixed random seed, so a rebuild gives the same piece unless its script changed.
+After a rebuild, let Godot import the changes: open the editor, or run `godot --headless --path . --import`. Every piece has its own fixed random seed, so a rebuild gives the same piece unless its script changed.
 
 ## Rebuilding the Ash Fortress
 
@@ -179,7 +163,7 @@ What hangs free (the panels, the sash's ends, the cloak, the scabbard) hangs on 
 
 ## Motion-captured walks
 
-The horde's and the bosses' walks come from [The 100STYLE Dataset](https://zenodo.org/records/8127870) by Ian Mason (CC BY 4.0: credit it wherever the game is shipped): about 20 hours of one actor walking and running in 100 styles, as BVH files. It isn't in the repo; download `100STYLE.zip` (1.5 GB) from the record and unzip it into `art/sources/100style/`, so the styles' folders are in `art/sources/100style/100STYLE/`.
+The horde's and the bosses' walks come from [The 100STYLE Dataset](https://zenodo.org/records/8127870) by Ian Mason (CC BY 4.0: credit it wherever the game is shipped): about 20 hours of one actor walking and running in 100 styles, as BVH files. It isn't in the repo; download `100STYLE.zip` (1.5 GB) from the record and unzip it into `art/sources/100style/`, so the styles' folders are in `art/sources/100style/100STYLE/`; the zip isn't needed after that.
 
 `blender/mocap.py` cuts a seamless in-place loop out of a file and retargets it onto the animation library's rig (both rest in a T-pose, so each bone takes the world-space turn its mocap joint makes; the hips' sway and bob scale with leg length). The model scripts call it: `MOCAP` in `skeleton.py` and `WALKS` in `bosses.py` name the style, the move (`FW` walking, `FR` running; `BW`, `BR`, `SW`, `SR`, `ID` too) and which cycle (`fastest`, `fast`, `typical`), and the export prints `WALK_CYCLE_SPEED`, the ground speed at which the feet don't slide: put it in the type's `walk_cycle_speed`. To look for a style or a cycle:
 
@@ -204,7 +188,6 @@ They use the same packs (see above), and the bosses and the horde's walks need t
 | Path | What it holds |
 |---|---|
 | `blender/painted.py` | The pipeline: shapes (block, lathe, drum, rock), palettes, the painted material, baking and glTF export |
-| `blender/desert_crypt_kit.py` | The desert crypt pieces, with each piece's palette and texture size |
 | `blender/ash_fortress.py` | The Ash Fortress map: its layout tables, the ground and the lava, where every piece, prop and rock stands, the colliders, and the export of its model and layout |
 | `blender/camp_kit.py` | The army's camp and the battlefield's dead, and the tools the ruins share: boards, poles, ropes, hung cloth, vertex-color occlusion, mud and stains |
 | `blender/heights.py` | The map's heights: tables of its terraces, stairs, river and high bridges, and how high the ground is anywhere (the game's `GroundField` does the same sums) |
@@ -244,10 +227,8 @@ They use the same packs (see above), and the bosses and the horde's walks need t
 | `blender/boss_gear.py` | What the bosses and the elites are made of: their surfaces (scans aged with rust, mud, blood and ash), a skull and hands of real bones, plate, mail, belts, chains and weapons, and cloth that falls over a posed body and follows it |
 | `blender/mocap.py` | Motion capture onto the rig: BVH reading, gait cycles, retargeting into seamless loops (100STYLE) |
 | `blender/props.py` | The chest (its lid on a hinge, gold inside), three clay urns, and the healing potion; their parts only name their material, which the game swaps for its own (`--export`, `--render <folder>`) |
-| `blender/items.py` | The forty-three kinds of item and the four runes: models for the game (`--export`) and icons rendered from them (`--icons`) |
+| `blender/items.py` | The sixty-five kinds of item and the four runes: models for the game (`--export`) and icons rendered from them (`--icons`) |
 | `blender/worn_items.py` | The armor among them: the hero's own clothes and plate taken off him |
 | `blender/horde_gear.py` | The skeletons' sword, dagger, axe, helm and hood, which `skeleton.py` rusts and tears |
 | `sources/` | Downloaded source packs the scripts build from (not committed) |
 | `build/` | Baked textures before export (not committed) |
-
-To add a piece, write a function that returns its objects (the first one gets painted; extra ones keep their own material, like the brazier's glowing coals) and list it in `PIECES` with a palette and a texture size.

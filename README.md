@@ -247,8 +247,6 @@ godot --headless --path . --fixed-fps 60 res://tests/smoke_test.tscn -- --no-sav
 | `weapons` | every kind of weapon: its card and its figures, how it rests in the hero's hands, and that its trait does what the card says |
 | `dev` | dev mode: the dev save (unlimited gold, cores and skill points, every kind of item owned; the real save comes back untouched), every power on its own key and the dash on Shift, every key fires, K goes through the kinds of weapon and L through their families, the sound is off and M turns it on and off |
 
-`tests/kit_gallery.tscn` shows the new hand-painted kit pieces under the game's camera, as a small ruin and as a labelled lineup (run it with F6; `--check` only verifies that every piece loads with its painted texture; see [art/README.md](art/README.md)).
-
 `tests/perf_test.tscn` is a separate benchmark: a crowd of the game's own enemies (`--count=200`) closes in on the hero in a real run, on its map and under its lights and camera, and it prints frame and render times, draw calls and triangles; `--fall=60 --way=fire` kills that many at once and shows the slowest frames after (run it windowed; see the script for options).
 
 A failing scenario exits with code 1. Drop `--headless` and add `--screenshots=/absolute/path` to save screenshots (add `--real-health` for a normal health bar).
@@ -273,14 +271,14 @@ scripts/
   autoload/   Game (run-wide references), Profile (save data), Settings, Audio
 resources/    enemy, elite and boss tuning (.tres, editable in the Inspector); maps/ holds each map's layout, written by its Blender script
 audio/        sound effects, music and their credits
-models/       hero/, ash_tree/ (the skill tree), skeletons/, bosses/, elites/, props/ (the chest, urns and potion) and items/ (every kind of item), built by the scripts in art/blender/; the Ash Fortress's pieces: camp/ the army's camp and the battlefield's dead, ruins/ the graves, smithies, forges, trenches and the keep, fort/ the walls and towers, polyhaven/ the scanned rocks and props (CC0) and their lighter copies, blockout/ the ground and the lava; painted/ the hand-painted kits; kaykit/ the earlier KayKit models (CC0), now only in the benchmark
+models/       hero/, ash_tree/ (the skill tree), skeletons/, bosses/, elites/, props/ (the chest, urns and potion) and items/ (every kind of item), built by the scripts in art/blender/; the Ash Fortress's pieces: camp/ the army's camp and the battlefield's dead, ruins/ the graves, smithies, forges, trenches and the keep, fort/ the walls and towers, polyhaven/ the scanned rocks and props (CC0) and their lighter copies, blockout/ the ground and the lava
 textures/     polyhaven/ the photo-scanned surfaces (CC0); fx/ the fires' flipbooks; lava/ the lava's crust and heat
 materials/    fortress/ the Ash Fortress's ground and lava (the model's materials are mapped to these on import); camp/ the surfaces of the camp's and the ruins' pieces (canvas, planks, timber, iron, stone, earth, bone, ...; swapped in by GameMap); props/ the props' and items' (swapped in by PropLook)
-art/          Blender scripts that build, paint and export the hand-painted art (see art/README.md)
-shaders/      the fortress's ground and lava, the painted sand of the kit gallery; fx/ the effects: fire, smoke, embers and sparks, debris, scorch, cracks, frost, shockwaves, the sigil, chains, light, steel trails, meteors, blood, ghosts, gold leaf, warnings, souls and health globes, enemy status overlays
+art/          Blender scripts that build and export the art (see art/README.md)
+shaders/      the fortress's ground and lava; fx/ the effects: fire, smoke, embers and sparks, debris, scorch, cracks, frost, shockwaves, the sigil, chains, light, steel trails, meteors, blood, ghosts, gold leaf, warnings, souls and health globes, enemy status overlays
 ui/           interface fonts and icons with their licenses; kit/ the frames, buttons and pointers, powers/ the powers' and boons' pictures, emblems/ the trees' nodes and items/ the item icons, all made in Blender
 tools/        Python scripts that build the sound files (need ffmpeg)
-tests/        the smoke test, the kit gallery and the benchmark
+tests/        the smoke test and the benchmark
 docs/         screenshots and the art style guide (docs/art/style-guide.md)
 GDD.md        the game design document
 ```
@@ -306,7 +304,7 @@ The skeletons, the bosses and the elite use the same rig and animations. The Gra
 
 Enemy and boss walks: motion capture from [The 100STYLE Dataset](https://zenodo.org/records/8127870) by Ian Mason, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); cut into loops and retargeted onto the Universal Animation Library rig by `art/blender/mocap.py` (the dataset itself isn't in the repo).
 
-The earlier models (nothing in the game uses them any more): [KayKit Character Pack: Adventurers](https://kaylousberg.itch.io/kaykit-adventurers) and [Skeletons](https://kaylousberg.itch.io/kaykit-skeletons) by Kay Lousberg, CC0 (the 1.0 releases from [github.com/KayKit-Game-Assets](https://github.com/KayKit-Game-Assets)).
+The earlier models (removed, seen in the older screenshots): [KayKit Character Pack: Adventurers](https://kaylousberg.itch.io/kaykit-adventurers) and [Skeletons](https://kaylousberg.itch.io/kaykit-skeletons) by Kay Lousberg, CC0 (the 1.0 releases from [github.com/KayKit-Game-Assets](https://github.com/KayKit-Game-Assets)).
 
 The first arena (removed, seen in the older screenshots): [KayKit Dungeon Remastered](https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0) and [KayKit Halloween Bits](https://github.com/KayKit-Game-Assets/KayKit-Halloween-Bits-1.0) by Kay Lousberg, CC0.
 
