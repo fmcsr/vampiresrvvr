@@ -54,6 +54,8 @@ uniform float shine = 0.3;
 // 1: earth heaped up by the ruins' pieces (ruins_kit.py), darkened by its vertex colors; the same surface
 // as the ground around it, so a grave's mound or a crater's lip grows out of the ground without a seam.
 uniform float vertex_shade : hint_range(0.0, 1.0) = 0.0;
+// 1: water stands on it where nothing darkens it (the banks of the lava river, which end as plain ground).
+uniform float pools : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 world;
 
@@ -108,7 +110,7 @@ void fragment() {
 	albedo = mix(albedo, texture(albedo_c, uv_c).rgb * tint_c.rgb, weight_c);
 	normal = mix(normal, texture(normal_c, uv_c).rgb, weight_c);
 	arm = mix(arm, arm_c_now, weight_c);
-	wet *= (1.0 - weight_c * 0.85) * (1.0 - vertex_shade);
+	wet *= (1.0 - weight_c * 0.85) * (1.0 - vertex_shade * (1.0 - pools * smoothstep(0.93, 1.0, COLOR.r)));
 	float broad = texture(mask_noise, at / shade_size + 0.37).r;
 	albedo *= 1.0 - shade * smoothstep(0.35, 0.8, broad);
 	albedo *= mix(vec3(1.06, 1.0, 0.92), vec3(0.94, 0.98, 1.04), smoothstep(0.3, 0.7, texture(mask_noise, at / 41.0 + 0.9).r));

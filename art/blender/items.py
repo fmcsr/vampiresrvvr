@@ -1,7 +1,7 @@
-"""The items the hero finds and wears, one model for each base (ItemGenerator.BASES: four weapons, ten
+"""The items the hero finds and wears, one model for each base (ItemGenerator.BASES: twenty-six weapons, ten
 helmets, ten chest armors, five kinds each of gloves, boots and cloaks, and four charms) and for each
 rune (Rune.KINDS), exported for the game (models/items/<base>.gltf) and rendered as the item's icon (ui/items/<base>.png).
-- Weapons are forged in weapons.py with textures of their own, built the way the hero holds them: the
+- Weapons are forged in weapons.py and arsenal.py with textures of their own, built the way the hero holds them: the
   middle of the grip at the origin, pointing up +Z, flat sides facing -Y and +Y, so the game can swap
   one for another in the hand.
 - Armor is the hero's own, taken off him (worn_items.py), wearing his textures: what lies on the ground
@@ -12,9 +12,10 @@ rune (Rune.KINDS), exported for the game (models/items/<base>.gltf) and rendered
 - The runes are river stones, split flat, with a letter of the old northern alphabet cut into the face and
   light standing in the cuts.
 
-blender --background --factory-startup --python art/blender/items.py -- [--export] [--icons] [base ...]
---export writes models/items/<base>.gltf; --icons renders ui/items/<base>.png (256 px). Name bases
-(Sword, Circlet, ...) to build only those.
+blender --background --factory-startup --python art/blender/items.py -- [--export] [--icons] [--portraits] [base ...]
+--export writes models/items/<base>.gltf; --icons renders ui/items/<base>.png (256 px); --portraits renders
+ui/items/<base>_laid.png, a weapon laid out along its card (640 x 208 px). Name bases (Sword, Circlet, ...) to
+build only those.
 """
 import math
 import os
@@ -34,9 +35,12 @@ from fire_flipbook import write_png  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXPORT = os.path.join(ROOT, "models", "items", "%s.gltf")
 ICONS = os.path.join(ROOT, "ui", "items", "%s.png")
+PORTRAITS = os.path.join(ROOT, "ui", "items", "%s_laid.png")
 ICON_SIZE = 256
-# Icons are rendered this many times as large.
+PORTRAIT_SIZE = (640, 208)
+# Icons are rendered this many times as large, portraits this many.
 OVER = 4
+PORTRAIT_OVER = 2
 
 # What each base is made of shows in its icon; the exported model carries only these names.
 # (base color, metallic, roughness) of the plain materials the export carries.
@@ -185,11 +189,12 @@ def finish(name, parts):
 # --- Weapons -----------------------------------------------------------------------------------------
 
 def forged(name):
-    """A weapon from weapons.py, baked into its own textures. (Not imported at the top: only weapons and
+    """A weapon from weapons.py or arsenal.py, baked into its own textures. (Not imported at the top: only weapons and
     worn clothes need the hero's workshop.)"""
     def build():
+        import arsenal
         import weapons
-        return weapons.BUILDERS[name]()
+        return {**weapons.BUILDERS, **arsenal.BUILDERS}[name]()
     return build
 
 
@@ -210,14 +215,16 @@ def pair(name, middle):
     return build
 
 
-def spear():
-    """The spear; in the icon its haft is cut short, or it would be a thin line across the square."""
-    made = forged("Spear")()
-    if MODE == "icon":
-        for vertex in made.data.vertices:
-            if vertex.co.z < 0.58:
-                vertex.co.z = 0.58 + (vertex.co.z - 0.58) * 0.26
-    return made
+def spear(name):
+    """A spear; in the icon its haft is cut short, or it would be a thin line across the square."""
+    def build():
+        made = forged(name)()
+        if MODE == "icon":
+            for vertex in made.data.vertices:
+                if vertex.co.z < CUT_HAFT:
+                    vertex.co.z = CUT_HAFT + (vertex.co.z - CUT_HAFT) * 0.26
+        return made
+    return build
 
 
 # --- Armor -------------------------------------------------------------------------------------------
@@ -324,7 +331,19 @@ def rune(bough):
     return build
 
 
-WEAPONS = ("Sword", "Axe", "Spear", "Daggers")
+SWORDS = ("Sword", "Broadsword", "Falchion", "Saber", "Estoc", "Headsman", "Flamberge", "Greatsword")
+# Those that come in pairs, and how far up from the grip the two cross in their icon (m).
+PAIRS = {"Axes": 0.14, "Hatchets": 0.13, "Crescents": 0.13, "Cleavers": 0.12, "Twinbits": 0.13, "Crowbills": 0.13,
+         "Daggers": 0.15, "Stilettos": 0.16, "Seaxes": 0.15, "Kukris": 0.1, "Sickles": 0.05, "Fangs": 0.11}
+SPEARS = ("Spear", "Pike", "Trident", "Glaive", "Halberd", "Warscythe")
+WEAPONS = SWORDS + tuple(PAIRS) + SPEARS
+# How a pair lies in its portrait: how far along and how far across from the middle each is (m), one pointing each way,
+# or both the same way if they lie in a row.
+LAID = {"Axes": (0.03, 0.062), "Hatchets": (0.03, 0.052), "Crescents": (0.03, 0.068), "Cleavers": (0.03, 0.06), "Twinbits": (0.05, 0.06),
+        "Crowbills": (0.03, 0.058), "Daggers": (0.03, 0.036), "Stilettos": (0.03, 0.028), "Seaxes": (0.03, 0.026), "Kukris": (0.02, 0.05),
+        "Sickles": (0.17, 0.0), "Fangs": (0.02, 0.036)}
+# In its icon a spear's haft is cut short below here (m up from the grip); it runs out of its portrait there.
+CUT_HAFT = 0.58
 HELMETS = ("Circlet", "Cap", "Coif", "Warhat", "Helm", "Barbute", "Sallet", "Greathelm", "Hornhelm", "Wolfhead")
 CHESTS = ("Tunic", "Gambeson", "Robe", "Furs", "Brigandine", "Scalemail", "Hauberk", "Lamellar", "Cuirass", "Plate")
 GLOVES = ("Bracers", "Gloves", "Cuffs", "Vambraces", "Gauntlets")
@@ -334,7 +353,7 @@ ARMOR = HELMETS + CHESTS + GLOVES + BOOTS + CLOAKS
 CHARMS = ("Charm", "Ring", "Amulet", "Talisman")
 RUNES = tuple("rune_" + bough for bough in LETTERS)
 BUILDERS = {
-    "Sword": forged("Sword"), "Axe": pair("Axe", 0.14), "Spear": spear, "Daggers": pair("Daggers", 0.15),
+    **{name: forged(name) for name in SWORDS}, **{name: pair(name, middle) for name, middle in PAIRS.items()}, **{name: spear(name) for name in SPEARS},
     **{name: _worn(name) for name in ARMOR},
     "Charm": build_charm, "Ring": build_ring, "Amulet": build_amulet, "Talisman": build_talisman,
     **{"rune_" + bough: rune(bough) for bough in LETTERS},
@@ -438,7 +457,7 @@ def _icon_pose(name, obj):
     """How the item lies in its icon: weapons slanted corner to corner, the rest turned a little to
     show their shape, all seen from the front and a little above."""
     if name in WEAPONS:
-        obj.rotation_euler = Euler((0.0, 0.0 if name in ("Axe", "Daggers") else math.radians(-45.0), 0.0))
+        obj.rotation_euler = Euler((0.0, 0.0 if name in PAIRS else math.radians(-45.0), 0.0))
     elif name in BOOTS:
         obj.rotation_euler = Euler((0.0, 0.0, math.radians(-35.0)))
     elif name in CHARMS:
@@ -451,36 +470,70 @@ def _icon_pose(name, obj):
         obj.rotation_euler = Euler((0.0, 0.0, math.radians(-22.0)))
 
 
-def _finish_icon(path):
-    """Deepens a rendered icon's darks and lights, as the powers' pictures have them, and lays a soft shadow under it."""
+def _finish_icon(path, over, runs_out):
+    """Deepens a rendered icon's darks and lights, as the powers' pictures have them, and lays a soft shadow under it.
+    runs_out: it fades away toward the left edge, where it goes on out of the picture."""
     image = bpy.data.images.load(path)
-    size = image.size[0]
-    pixels = np.empty(size * size * 4, dtype=np.float32)
+    wide, tall = image.size
+    pixels = np.empty(wide * tall * 4, dtype=np.float32)
     image.pixels.foreach_get(pixels)
     bpy.data.images.remove(image)
-    pixels = pixels.reshape(size, size, 4)[::-1].copy()
+    pixels = pixels.reshape(tall, wide, 4)[::-1].copy()
     light = pixels[..., :3]
     pixels[..., :3] = np.clip(light + (light * light * (3.0 - 2.0 * light) - light) * 0.55, 0.0, 1.0) * pixels[..., 3:]
-    shadow = np.clip(np.roll(blur(pixels[..., 3], 26.0), 10, axis=0) * 0.75, 0.0, 1.0)
+    shadow = np.clip(np.roll(blur(pixels[..., 3], 6.5 * over), round(2.5 * over), axis=0) * 0.75, 0.0, 1.0)
     pixels[..., 3] += (1.0 - pixels[..., 3]) * shadow
-    small = halve(pixels, OVER)
+    if runs_out:
+        pixels *= np.clip(np.linspace(0.0, 7.0, wide), 0.0, 1.0)[None, :, None]
+    small = halve(pixels, over)
     small[..., :3] /= np.maximum(small[..., 3:], 1e-3)
     write_png(path, (np.clip(small, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8))
 
 
 def render_icon(name, obj):
-    """The item alone in the dark, in the light of the interface's pictures: a warm lamp from the upper left and a
-    cold moon from the lower right. Its shape fills the square."""
-    scene = bpy.context.scene
+    """An item's icon: its shape fills the square."""
     _icon_pose(name, obj)
+    _photograph([obj], ICONS % name.lower(), (ICON_SIZE, ICON_SIZE), 16.0)
+
+
+def render_portrait(name):
+    """A weapon laid along its card, its point to the right, seen from above in all its detail: the forge's fine one."""
+    import weapons
+    weapons.Forge.pictured = True
+    made = forged(name)()
+    heights = [vertex.co.z for vertex in made.data.vertices]
+    lay = Matrix.Rotation(math.radians(90.0), 4, 'Y') @ Matrix.Translation((0.0, 0.0, -(min(heights) + max(heights)) / 2.0))
+    if name not in PAIRS:
+        made.matrix_world = lay
+        _photograph([made], PORTRAITS % name.lower(), PORTRAIT_SIZE, 4.0, PORTRAIT_OVER, CUT_HAFT if name in SPEARS else None)
+        return
+    other = made.copy()
+    bpy.context.scene.collection.objects.link(other)
+    along, across = LAID[name]
+    made.matrix_world = Matrix.Translation((along, 0.0, across)) @ lay
+    other.matrix_world = Matrix.Rotation(math.pi, 4, 'Y') @ made.matrix_world if across else Matrix.Translation((-2.0 * along, 0.0, 0.0)) @ made.matrix_world
+    _photograph([made, other], PORTRAITS % name.lower(), PORTRAIT_SIZE, 4.0, PORTRAIT_OVER)
+
+
+def _photograph(objects, path, frame, above, over=OVER, cut=None):
+    """An item alone in the dark, in the light of the interface's pictures: a warm lamp from the upper left and a
+    cold moon from the lower right. frame: the picture's size, in px; above: how far from above it's seen (degrees);
+    cut: what's lower on it than this (m) runs out of the picture to the left."""
+    scene = bpy.context.scene
     bpy.context.view_layer.update()
-    mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
-    points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
-    mesh.vertices.foreach_get("co", points)
-    turned = np.asarray(obj.matrix_world, dtype=np.float32)
-    points = points.reshape(-1, 3) @ turned[:3, :3].T + turned[:3, 3]
+    clouds = []
+    for obj in objects:
+        mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+        mesh.vertices.foreach_get("co", points)
+        points = points.reshape(-1, 3)
+        if cut is not None:
+            points = points[points[:, 2] > cut]
+        turned = np.asarray(obj.matrix_world, dtype=np.float32)
+        clouds.append(points @ turned[:3, :3].T + turned[:3, 3])
+    points = np.concatenate(clouds)
     middle = Vector((points.min(axis=0) + points.max(axis=0)) / 2.0)
-    tilt = math.radians(16.0)
+    tilt = math.radians(above)
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     camera.data.type = 'ORTHO'
     # Seen from the front (-Y), a little from above.
@@ -496,7 +549,9 @@ def render_icon(name, obj):
     low, high = seen.min(axis=0), seen.max(axis=0)
     aside = camera.matrix_world.to_3x3() @ Vector((*((low + high) / 2.0), 0.0))
     camera.location += aside
-    camera.data.ortho_scale = float((high - low).max()) * 1.12
+    # The scale is that of the picture's longer side.
+    wide, tall = high - low
+    camera.data.ortho_scale = float(max(wide, tall * frame[0] / frame[1])) * 1.12
     for light_name, location, energy, color, size in (("lamp", (-3.0, -2.2, 3.4), 1300.0, (1.0, 0.82, 0.62), 1.8),
                                                        ("moon", (3.4, 0.8, -1.6), 480.0, (0.42, 0.56, 1.0), 1.6),
                                                        ("rim", (2.0, 3.4, 2.6), 620.0, (0.62, 0.72, 1.0), 1.4),
@@ -513,18 +568,16 @@ def render_icon(name, obj):
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.075, 0.075, 0.085, 1.0)
     world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.0
     scene.world = world
-    P.setup_cycles(48)
+    P.setup_cycles(48 if over == OVER else 32)
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True
-    scene.render.resolution_x = ICON_SIZE * OVER
-    scene.render.resolution_y = ICON_SIZE * OVER
+    scene.render.resolution_x, scene.render.resolution_y = frame[0] * over, frame[1] * over
     scene.view_settings.view_transform = 'AgX'
     scene.view_settings.look = 'AgX - Medium High Contrast'
-    path = ICONS % name.lower()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
-    _finish_icon(path)
+    _finish_icon(path, over, cut is not None)
     print("ICON", path)
 
 
@@ -549,6 +602,11 @@ def main():
         for name in names:
             P.reset_scene()
             render_icon(name, BUILDERS[name]())
+    if "--portraits" in args:
+        for name in names:
+            if name in WEAPONS:
+                P.reset_scene()
+                render_portrait(name)
 
 
 if __name__ == "__main__":

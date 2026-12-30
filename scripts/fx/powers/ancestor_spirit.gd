@@ -19,16 +19,17 @@ const CHAIN := [1.0, 1.0, 1.5]
 const FOLLOW := 2.6
 ## What each of them wears.
 const GEAR: Array[Dictionary] = [
-	{"weapon": "Axe", "helmet": "Hornhelm", "chest": "Furs", "gloves": "Bracers", "boots": "Furboots"},
-	{"weapon": "Sword", "helmet": "Helm", "chest": "Hauberk", "gloves": "Gauntlets", "boots": "Greaves", "cloak": "Cloak"},
+	{"weapon": "Twinbits", "helmet": "Hornhelm", "chest": "Furs", "gloves": "Bracers", "boots": "Furboots"},
+	{"weapon": "Broadsword", "helmet": "Helm", "chest": "Hauberk", "gloves": "Gauntlets", "boots": "Greaves", "cloak": "Cloak"},
 	{"weapon": "Spear", "helmet": "Wolfhead", "chest": "Lamellar", "gloves": "Vambraces", "boots": "Boots"},
-	{"weapon": "Daggers", "helmet": "Coif", "chest": "Gambeson", "gloves": "Gloves", "boots": "Boots"},
-	{"weapon": "Axe", "helmet": "Greathelm", "chest": "Plate", "gloves": "Gauntlets", "boots": "Sabatons"},
+	{"weapon": "Seaxes", "helmet": "Coif", "chest": "Gambeson", "gloves": "Gloves", "boots": "Boots"},
+	{"weapon": "Crescents", "helmet": "Greathelm", "chest": "Plate", "gloves": "Gauntlets", "boots": "Sabatons"},
 ]
 
 var prey: Enemy
 var _power: AncestorSpirits
 var _place := 0
+## The family of his weapon, which picks his strikes.
 var _weapon := "Sword"
 var _state := State.AWAY
 var _time := 0.0
@@ -51,7 +52,7 @@ func setup(power: AncestorSpirits, index: int) -> void:
 	_place = index
 	top_level = true
 	var gear := GEAR[index % GEAR.size()]
-	_weapon = gear["weapon"]
+	_weapon = WeaponLibrary.family(gear["weapon"])
 	_model = HeroLook.MODEL_SCENE.instantiate() as Node3D
 	_model.scale = Vector3.ONE * HeroLook.SCALE
 	add_child(_model)
@@ -94,6 +95,8 @@ func rise(at: Vector3, seconds: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_time += delta
+	# He has no weight, but he keeps to the ground.
+	global_position.y = move_toward(global_position.y, Game.ground_height(global_position), 5.0 * delta)
 	match _state:
 		State.RISING:
 			var up := smoothstep(0.0, 1.0, _time / RISE)

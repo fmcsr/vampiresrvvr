@@ -7,6 +7,8 @@ shader_type spatial;
 // on dark ground.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform vec4 color : source_color = vec4(1.0, 0.3, 0.2, 1.0);
 uniform float progress = 0.0;
@@ -28,6 +30,7 @@ varying vec2 world;
 
 void vertex() {
 	local = lane ? VERTEX.xz * vec2(width, lane_length) : VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 }
 

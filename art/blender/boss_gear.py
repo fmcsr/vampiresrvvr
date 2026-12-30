@@ -1422,13 +1422,13 @@ def keys(count=4):
 
 
 def plaque():
-    """A coffin's name plate hanging from its ring (the origin), facing -Y: iron, coffin shaped, a cross
-    of brass on it."""
+    """A coffin's name plate hanging from its ring (the origin), facing -Y: iron, coffin shaped, two
+    lines of brass for the name on it."""
     outline = [(-0.018, -0.012), (0.018, -0.012), (0.036, -0.045), (0.022, -0.125), (-0.022, -0.125), (-0.036, -0.045)]
     face = lambda grow, y: [Vector((x * grow, y, -0.066 + (z + 0.066) * grow)) for x, z in outline]
     return [(ring("ring", (0.0, 0.0, 0.0), 0.0135, 0.004, 7, 4, Matrix.Rotation(math.radians(90.0), 4, 'X')), "iron"),
             (loft("plaque", [face(1.0, 0.004), face(1.0, -0.004), face(0.86, -0.008)]), "iron"),
-            (box("cross", (0.0085, 0.006, 0.066), (0.0, -0.01, -0.066), chamfer=0.0), "brass"), (box("cross", (0.034, 0.006, 0.0085), (0.0, -0.01, -0.05), chamfer=0.0), "brass")]
+            (box("line", (0.044, 0.006, 0.0075), (0.0, -0.01, -0.047), chamfer=0.0), "brass"), (box("line", (0.036, 0.006, 0.0075), (0.0, -0.01, -0.064), chamfer=0.0), "brass")]
 
 
 def spade(length=1.16):

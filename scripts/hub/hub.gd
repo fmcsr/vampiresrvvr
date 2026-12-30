@@ -1,12 +1,12 @@
 extends Control
-## The camp between runs: prepare, gear, skills, shop, core tree and settings, picked from the menu on the left. The
+## The camp between runs: prepare, gear, shop, skills, core tree and settings, picked from the menu on the left. The
 ## camp itself, with the hero at its fire, lies behind it all (CampView). Runs start from here.
 
-enum Tab { PREPARE, GEAR, SKILLS, SHOP, CORE_TREE, SETTINGS }
+enum Tab { PREPARE, GEAR, SHOP, SKILLS, CORE_TREE, SETTINGS }
 
 const RUN_SCENE := "res://scenes/main.tscn"
 ## The tabs' names, in Tab order.
-const TABS: Array[String] = ["Prepare", "Gear", "Skills", "Shop", "Core tree", "Settings"]
+const TABS: Array[String] = ["Prepare", "Gear", "Shop", "Skills", "Core tree", "Settings"]
 ## The menu's width, the screen's margin, and where the tabs' contents begin and end (px from the top and the foot).
 const NAV_WIDTH := 196.0
 const MARGIN := 28.0
@@ -135,7 +135,7 @@ func _build() -> void:
 	_build_header()
 	_build_nav()
 
-	var panels: Array[HubPanel] = [PreparePanel.new(), EquipmentPanel.new(), SkillsPanel.new(), ShopPanel.new(), CoreTreePanel.new(), SettingsTab.new()]
+	var panels: Array[HubPanel] = [PreparePanel.new(), EquipmentPanel.new(), ShopPanel.new(), SkillsPanel.new(), CoreTreePanel.new(), SettingsTab.new()]
 	for panel in panels:
 		panel.camp = _camp
 		panel.navigate_requested.connect(_on_navigate)

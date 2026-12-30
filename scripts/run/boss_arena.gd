@@ -21,7 +21,7 @@ const SPACING := 1.25
 ## player and the enemies collide with.
 const WALL_RADIUS := RADIUS - 0.75
 const WALL_THICKNESS := 0.4
-const WALL_HEIGHT := 4.0
+const WALL_HEIGHT := 8.0
 const WALL_LAYER := 8
 ## How long the horde has to reach the ring before it closes (s). Until then the ring follows the player.
 const GATHER_TIME := 2.8
@@ -240,7 +240,7 @@ func _close_ring() -> void:
 
 ## The boss appears in the ring in a cloud of smoke and climbs out of the ground.
 func _raise_boss() -> void:
-	_boss_spot = _pick_boss_spot()
+	_boss_spot = Game.on_ground(_pick_boss_spot())
 	add_child(boss)
 	boss.spawn(_boss_type, _boss_spot, 1.0)
 	boss.emerge(EMERGE_TIME)
@@ -320,6 +320,8 @@ func _build_wall() -> void:
 	_wall.name = "RingWall"
 	_wall.collision_layer = WALL_LAYER
 	_wall.collision_mask = 0
+	# It holds the hero in while time stands still, too (StillTime).
+	_wall.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE
 	var box := BoxShape3D.new()
 	box.size = Vector3(TAU * WALL_RADIUS / _directions.size() * 1.2, WALL_HEIGHT, WALL_THICKNESS)
 	for direction in _directions:

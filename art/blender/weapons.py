@@ -1,6 +1,7 @@
-"""The hero's weapons in detail: a longsword, a dagger and a small bearded axe (he carries two of either) and a spear, of the
-same forge: fullered steel worn bright at the edges and etched with a line of small marks, dark leather
-bound in wire, and dark red enamel in the pommels. Each is built twice: fine, with its cords, wire, nicks
+"""The hero's four plain weapons in detail, and the surfaces and shapes the others are made of too (arsenal.py):
+a longsword, a dagger and a small bearded axe (he carries two of either) and a spear, of the same forge:
+fullered steel worn bright at the edges and etched with a line of small marks, dark leather bound in wire,
+and dark red enamel in the pommels. Each is built twice: fine, with its cords, wire, nicks
 and rivets, and light, for the game; the fine one is baked into the light one's textures.
 
 items.py exports them as the items' models and renders their icons. A weapon is built the way the hero
@@ -25,7 +26,7 @@ smooth, table = W.smooth, W.table
 # --- Surfaces ----------------------------------------------------------------------------------------------------------------------
 
 def _marks(name, count, seed, long):
-    """A line of small marks, long times as long as it's tall, as an image: strokes, crosses, wedges and
+    """A line of small marks, long times as long as it's tall, as an image: strokes, branches, wedges and
     dots, no known script."""
     tall = 64
     wide = max(int(tall * long), tall)
@@ -41,12 +42,12 @@ def _marks(name, count, seed, long):
     step = wide / (count + 1)
     for k in range(count):
         x, h = step * (k + 1), 17.0
-        kind = rng.choice(("bar", "cross", "wedge", "twin", "gate", "dot"))
+        kind = rng.choice(("bar", "branch", "wedge", "twin", "gate", "dot"))
         lean = rng.uniform(-5.0, 5.0)
-        if kind in ("bar", "cross"):
+        if kind in ("bar", "branch"):
             stroke(x - lean, 32 - h, x + lean, 32 + h)
-        if kind == "cross":
-            stroke(x - 9, 32 + rng.uniform(-8, 8), x + 9, 32 + rng.uniform(-8, 8))
+        if kind == "branch":
+            stroke(x, 32 + rng.uniform(-8, 8), x + 9, 32 + rng.uniform(-8, 8) - 6)
         if kind == "wedge":
             stroke(x - 9, 32 - h, x + 7, 32)
             stroke(x + 7, 32, x - 9, 32 + h)
@@ -130,6 +131,9 @@ def haft_wood(name, tint=(0.3, 0.27, 0.25)):
 class Forge:
     """A weapon being made: its fine parts and its light ones."""
 
+    # A photograph is wanted, not a model: finish() gives the fine one as it is.
+    pictured = False
+
     def __init__(self, name):
         self.name, self.fine, self.light = name, [], []
 
@@ -160,6 +164,11 @@ class Forge:
             while len(fine.data.uv_layers) > 0:
                 fine.data.uv_layers.remove(fine.data.uv_layers[-1])
         fine = P.join(self.fine, self.name + "_fine")
+        if Forge.pictured:
+            bpy.data.objects.remove(light)
+            for slot in fine.material_slots:
+                K.SURFACES[slot.material.name].show("lit")
+            return fine
         P.setup_cycles(32)
         C.bake(light, fine, size, "weapon_" + self.name.lower(), reach)
         bpy.data.objects.remove(fine)
@@ -195,7 +204,7 @@ def blade(name, low, long, wide, thick, fuller=0.0, fuller_to=0.72, tip=0.16, be
         ring = [Vector((x, y, z)) for x, y in half] + [Vector((sides[1], 0.0, z))] + [Vector((x, -y, z)) for x, y in half[:0:-1]]
         rings.append(ring)
         edge += [max(w - abs(p.x), 0.0) for p in ring]
-    made = W.loft(name, rings, True, 26.0)
+    made = W.loft(name, rings, True, 11.0)
     return C.mark(made, edge, [0.0] * len(edge))
 
 
@@ -409,14 +418,20 @@ def axe():
     return f.finish(1024)
 
 
-def spear():
-    """The spear, winged as the north makes them: a long haft of old ash bound in leather where each hand holds
-    it, shod in iron drawn out to a spike, and a broad leaf of a blade on a riveted socket with two wings swept up
-    from it, dark red cord wound below. 2.2 m in the game."""
-    f = Forge("Spear")
-    steel = blade_steel("spear_steel", 0.992, 1.115, 0.0062, 5, 23)
-    iron = C.plate("spear_iron", (0.088, 0.087, 0.09), bright=0.8, rust=0.45, rough=0.44)
-    wood, leather, cord = haft_wood("spear_haft"), grip_leather("spear_grip"), grip_leather("spear_cord", (0.17, 0.012, 0.012))
+def langet(f, iron, side, high, low, studs=2):
+    """An iron strap from a spear's socket down its haft, on one side, riveted through it."""
+    z = lambda t: high + (low - high) * t
+    f.add(W.loft("langet", [[Vector((x * w, side * (0.0148 + y), at)) for x, y in ((-1, 0.0), (1, 0.0), (0.7, 0.0032), (-0.7, 0.0032))]
+                            for at, w in ((high, 0.0095), (z(0.64), 0.0082), (z(0.86), 0.0102), (low, 0.0026))], True, 40.0), iron)
+    for k in range(studs):
+        f.add(W.stud((0.0, side * 0.0176, z(0.31 + 0.48 * k / max(studs - 1, 1))), (0.0, side, 0.0), 0.0044, 0.6), iron, 0)
+
+
+def pole(f, name, tassel=(0.592, 0.668), hair=False, tint=(0.3, 0.27, 0.25)):
+    """The haft every spear shares: old ash bound in leather where each hand holds it, shod in iron drawn out to a
+    spike, dark red cord wound where tassel says, a fringe hanging from it if so told. Returns its iron."""
+    iron = C.plate(name + "_iron", (0.088, 0.087, 0.09), bright=0.8, rust=0.45, rough=0.44)
+    wood, leather, cord = haft_wood(name + "_haft", tint), grip_leather(name + "_grip"), grip_leather(name + "_cord", (0.17, 0.012, 0.012))
     # The wood is never quite straight, but it is where the head sits on it.
     course = lambda z: Vector((0.006 * math.sin((z + 0.66) * 3.1), 0.004 * math.sin((z + 0.66) * 5.3), 0.0)) * smooth(0.68, 0.4, z)
     girth = lambda z: table(z, [(-0.67, 0.0182), (-0.2, 0.0176), (0.3, 0.017), (0.84, 0.0152)])
@@ -433,17 +448,32 @@ def spear():
             r = girth(z) + 0.0058
             f.add(W.turned("band", [(z - 0.008, r - 0.003), (z - 0.0068, r - 0.0004), (z - 0.0035, r + 0.0008), (z + 0.0035, r + 0.0008), (z + 0.0068, r - 0.0004), (z + 0.008, r - 0.003)], 18, at=course(z)), iron, 70)
     # Cord below the head, wound close.
-    low, high, pitch = 0.592, 0.668, 0.0063
+    low, high = tassel
+    pitch = 0.0063
     wound = [course(z) + Vector((math.cos(z / pitch * math.tau) * (girth(z) + 0.0022), math.sin(z / pitch * math.tau) * (girth(z) + 0.0022), z)) for z in steps(low, high, int((high - low) / pitch * 20))]
     f.add(W.tube("cord", wound, 0.0034, 6), cord, W.loft("cord_light", [turn(z, 9, lambda _u, z=z: girth(z) + 0.0048) for z in (low - 0.003, high + 0.003)], True, 50.0))
+    if hair:
+        rng = random.Random(5)
+        for k in range(26):
+            a, long = math.tau * k / 26 + rng.uniform(-0.1, 0.1), rng.uniform(0.085, 0.13)
+            out = Vector((math.cos(a), math.sin(a), 0.0))
+            strand = [course(low) + out * (0.0185 + flare) + Vector((0.0, 0.0, low + 0.004 - long * t)) for t, flare in ((0.0, 0.0), (0.25, 0.0075), (0.6, 0.0085), (1.0, 0.0035 + rng.uniform(0.0, 0.006)))]
+            f.add(W.tube("hair", strand, [0.0042, 0.0046, 0.0036, 0.0008], 5), cord, 14)
     f.add(W.turned("shoe", [(-0.752, 0.0012), (-0.728, 0.0062), (-0.7, 0.0095), (-0.686, 0.0148), (-0.672, 0.0204), (-0.618, 0.0208), (-0.611, 0.0188)], 10, at=course(-0.67)), iron, 90)
+    return iron
+
+
+def spear():
+    """The spear, winged as the north makes them: a broad leaf of a blade on a riveted socket with two wings swept up from it.
+    2.2 m in the game."""
+    f = Forge("Spear")
+    iron = pole(f, "spear")
+    steel = blade_steel("spear_steel", 0.992, 1.115, 0.0062, 5, 23)
     # The socket, its langets riveted down the haft, and the wings.
     f.add(W.turned("socket", [(0.782, 0.0168), (0.785, 0.0196), (0.797, 0.0204), (0.806, 0.0192), (0.86, 0.0172), (0.9, 0.0152), (0.93, 0.0132), (0.94, 0.0112)], 16), iron, 130)
     f.add(W.turned("collar", [(0.834, 0.0172), (0.837, 0.0212), (0.846, 0.0219), (0.855, 0.0212), (0.858, 0.017)], 16), iron, 70)
     for side in (-1, 1):
-        f.add(W.loft("langet", [[Vector((x * w, side * (0.0148 + y), z)) for x, y in ((-1, 0.0), (1, 0.0), (0.7, 0.0032), (-0.7, 0.0032))] for z, w in ((0.79, 0.0095), (0.725, 0.0082), (0.702, 0.0102), (0.688, 0.0026))], True, 40.0), iron)
-        for z in (0.758, 0.709):
-            f.add(W.stud((0.0, side * 0.0176, z), (0.0, side, 0.0), 0.0044, 0.6), iron, 0)
+        langet(f, iron, side, 0.79, 0.688)
         f.add(W.loft("wing", [[Vector((side * x, y * deep, z + v * tall)) for y, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
                               for x, z, tall, deep in ((0.012, 0.878, 0.0165, 0.0078), (0.028, 0.881, 0.0135, 0.006), (0.045, 0.89, 0.0112, 0.0048), (0.058, 0.904, 0.0092, 0.0038), (0.066, 0.921, 0.0045, 0.002))], True, 30.0), iron)
     wide = lambda t: table(t, [(0.0, 0.013), (0.1, 0.0185), (0.26, 0.0345), (0.42, 0.0385), (0.62, 0.0355), (0.82, 0.0285), (1.0, 0.024)])
@@ -454,4 +484,4 @@ def spear():
     return f.finish()
 
 
-BUILDERS = {"Sword": sword, "Daggers": dagger, "Axe": axe, "Spear": spear}
+BUILDERS = {"Sword": sword, "Daggers": dagger, "Axes": axe, "Spear": spear}

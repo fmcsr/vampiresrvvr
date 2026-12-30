@@ -2,7 +2,8 @@ class_name SkillLibrary
 extends RefCounted
 ## The powers: what each does, the bough of the skill tree it hangs on (SkillTree) and the three forms it can take. A power
 ## works without a form; one is chosen in the camp, for free. A great power is only on a key while two other powers of its
-## bough are.
+## bough are. An epic one hangs at its bough's tip and opens once enough of the bough is (SkillTree.FOR_EPIC); it goes on
+## any key.
 
 const SKILLS := {
 	"piercing_arrow": {
@@ -36,6 +37,17 @@ const SKILLS := {
 			["Twice Fallen", "For 4 s after the landing you can leap once more, with half the force."],
 		],
 	},
+	"wake_the_giant": {
+		"title": "Wake the Giant", "bough": "might", "color": Color(1.0, 0.66, 0.3), "epic": true,
+		"script": "res://scripts/abilities/wake_the_giant.gd",
+		"cast": ["Roar", 0.8],
+		"text": "A giant of old rises behind you and stays for 8 s. Every strike you make he makes too, and the ground breaks under his weapon.",
+		"forms": [
+			["Long Memory", "He stays 4 s longer."],
+			["Earthshaker", "His finishers knock down everyone they reach."],
+			["Standing Stone", "While he stands behind you, you take half as much damage."],
+		],
+	},
 	"fire_wave": {
 		"title": "Fire Wave", "bough": "fire", "color": Color(1.0, 0.45, 0.15),
 		"script": "res://scripts/abilities/fire_wave.gd",
@@ -61,12 +73,21 @@ const SKILLS := {
 	"meteor_rain": {
 		"title": "Meteor Rain", "bough": "fire", "color": Color(1.0, 0.52, 0.22), "great": true,
 		"script": "res://scripts/abilities/meteor_rain.gd",
-		"cast": ["Cast_Raise", 0.9],
-		"text": "For 5 s small meteors rain down on the enemies around you.",
+		"text": "You raise your weapon, and for 5 s small meteors rain down on the enemies around you. Nothing hurts you until it ends.",
 		"forms": [
 			["Shower", "Twice as many meteors fall."],
 			["Heavy Stones", "Bigger meteors that hit a wider area."],
 			["Pointing Hand", "They fall where you aim, wherever that is."],
+		],
+	},
+	"lindworm": {
+		"title": "Lindworm", "bough": "fire", "color": Color(1.0, 0.42, 0.12), "epic": true,
+		"script": "res://scripts/abilities/lindworm.gd",
+		"text": "A serpent of molten rock breaks out of the ground, rears up over you and dives into the horde where you aim.",
+		"forms": [
+			["Hungry", "It dives once more, where most of those left stand, for two thirds of the damage."],
+			["Molten Wake", "Where it dives lava stays for 5 s and burns whoever stands in it."],
+			["Twin Worms", "Two of them come, from both sides, each with two thirds of the damage."],
 		],
 	},
 	"shadow_dash": {
@@ -74,6 +95,17 @@ const SKILLS := {
 		"script": "res://scripts/abilities/shadow_dash.gd",
 		"text": "On Shift: a long dash toward the mouse. Nothing hurts you on the way, and you cut everyone you pass.",
 		"dash": true,
+	},
+	"stolen_time": {
+		"title": "Stolen Time", "bough": "agility", "color": Color(0.62, 0.86, 1.0), "epic": true,
+		"script": "res://scripts/abilities/stolen_time.gd",
+		"cast": ["Roar", 0.6],
+		"text": "Time stands still for everyone but you for 4 s. Every blow you land waits, and when time moves again they all strike at once.",
+		"forms": [
+			["Held Breath", "It lasts 1.5 s longer."],
+			["Gathered Force", "Every blow waiting on an enemy makes them all hit it 5% harder, up to 50%."],
+			["Quick Hands", "Your other powers are ready three times as fast while it lasts."],
+		],
 	},
 	"frost_nova": {
 		"title": "Frost Nova", "bough": "storm", "color": Color(0.45, 0.85, 1.0),
@@ -100,12 +132,21 @@ const SKILLS := {
 	"heavens_wrath": {
 		"title": "Heaven's Wrath", "bough": "storm", "color": Color(1.0, 0.85, 0.35), "great": true,
 		"script": "res://scripts/abilities/heavens_wrath.gd",
-		"cast": ["Cast_Raise", 0.7],
 		"text": "A moment after you call it, the sky opens and strikes where you aimed.",
 		"forms": [
 			["Triple Strike", "Three smaller blows land one after another; together they do more."],
 			["Apocalypse", "It's ready again 15 s sooner."],
 			["Open Sky", "For 5 s lightning goes on striking one enemy after another there."],
+		],
+	},
+	"living_lightning": {
+		"title": "Living Lightning", "bough": "storm", "color": Color(0.42, 0.72, 1.0), "epic": true,
+		"script": "res://scripts/abilities/living_lightning.gd",
+		"text": "You turn into lightning and leap through eight enemies. Then you strike the ground where you began and throw down everyone near it.",
+		"forms": [
+			["Wildfire Bolt", "Every enemy it kills adds a leap, up to sixteen."],
+			["Thunderclap", "The last blow reaches half again as far and hits half again as hard."],
+			["Numbing Touch", "Everyone you leap through is stunned for 2 s."],
 		],
 	},
 	"soul_chain": {
@@ -140,6 +181,16 @@ const SKILLS := {
 			["Shield Wall", "While they fight you take 40% less damage."],
 		],
 	},
+	"nightfall": {
+		"title": "Nightfall", "bough": "shadow", "color": Color(0.5, 0.28, 1.0), "epic": true,
+		"script": "res://scripts/abilities/nightfall.gd",
+		"text": "You rise straight up, dissolve into shadow and sweep through everything ahead of you. Whoever is in your way falls.",
+		"forms": [
+			["There and Back", "You sweep back to where you began, with two thirds of the force."],
+			["Long Night", "The way is half again as long and as wide."],
+			["Reaping", "Every enemy it kills gives you 3 health."],
+		],
+	},
 }
 
 ## The power that, once learned, has its own key (Shift) and needs no slot.
@@ -171,7 +222,7 @@ static func info(skill_id: String) -> Dictionary:
 
 
 ## Upper-body animation played when the power fires: [animation, seconds], or [] when the
-## power animates itself (Soul Chain, the dash, Earthquake Leap, Skyfall).
+## power animates itself (Soul Chain, the dash, Earthquake Leap, Skyfall, what's called from the sky).
 static func cast_animation(skill_id: String) -> Array:
 	return info(skill_id).get("cast", [])
 
@@ -197,12 +248,22 @@ static func is_great(skill_id: String) -> bool:
 	return SKILLS[skill_id].get("great", false)
 
 
-## Every power that goes on a key, bough by bough.
+static func is_epic(skill_id: String) -> bool:
+	return SKILLS[skill_id].get("epic", false)
+
+
+## Every power that goes on a key, bough by bough, and the epic ones last.
 static func slotted_ids() -> Array[String]:
 	var ids: Array[String] = []
 	for skill_id: String in SKILLS:
-		if not is_dash(skill_id):
+		if not is_dash(skill_id) and not is_epic(skill_id):
 			ids.append(skill_id)
+	return ids + epic_ids()
+
+
+static func epic_ids() -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(SKILLS.keys().filter(is_epic))
 	return ids
 
 

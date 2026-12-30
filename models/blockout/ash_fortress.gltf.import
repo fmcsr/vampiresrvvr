@@ -41,6 +41,11 @@ materials/extract_format=0
 materials/extract_path=""
 _subresources={
 "materials": {
+"bank": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://materials/fortress/bank.tres",
+"use_external/path": "res://materials/fortress/bank.tres"
+},
 "cliff": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://materials/fortress/cliff.tres",

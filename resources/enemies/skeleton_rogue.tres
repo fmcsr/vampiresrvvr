@@ -10,6 +10,7 @@ color = Color(0.6, 0.18, 0.22, 1)
 size = 0.85
 max_health = 33.0
 move_speed = 5.9
+climbs = true
 contact_damage = 4.0
 attack_interval = 0.7
 attack_windup = 0.3

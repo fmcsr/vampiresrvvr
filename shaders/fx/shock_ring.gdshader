@@ -5,6 +5,8 @@ shader_type spatial;
 // Drawn before the other effects (a lower render priority), as it redraws the scene behind it.
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float radius = 1.0;
@@ -21,6 +23,7 @@ varying vec2 place;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	place = MODEL_MATRIX[3].xz;
 }
 

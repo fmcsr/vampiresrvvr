@@ -7,6 +7,8 @@ shader_type spatial;
 // UV2.x is how high in the stack a slice is (0..1). Premultiplied: the flames shine, the soot darkens.
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float half_angle = 0.7;
 uniform float front = 0.0;
@@ -32,6 +34,7 @@ varying float level;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	level = UV2.x;
 	float r = length(local);
 	vec2 way = r > 0.001 ? local / r : vec2(0.0);

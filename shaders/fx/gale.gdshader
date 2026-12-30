@@ -4,6 +4,8 @@ shader_type spatial;
 // is (0..1). It's dust, lit by whatever lights the ground.
 render_mode blend_mix, depth_draw_never, cull_disabled, specular_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float room = 3.6;
 uniform float turn = 0.0;
@@ -16,6 +18,7 @@ varying vec2 world;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }

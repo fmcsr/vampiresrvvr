@@ -14,6 +14,8 @@ signal camera_shake_requested(strength: float)
 signal camera_focus_requested(point: Vector3, weight: float, zoom: float)
 
 var player: Player
+## The camera that follows him.
+var camera_rig: CameraRig
 ## The map: walls, lava, exit sites and the way around walls.
 var map: GameMap
 ## Root node that projectiles and effects are added to.
@@ -28,6 +30,8 @@ var damage_numbers: DamageNumbers
 var enemies: Array[Enemy] = []
 var run_time := 0.0
 var kills := 0
+## The world stands still for the hero (Stolen Time); null while time runs.
+var still: StillTime
 
 ## Unscaled seconds left in the current hit-stop.
 var _slow_left := 0.0
@@ -39,6 +43,7 @@ func _exit_tree() -> void:
 
 func reset() -> void:
 	player = null
+	camera_rig = null
 	map = null
 	world = null
 	pickups = null
@@ -49,6 +54,7 @@ func reset() -> void:
 	enemies.clear()
 	run_time = 0.0
 	kills = 0
+	still = null
 	_slow_left = 0.0
 	Engine.time_scale = 1.0
 
@@ -60,6 +66,26 @@ func _process(delta: float) -> void:
 	_slow_left -= delta / maxf(Engine.time_scale, 0.001)
 	if _slow_left <= 0.0:
 		Engine.time_scale = 1.0
+
+
+## How high the ground is at a point (0 without a map, as in the camp).
+func ground_height(at: Vector3) -> float:
+	return map.ground.height_at(at) if map and map.ground else 0.0
+
+
+## point brought to the ground.
+func on_ground(point: Vector3) -> Vector3:
+	return Vector3(point.x, ground_height(point), point.z)
+
+
+## Nobody has to climb to go straight from one point to the other.
+func is_open(from: Vector3, to: Vector3) -> bool:
+	return map == null or map.ground == null or map.ground.is_open(from, to)
+
+
+## How large words over the fight are written there (see CameraRig).
+func text_size(at: Vector3) -> float:
+	return camera_rig.text_size(at) if camera_rig else 1.0
 
 
 func announce(text: String) -> void:

@@ -23,11 +23,14 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Vector, noise
+from mathutils.geometry import delaunay_2d_cdt
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import painted as P  # noqa: E402
+import heights as H  # noqa: E402
 import ruins_kit as R  # noqa: E402  (its pieces' sizes)
+import terraces as T  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BLEND = os.path.join(ROOT, "art", "build", "ash_fortress_blockout.blend")
@@ -69,6 +72,8 @@ CRACKS = [
 ]
 # Bridges over the cracks: which crack, which of its segments and how far along it (0..1).
 CRACK_BRIDGES = [(0, 2, 0.5), (1, 2, 0.5), (2, 1, 0.5)]
+# The lava river has taken the place of this one; it's only here so that what is scattered by chance falls as ever.
+OLD_CRACK = 1
 BRIDGE_WIDTH = 3.4
 # Forges in the courtyard: position and which way the hearth faces (degrees, 0 = south, toward the camera).
 FORGES = [(-46.8, 2.4, 0.0), (46.8, -2.4, 0.0), (2.4, 46.8, 0.0), (-33.6, -32.4, 0.0), (32.4, -33.6, 0.0)]
@@ -78,6 +83,14 @@ PRISON = (-43.2, 44.4)
 SIEGE_ENGINE = (45.6, -48.0)
 SLAG_HEAPS = (-46.8, -45.6)
 START = (0.0, -45.6)
+# The corner whose ground has heights of its own (heights.py; x and y from, to), what stands on its terraces and where
+# treasure always lies there.
+RELIEF = (22.0, -74.0, 74.0, -12.5)
+TERRACE_FORGE = (31.6, -31.4)
+BATTERY_ENGINE = (58.8, -41.6)
+CORNER_TORCHES = [(28.35, -41.42), (35.25, -41.42), (43.2, -39.8), (38.0, -58.9), (44.6, -54.2), (54.4, -48.9), (62.8, -36.8), (50.4, -21.0)]
+TREASURES = [(61.4, -33.0), (41.6, -28.6)]
+RUBBLE_SOLID = R.RUBBLE
 
 # Heights of the flat layers above the ground (m). Characters walk at 0 and effects are drawn from
 # 0.03 up, so every walkable surface stays below that: lava is waded through, bridges lie flush.
@@ -109,6 +122,8 @@ deco = random.Random(77)
 loot = random.Random(61)
 # So do the four zones' set dressing (camp, graveyard, forge district, battlefield).
 zone = random.Random(19)
+# And so does the corner with heights.
+ledge = random.Random(43)
 # Scanned rocks the game scatters (Poly Haven, CC0; models/polyhaven/<kind>/<kind>_scatter.gltf), each
 # [x, y, z, yaw, tilt_x, tilt_z, size, height ratio] in Godot's coordinates; and props the game places.
 SCATTER = {"rock_07": [], "rock_09": [], "boulder_01": [], "pebble": []}
@@ -250,6 +265,7 @@ def build_ground():
     plateau = P.block("plateau", (PLATEAU_HALF, PLATEAU_HALF, 10.0), rng, jitter=0.0, bevel_width=1.2,
             location=(0, 0, -10.0))
     paint(plateau, "ground", GROUND)
+    _cut_ground(plateau)
     sea = P.block("lava_sea", (220.0, 220.0, 0.5), rng, jitter=0.0, bevel_width=0.0, location=(0, 0, LAVA_SEA_DEPTH))
     paint(sea, "lava_sea", (0.55, 0.09, 0.02), SEA_GLOW)
     # Jagged rocks along the plateau's rim.
@@ -267,6 +283,119 @@ def build_ground():
         crater = P.lathe(name + "_glow", rng, [(0.0, size * 0.15), (0.6, size * 0.14)], 12, 0.05,
                 location=(at[0], at[1], LAVA_SEA_DEPTH + size * 0.95 - 0.3))
         paint(crater, "lava_sea", LAVA, LAVA_GLOW)
+
+
+def _cut_ground(plateau):
+    """Takes the part of the plateau's top out that has ups and downs of its own (build_relief())."""
+    x0, y0, x1, y1 = RELIEF
+    bm = bmesh.new()
+    bm.from_mesh(plateau.data)
+    bm.transform(plateau.matrix_basis)
+
+    def top():
+        return [f for f in bm.faces if f.normal.z > 0.9 and abs(f.calc_center_median().z) < 0.05]
+    for axis, at in ((0, x0), (0, x1), (1, y0), (1, y1)):
+        point, across = Vector((0.0, 0.0, 0.0)), Vector((0.0, 0.0, 0.0))
+        point[axis], across[axis] = at, 1.0
+        faces = top()
+        bmesh.ops.bisect_plane(bm, geom=list({*faces, *(e for f in faces for e in f.edges), *(v for f in faces for v in f.verts)}), plane_co=point, plane_no=across)
+        bm.normal_update()
+    gone = [f for f in top() if x0 < f.calc_center_median().x < x1 and y0 < f.calc_center_median().y < y1]
+    assert gone, "nothing cut out of the plateau"
+    bmesh.ops.delete(bm, geom=gone, context='FACES')
+    bm.transform(plateau.matrix_basis.inverted())
+    bm.to_mesh(plateau.data)
+    bm.free()
+
+
+def build_relief():
+    """The ground of the corner with heights: the river's bed and its banks, which it has burned black, the lava
+    in it and the terraces' floors."""
+    x0, y0, x1, y1 = RELIEF
+    points, taken = [], set()
+
+    def add(x, y):
+        cell = (round(x / 0.2), round(y / 0.2))
+        if cell not in taken:
+            taken.add(cell)
+            points.append(Vector((x, y)))
+    # The border first, then rows along the river, close together where it slopes, then the plain ground.
+    steps = 36
+    for k in range(steps):
+        t = k / steps
+        for x, y in ((x0 + (x1 - x0) * t, y0), (x1, y0 + (y1 - y0) * t), (x1 + (x0 - x1) * t, y1), (x0, y1 + (y0 - y1) * t)):
+            add(x, y)
+    line = H.COURSE
+    for i, (x, y, half) in enumerate(line):
+        a, b = line[max(i - 1, 0)], line[min(i + 1, len(line) - 1)]
+        away = Vector((-(b[1] - a[1]), b[0] - a[0])).normalized()
+        for reach in (0.0, -0.45, -0.1, 0.2, 0.5, 0.8, 1.1, 1.6, 2.4):
+            for side in (-1, 1):
+                out = (half + reach if reach else 0.0) * side
+                p = (x + away.x * out, y + away.y * out)
+                if x0 + 0.3 < p[0] < x1 - 0.3 and y0 + 0.3 < p[1] < y1 - 0.3 and (reach == 0.0 or abs(H.to_melt(*p) - reach) < 0.15):
+                    add(*p)
+    x = x0 + 1.5
+    while x < x1 - 1.0:
+        y = y0 + 1.5
+        while y < y1 - 1.0:
+            if H.to_melt(x, y) > 3.2:
+                add(x + ledge.uniform(-0.5, 0.5), y + ledge.uniform(-0.5, 0.5))
+            y += 2.4
+        x += 2.4
+    flat, _, faces, _, _, _ = delaunay_2d_cdt(points, [], [], 0, 0.001)
+    bm = bmesh.new()
+    corners = []
+    for p in flat:
+        away = H.to_melt(p.x, p.y)
+        lift = H.bank_height(away)
+        if 0.0 < away < 2.2:
+            # Lumps on the banks, no higher than a boot's sole.
+            lift += 0.05 * noise.noise(Vector((p.x * 1.7, p.y * 1.7, 3.0))) * max(0.0, 1.0 - abs(away - 0.9) / 1.3)
+        corners.append(bm.verts.new((p.x, p.y, lift)))
+    burned = bm.loops.layers.float_color.new("Color")
+    for ring in faces:
+        face = bm.faces.new([corners[i] for i in ring])
+        face.smooth = True
+        for loop in face.loops:
+            x, y = loop.vert.co.x, loop.vert.co.y
+            share = max(0.0, 1.0 - max(H.to_melt(x, y) - 0.1 + 0.5 * noise.noise(Vector((x * 0.6, y * 0.6, 8.0))), 0.0) / 2.6)
+            dark = 1.0 - 0.8 * share * share * (3.0 - 2.0 * share)
+            loop[burned] = (dark, dark * (1.0 - 0.04 * share), dark * (1.0 - 0.08 * share), 1.0)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if sum(f.normal.z for f in bm.faces) < 0.0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    ground = P.mesh_object("relief", bm)
+    ground.data.materials.append(material("bank", GROUND))
+    for polygon in ground.data.polygons:
+        polygon.use_smooth = True
+    _river()
+    for name, terrace in H.TERRACES.items():
+        bm = bmesh.new()
+        bm.faces.new([bm.verts.new((x, y, terrace["top"])) for x, y in terrace["outline"]])
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+        paint(P.mesh_object(name + "_floor", bm), "flagstone", FLAGSTONE)
+
+
+def _river():
+    """The melt, its edges under the banks, with the channel's UVs lava flows by."""
+    bm = bmesh.new()
+    rows, faces, gone, across = [], [], 0.0, 6
+    line = H.COURSE
+    for i, (x, y, half) in enumerate(line):
+        a, b = line[max(i - 1, 0)], line[min(i + 1, len(line) - 1)]
+        away = Vector((-(b[1] - a[1]), b[0] - a[0])).normalized()
+        if i:
+            gone += math.dist((x, y), line[i - 1][:2])
+        reach = half + 0.22
+        rows.append((gone, reach, [bm.verts.new((x + away.x * reach * (1.0 - 2.0 * k / across), y + away.y * reach * (1.0 - 2.0 * k / across), H.MELT)) for k in range(across + 1)]))
+    for (gone0, reach0, row0), (gone1, reach1, row1) in zip(rows, rows[1:]):
+        for k in range(across):
+            s0, s1 = k / across, (k + 1) / across
+            face = bm.faces.new((row0[k], row0[k + 1], row1[k + 1], row1[k]))
+            faces.append((face, [(gone0, s0 * reach0 * 2.0, s0), (gone0, s1 * reach0 * 2.0, s1), (gone1, s1 * reach1 * 2.0, s1), (gone1, s0 * reach1 * 2.0, s0)]))
+    _channel_uvs(bm, faces)
+    paint(P.mesh_object("river", bm), "lava", LAVA, LAVA_GLOW)
 
 
 # --- Walls ---------------------------------------------------------------------------------------
@@ -424,8 +553,11 @@ def build_keep():
 
 def build_cracks():
     for index, (points, width) in enumerate(CRACKS):
-        paint(ribbon(f"crack_{index}", points, width, LAVA_TOP, 0.15, uvs=True), "lava", LAVA, LAVA_GLOW)
-        paint(ribbon(f"crack_crust_{index}", points, width + 1.2, CRUST_TOP, 0.2), "cliff", CLIFF)
+        melt = paint(ribbon(f"crack_{index}", points, width, LAVA_TOP, 0.15, uvs=True), "lava", LAVA, LAVA_GLOW)
+        crust = paint(ribbon(f"crack_crust_{index}", points, width + 1.2, CRUST_TOP, 0.2), "cliff", CLIFF)
+        if index == OLD_CRACK:
+            bpy.data.objects.remove(melt)
+            bpy.data.objects.remove(crust)
     for crack, segment, t in CRACK_BRIDGES:
         points, width = CRACKS[crack]
         a, b = Vector(points[segment]), Vector(points[segment + 1])
@@ -749,7 +881,7 @@ def campfire(x, y):
         prop("camp/" + kind, x + math.cos(angle) * away, y + math.sin(angle) * away, angle + (math.pi * 0.5 if kind == "log_seat" else zone.uniform(2.7, 3.5)))
 
 
-GRAVES = ("grave_round", "grave_round", "grave_point", "grave_shoulders", "grave_shoulders", "grave_cross", "grave_broken", "grave_ledger", "grave_wood")
+GRAVES = ("grave_round", "grave_round", "grave_point", "grave_shoulders", "grave_shoulders", "grave_picture", "grave_broken", "grave_ledger", "grave_wood")
 
 
 def tombstone(x, y, yaw, size=1.0):
@@ -1166,6 +1298,166 @@ def build_torches():
             _torch(x, y, out)
 
 
+# --- The corner with heights ------------------------------------------------------------------------
+
+def _in_corner(x, y):
+    """Where the terraces and the river have taken the place of what stood there."""
+    if max(abs(x), abs(y)) > OUTER_HALF - 3.2 or math.hypot(x, y) < INNER_RADIUS + 3.0:
+        return False
+    return (x > 23.0 and y < -20.5) or H.to_melt(x, y) < 1.8 or (x > 56.0 and -20.5 <= y < -13.0)
+
+
+def _clear_corner():
+    def blender(at):
+        return at[0], -at[2]
+    for things in (PROPS, FLAMES, SMOKES, EMBERS, *SCATTER.values()):
+        things[:] = [entry for entry in things if not _in_corner(*blender(entry["at"] if isinstance(entry, dict) else entry))]
+    COLLIDERS[:] = [c for c in COLLIDERS if not _in_corner(*c["center"])]
+    BRIDGES[:] = [b for b in BRIDGES if not _in_corner(*b["center"])]
+    LIGHTS[:] = [entry for entry in LIGHTS if entry["kind"] == "sea" or not _in_corner(*entry["at"][:2])]
+
+
+def _raise_to_ground():
+    """Everything placed on a height or a bank stands as high as the ground does there."""
+    for things in (PROPS, FLAMES, SMOKES, EMBERS, *SCATTER.values()):
+        for entry in things:
+            at = entry["at"] if isinstance(entry, dict) else entry
+            if abs(at[0]) < OUTER_HALF - 3.0 and abs(at[2]) < OUTER_HALF - 3.0:
+                # (What lies in the river lies on its bed, but shows.)
+                at[1] = round(at[1] + max(H.height_at(at[0], -at[2]), H.MELT + 0.02), 3)
+    for c in COLLIDERS:
+        if max(abs(k) for k in c["center"]) < OUTER_HALF - 3.0:
+            c["height"] += max(H.height_at(*c["center"]), 0.0)
+    for entry in LIGHTS:
+        x, y, z = entry["at"]
+        if entry["kind"] != "sea" and max(abs(x), abs(y)) < OUTER_HALF - 3.0:
+            entry["at"] = (x, y, z + H.height_at(x, y))
+
+
+def _on_level(x, y, radius):
+    """The ground is level that far round a point, and nothing leads up or down there."""
+    here = H.height_at(x, y)
+    return all(abs(H.height_at(x + math.cos(k * 0.785) * radius, y + math.sin(k * 0.785) * radius) - here) < 0.02 for k in range(8))
+
+
+def _corner_torch(x, y, turn=0.0):
+    """A burning post of stone at a terrace's edge or a bridge's head."""
+    ruin("pillar", x, y, turn, 0.62)
+    PROPS[-1]["holds_flame"] = True
+    solid_cylinder((x, y), 0.36, 2.2)
+    flame(x, y, 2.3, 1.15)
+    LIGHTS.append({"kind": "torch", "at": (x, y, 2.75)})
+
+
+def build_heights():
+    """Terraces, stairs, bridges and what stands on and around them; every number is random by its own stream, so the
+    rest of the map stays as it was."""
+    build_relief()
+    _clear_corner()
+    del CRACKS[OLD_CRACK]
+    taken = ZONE_TAKEN
+    taken[:] = [spot for spot in taken if not _in_corner(*spot[:2])]
+    # The forge on its terrace, still burning; it looks down the broad stairs.
+    fx, fy = TERRACE_FORGE
+    ruin("forge", fx, fy, 0.0)
+    solid_box((fx, fy), (1.85, 1.25), 0.0, 1.2)
+    solid_box((fx, fy + 1.95), (1.15, 0.95), 0.0, 7.0)
+    solid_box((fx - 2.45, fy), (0.6, 0.35), 0.0, 1.0)
+    for dx in (-0.45, 0.4):
+        flame(fx + dx, fy - 0.1, 1.2, 1.5)
+    LIGHTS.append({"kind": "forge", "at": (fx, fy - 1.6, 2.0)})
+    SMOKES.append(godot_point(fx, fy + 1.95, 7.2))
+    taken.append((fx, fy, 3.6))
+    # The war machine that shelled the keep from the battery.
+    ruin("trebuchet", *BATTERY_ENGINE, math.radians(118.0))
+    solid_box(BATTERY_ENGINE, (2.7, 1.5), math.radians(118.0), 1.6)
+    taken.append((*BATTERY_ENGINE, 4.0))
+    for x, y, radius in ((*H.STAIRS["stairs_broad"]["head"], 3.6), (*H.STAIRS["stairs_west"]["head"], 3.0), (*H.STAIRS["stairs_watch"]["head"], 2.6),
+                         (*H.STAIRS["stairs_battery"]["head"], 3.4), (*H.STAIRS["stairs_tower"]["head"], 2.6), (44.0, -36.6, 2.4), (54.5, -36.6, 2.4),
+                         (26.25, -61.0, 6.0), (*H.ARCHES["bridge_south"]["at"], 5.4), (*H.ARCHES["bridge_north"]["at"], 5.0),
+                         *[(x, y, 1.6) for x, y in TREASURES]):
+        taken.append((x, y, radius))
+    for x, y in CORNER_TORCHES:
+        _corner_torch(x, y, ledge.uniform(-0.1, 0.1))
+        taken.append((x, y, 1.0))
+
+    def strew(box, count, radius, build, level=True):
+        x0, y0, x1, y1 = box
+        placed = 0
+        for _ in range(count * 14):
+            x, y = ledge.uniform(x0, x1), ledge.uniform(y0, y1)
+            if placed >= count or max(abs(x), abs(y)) > OUTER_HALF - 3.2:
+                continue
+            if H.to_melt(x, y) < radius + 0.9 or (level and not _on_level(x, y, radius + 0.35)) or not _free_spot(x, y, radius, taken):
+                continue
+            taken.append((x, y, radius))
+            build(x, y)
+            placed += 1
+
+    def block(x, y, sizes=(0.7, 1.25)):
+        kind, size, turn = ledge.choice(("rubble_block", "rubble_chunk")), ledge.uniform(*sizes), ledge.uniform(0.0, math.tau)
+        ruin(kind, x, y, turn, round(size, 3))
+        solid_box((x, y), (RUBBLE_SOLID[kind][0] * 0.5 * size, RUBBLE_SOLID[kind][1] * 0.5 * size), turn, RUBBLE_SOLID[kind][2] * size)
+
+    def broken(kind, x, y):
+        prop(kind, x, y, ledge.uniform(0.0, math.tau), round(ledge.uniform(0.95, 1.1), 3), breakable=True)
+
+    def heap(x, y):
+        ruin(ledge.choice(("rubble_heap", "rubble_few", "rubble_few")), x, y, ledge.uniform(0.0, math.tau), round(ledge.uniform(0.75, 1.25), 3))
+    forge_box, watch_box = (25.5, -41.0, 44.0, -26.0), (37.2, -33.0, 44.0, -26.4)
+    battery_box, tower_box = (53.6, -48.0, 63.6, -31.0), (57.4, -36.0, 63.6, -31.0)
+    court, island = (23.0, -62.0, 40.0, -42.0), (45.5, -62.0, 61.8, -48.5)
+    # The smithy's yard.
+    strew(forge_box, 3, 0.75, lambda x, y: anvil(x, y, ledge.uniform(0.0, math.tau)))
+    strew(forge_box, 3, 1.0, lambda x, y: broken("wooden_barrels_01", x, y))
+    strew(forge_box, 4, 0.7, lambda x, y: broken("wooden_crate_01", x, y))
+    strew(forge_box, 1, 1.4, lambda x, y: ore_cart(x, y, ledge.uniform(0.0, math.tau)))
+    strew(watch_box, 3, 0.45, lambda x, y: broken(ledge.choice(URNS), x, y))
+    strew(watch_box, 1, 0.7, lambda x, y: banner(x, y, 0.2, True))
+    # The battery: shot for the engine, stores, the dead.
+    strew(battery_box, 6, 0.8, lambda x, y: block(x, y, (0.5, 0.75)))
+    strew(battery_box, 4, 0.7, lambda x, y: broken("wooden_crate_01", x, y))
+    strew(battery_box, 2, 1.0, lambda x, y: broken("wooden_barrels_01", x, y))
+    strew(battery_box, 2, 0.6, lambda x, y: banner(x, y, ledge.uniform(-0.4, 0.4), True))
+    strew(tower_box, 2, 0.45, lambda x, y: broken(ledge.choice(URNS), x, y))
+    # The court before the broad stairs, the way to the gate, and the far bank.
+    strew(court, 5, 1.2, block)
+    strew(court, 2, 1.6, lambda x, y: ruin("scaffold", x, y, ledge.uniform(0.0, math.tau)) or solid_box((x, y), (0.9, 0.6), 0.0, 1.2))
+    strew(court, 3, 1.0, lambda x, y: dead_tree(x, y, ledge.uniform(0.9, 1.25)))
+    strew(court, 4, 0.45, lambda x, y: broken(ledge.choice(URNS), x, y))
+    strew(island, 6, 1.2, block)
+    strew(island, 2, 2.4, siege_wreck)
+    strew(island, 2, 2.2, lambda x, y: crater(x, y, ledge.uniform(1.3, 1.8)))
+    strew(island, 3, 0.9, lambda x, y: dead_tree(x, y, ledge.uniform(0.9, 1.3)))
+    strew((45.0, -34.0, 62.0, -21.0), 5, 1.1, block)
+    everywhere = (22.0, -62.0, 62.0, -20.0)
+    strew(everywhere, 26, 0.7, heap)
+    strew(everywhere, 18, 0.3, spear)
+    strew(everywhere, 22, 0.45, weapon_debris)
+    strew(everywhere, 30, 0.6, lambda x, y: bone_pile(x, y, ledge.randint(3, 6)))
+    # Rocks along the river: great ones in its bends, smaller ones on its banks and pebbles about.
+    for x, y, half in H.COURSE:
+        for side in (-1, 1):
+            for _ in range(3):
+                angle = ledge.uniform(0.0, math.tau)
+                px, py = x + math.cos(angle) * (half + ledge.uniform(0.0, 1.6)), y + math.sin(angle) * (half + ledge.uniform(0.0, 1.6))
+                away = H.to_melt(px, py)
+                if not -0.35 < away < 1.5 or max(abs(px), abs(py)) > OUTER_HALF + 1.0 or abs(H.height_at(px, py) - H.bank_height(away)) > 0.01:
+                    continue
+                if any(math.dist((px, py), spot[:2]) < 5.0 and H.height_at(px + dx, py + dy) > 0.05 for spot in ((41.15, -56.6), (54.1, -25.7), (45.3, -36.6), (53.0, -36.6))
+                       for dx, dy in ((0.9, 0.0), (-0.9, 0.0), (0.0, 0.9), (0.0, -0.9))):
+                    continue
+                size = ledge.uniform(0.35, 0.8) if away > 0.3 else ledge.uniform(0.6, 1.35)
+                scan_rock(ledge.choice(("rock_07", "rock_09", "boulder_01")), px, py, size, ledge.uniform(0.6, 0.9), 0.3, 0.4)
+    for _ in range(420):
+        x, y = ledge.uniform(23.0, 62.0), ledge.uniform(-62.0, -19.0)
+        if _in_corner(x, y) and H.to_melt(x, y) > 0.2 and abs(H.height_at(x, y) - H.bank_height(H.to_melt(x, y))) < 0.01:
+            scan_rock("pebble", x, y, ledge.uniform(0.1, 0.3), 0.8, 0.2, 0.5)
+    _raise_to_ground()
+    for piece in T.PIECES:
+        ruin(piece, *T.middle(piece))
+
+
 def build_markers():
     """Exit gate sites (teal rings), the start and a 2 m stand-in for the player; previews only."""
     for index, (x, y) in enumerate(exit_sites()):
@@ -1308,6 +1600,8 @@ def export_layout():
         "start": godot_point(*START),
         "playable_half_size": OUTER_HALF - OUTER_THICKNESS * 0.5,
         "exits": [godot_point(x, y) for x, y in exit_sites()],
+        "heights": H.layout(),
+        "treasures": [godot_point(x, y, H.height_at(x, y)) for x, y in TREASURES],
         "lava_cracks": [{"points": [ground_point(x, y) for x, y in points], "width": width} for points, width in CRACKS],
         "lava_rings": [{"center": [0.0, 0.0], "radius": CHANNEL_RADIUS, "width": CHANNEL_WIDTH}],
         "bridges": [{"at": ground_point(*b["center"]), "half": [round(b["half"][0], 3), round(b["half"][1], 3)],
@@ -1358,6 +1652,7 @@ def main():
     dig_graves()
     build_breakables()
     build_torches()
+    build_heights()
     build_markers()
     os.makedirs(os.path.dirname(BLEND), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=BLEND)

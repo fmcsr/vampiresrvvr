@@ -114,6 +114,7 @@ func _try_step(player: Player) -> void:
 		return
 	_spot = spot
 	_state = State.SINK
+	_let_go()
 	_step_time = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
@@ -128,14 +129,14 @@ func _try_step(player: Player) -> void:
 ## Where the strike lands: ahead of a moving hero, where they'd be by then, or just behind one who
 ## stands still (seen from the stalker); the first of those that is solid ground, else the hero's spot.
 func _pick_spot(player: Player, to_player: Vector3) -> Vector3:
-	var at := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	var at := player.global_position
 	var moving := Vector3(player.velocity.x, 0.0, player.velocity.z)
 	var lead := moving * elite_type.strike_windup * elite_type.step_lead
 	var behind := to_player.normalized() * Player.BODY_RADIUS * 2.0
 	var limit := Game.spawner.arena_half_size - 1.5 if Game.spawner else 1000.0
 	for candidate: Vector3 in [at + lead if moving.length() > 1.0 else at + behind, at + lead * 0.5, at]:
 		if absf(candidate.x) < limit and absf(candidate.z) < limit and (Game.spawner == null or Game.spawner.is_point_free(candidate)):
-			return candidate
+			return Game.on_ground(candidate)
 	return Vector3.INF
 
 
@@ -170,6 +171,7 @@ func _hide_in_shadows() -> void:
 	Game.enemies.erase(self)
 	_shape.set_deferred("disabled", true)
 	global_position = _spot
+	_footing.plant(self)
 	reset_physics_interpolation()
 
 

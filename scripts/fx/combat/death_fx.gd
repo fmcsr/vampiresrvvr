@@ -80,14 +80,7 @@ func _ready() -> void:
 	top_level = true
 	global_transform = Transform3D.IDENTITY
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	# The map's floor is only drawn; the dead need one to land on.
-	var floor_body := StaticBody3D.new()
-	floor_body.collision_layer = Ragdoll.FLOOR_LAYER
-	floor_body.collision_mask = 0
-	var shape := CollisionShape3D.new()
-	shape.shape = WorldBoundaryShape3D.new()
-	floor_body.add_child(shape)
-	add_child(floor_body)
+	_lay_floor.call_deferred()
 	_heap = _make_heap()
 	for type: EnemyType in _pools:
 		var first: Vector2i = _pools[type]["first"]
@@ -102,6 +95,28 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if current == self:
 		current = null
+
+
+## The map's floor is only drawn; the dead need one to land on, as high as the ground is everywhere.
+func _lay_floor() -> void:
+	var floor_body := StaticBody3D.new()
+	floor_body.name = "Floor"
+	floor_body.collision_layer = Ragdoll.FLOOR_LAYER
+	floor_body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	if Game.map and Game.map.ground:
+		var field := HeightMapShape3D.new()
+		var ground := Game.map.ground
+		field.map_width = ground.size()
+		field.map_depth = ground.size()
+		field.map_data = ground.samples()
+		shape.shape = field
+		# (Its points are a meter apart, whatever the cells' size.)
+		shape.scale = Vector3.ONE * GroundField.CELL
+	else:
+		shape.shape = WorldBoundaryShape3D.new()
+	floor_body.add_child(shape)
+	add_child(floor_body)
 
 
 ## Takes a dying enemy's body, if there's room for one more: it holds its pose until its turn comes

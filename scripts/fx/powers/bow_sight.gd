@@ -76,7 +76,7 @@ func _lay_lines() -> void:
 		_lines.append(fx.mesh(FxShapes.shape(&"strip"), PowerFx.AIM_LINE, Vector3.ZERO, 1, {"half_width": _half_width}))
 	for i in _ways.size():
 		var line := _lines[i]
-		var ground := Vector3(here.x, PowerFx.GROUND + 0.02, here.z)
+		var ground := here + Vector3.UP * (PowerFx.GROUND + 0.02)
 		var way := _ways[i].normalized()
 		fx.stretch(line, ground + way * minf(START, _ways[i].length() * 0.5), ground + _ways[i])
 		line.set_shader_parameter("charge", _charge)

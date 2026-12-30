@@ -32,12 +32,12 @@ class Medal extends Control:
 	var _state := State.FAR
 	var _is_chosen := false
 
-	## ring: a piece of the kit; pictured: texture is a power's picture, not an emblem.
-	func _init(node_id: String, texture: Texture2D, ring: String, pictured: bool, color: Color) -> void:
+	## ring: a piece of the kit; pictured: texture is a power's picture, not an emblem; larger: so many times its size.
+	func _init(node_id: String, texture: Texture2D, ring: String, pictured: bool, color: Color, larger := 1.0) -> void:
 		id = node_id
 		var picture := KitFrame.texture(ring)
-		_hole = float(KitFrame.piece_info(ring)["hole"]) * RING_SCALE
-		size = picture.get_size() * RING_SCALE
+		_hole = float(KitFrame.piece_info(ring)["hole"]) * RING_SCALE * larger
+		size = picture.get_size() * RING_SCALE * larger
 		mouse_default_cursor_shape = Control.CURSOR_ARROW
 		if _glow_look == null:
 			_glow_look = CanvasItemMaterial.new()

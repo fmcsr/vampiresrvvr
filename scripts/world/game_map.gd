@@ -2,8 +2,10 @@ class_name GameMap
 extends Node3D
 ## A map built from the layout file its Blender script writes (art/blender/ash_fortress.py): the
 ## colliders, the lava, the exit sites, the start, the fire lights, and the scanned rocks and props
-## it scatters (Poly Haven, CC0); the model is a child in the map's scene. Lava burns everyone standing in it, the player, the horde and bosses alike, but not
-## on a bridge. The map also bakes the navigation mesh enemies find their way around walls with.
+## it scatters (Poly Haven, CC0); the model is a child in the map's scene. Lava burns everyone standing in it, the player,
+## the horde and bosses alike, but not on a bridge. How high the ground is comes from the layout's heights (GroundField).
+## The map also bakes the navigation mesh enemies find their way with: around walls and up the stairs, down over the
+## edges of terraces and, for those that climb, up their sides.
 ## Main puts the player at the start and gives the playable size to the spawner; the director opens
 ## its exit gates at the exit sites.
 
@@ -117,6 +119,15 @@ const TORCH_REACH := 32.0
 ## navigation map's 0.25 m cells).
 const AGENT_RADIUS := 0.5
 const AGENT_HEIGHT := 2.0
+## Two cells: with one, the slope of the stairs counts as a row of ledges.
+const AGENT_CLIMB := 0.5
+## Every so many metres along a terrace's side is a way down it, and one up it for those that climb. A way's layers, and
+## what it costs them (as many metres' walk) to jump down or to climb.
+const SIDE_STEP := 2.5
+const WALK_LAYER := 1
+const CLIMB_LAYER := 2
+const DROP_COST := 1.5
+const CLIMB_COST := 5.0
 
 ## Written by the map's Blender script.
 @export var layout: JSON
@@ -129,9 +140,15 @@ var playable_half_size := 60.0
 var exits: Array[Vector3] = []
 ## The layout's breakable props (crates, barrels, urns); BreakableManager puts them up.
 var breakable_props: Array[Dictionary] = []
+## Where treasure always lies: up on the heights.
+var treasures: Array[Vector3] = []
 var lava: LavaField
+## How high it is where.
+var ground: GroundField
 
 var _bodies: Node3D
+## The ways up and down the sides of terraces (_link_sides()).
+var _ways: Node3D
 var _scenery: Node3D
 ## Where fire pits burn.
 var _pits: Array[Vector3] = []
@@ -160,16 +177,24 @@ func _ready() -> void:
 	playable_half_size = float(data["playable_half_size"])
 	for site: Array in data["exits"]:
 		exits.append(_vector3(site))
+	for at: Array in data.get("treasures", []):
+		treasures.append(_vector3(at))
 	lava = LavaField.new(playable_half_size + LAVA_MARGIN, data["lava_cracks"], data["lava_rings"], data["bridges"])
+	ground = GroundField.new(playable_half_size + LAVA_MARGIN, data.get("heights", {}))
+	_drape_marks(playable_half_size + LAVA_MARGIN)
 	_bodies = Node3D.new()
 	_bodies.name = "Colliders"
 	add_child(_bodies)
 	for entry: Dictionary in data["colliders"]:
 		_add_collider(entry)
+	for solid: Dictionary in ground.ledges():
+		_add_ledge(solid["points"])
 	for entry: Dictionary in data["lights"]:
 		if entry["kind"] != "lava":
 			_add_light(entry["kind"], _vector3(entry["at"]))
 	_light_lava(data["lava_cracks"], data["lava_rings"])
+	for at in ground.along_river(LAVA_LIGHT_STEP):
+		_add_light("lava", at + Vector3.UP * LAVA_LIGHT_HEIGHT)
 	_scenery = Node3D.new()
 	_scenery.name = "Scenery"
 	add_child(_scenery)
@@ -184,6 +209,10 @@ func _ready() -> void:
 	_ash = _make_ash()
 	add_child(_ash)
 	_bake_navigation()
+
+
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("ground_half_size", 0.0)
 
 
 func _process(delta: float) -> void:
@@ -315,8 +344,9 @@ func _lava_ambience() -> void:
 	var hero := Game.player.global_position
 	for i in LAVA_AMBIENCE_TRIES:
 		var at := hero + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(2.0, LAVA_AMBIENCE_REACH)
-		if not lava.is_lava(at):
+		if not is_lava(at):
 			continue
+		at = ground.on_ground(at)
 		if randf() < LAVA_EMBER_CHANCE:
 			fx.emit_streak(&"embers", at + Vector3.UP * 0.1, 0.03, 0.12, Vector3.UP * randf_range(1.0, 2.8) + PowerFx.jitter(0.5),
 					randf_range(1.0, 2.0))
@@ -333,8 +363,13 @@ func _physics_process(delta: float) -> void:
 	_burn_in_lava()
 
 
+## The ash hangs in the air (Stolen Time), or falls on.
+func hold_still(still: bool) -> void:
+	_ash.speed_scale = 0.0 if still else 1.0
+
+
 func is_lava(at: Vector3) -> bool:
-	return lava != null and lava.is_lava(at)
+	return lava != null and (lava.is_lava(at) or ground.is_melt(at))
 
 
 ## True once the navigation mesh is baked and paths can be found.
@@ -342,22 +377,22 @@ func navigation_ready() -> bool:
 	return _navigation_ready
 
 
-## The way from one point to another around the walls: from, then the corners to turn at, then to.
-## Empty while the navigation mesh is still baking.
-func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
+## The way from one point to another around the walls: from, then the corners to turn at, then to. climbs: for one who can
+## climb a terrace's side. Empty while the navigation mesh is still baking.
+func find_path(from: Vector3, to: Vector3, climbs := false) -> PackedVector3Array:
 	if not _navigation_ready:
 		return PackedVector3Array()
-	return NavigationServer3D.map_get_path(get_world_3d().navigation_map, from, to, true)
+	return NavigationServer3D.map_get_path(get_world_3d().navigation_map, from, to, true, WALK_LAYER | CLIMB_LAYER if climbs else WALK_LAYER)
 
 
 ## Lava burns whoever stands in it: the player (unless they leap or dash over it) and every enemy
 ## that isn't shielded by the boss ring.
 func _burn_in_lava() -> void:
 	var player := Game.player
-	if player and not player.is_airborne() and lava.is_lava(player.global_position):
+	if player and not player.is_airborne() and is_lava(player.global_position):
 		player.take_damage(player.max_health * LAVA_PLAYER_SHARE * LAVA_TICK, true)
 	for enemy in Game.enemies:
-		if lava.is_lava(enemy.global_position):
+		if is_lava(enemy.global_position):
 			var share := LAVA_BOSS_SHARE if enemy is Boss else LAVA_ELITE_SHARE if enemy is Elite else LAVA_ENEMY_SHARE
 			enemy.apply_burn(enemy.max_health * share, LAVA_AFTERBURN)
 
@@ -384,6 +419,25 @@ func _add_collider(entry: Dictionary) -> void:
 	collision.shape = shape
 	body.add_child(collision)
 	_bodies.add_child(body)
+
+
+## One solid of a terrace's side or a flight of stairs.
+func _add_ledge(points: PackedVector3Array) -> void:
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = points
+	var body := StaticBody3D.new()
+	body.collision_layer = GroundField.LEDGE_LAYER
+	body.collision_mask = 0
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	_bodies.add_child(body)
+
+
+## Lets everything drawn on the ground follow its ups and downs (shaders/fx/on_ground.gdshaderinc).
+func _drape_marks(half_size: float) -> void:
+	RenderingServer.global_shader_parameter_set("ground_heights", ImageTexture.create_from_image(ground.picture()))
+	RenderingServer.global_shader_parameter_set("ground_half_size", half_size)
 
 
 ## The scanned rocks, one MultiMesh per kind and square of the map.
@@ -439,6 +493,8 @@ func _place_props(props: Array) -> void:
 		node.rotation.y = float(entry["yaw"])
 		var size: Variant = entry["scale"]
 		node.scale = _vector3(size) if size is Array else Vector3.ONE * float(size)
+		if entry.get("holds_flame", false):
+			_drop_shadow(node)
 		_scenery.add_child(node)
 		if entry["fire"]:
 			_pits.append(node.position)
@@ -451,8 +507,7 @@ static func make_piece(model: String) -> Node3D:
 	if model.begins_with("camp/") or model.begins_with("ruins/"):
 		_dress(node)
 		if model in FLAME_HOLDERS:
-			for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
-				mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_drop_shadow(node)
 	elif model.begins_with("fort/"):
 		PropLook.tint(node, FORT_TINT)
 	elif model in WOODEN_PROPS:
@@ -461,6 +516,12 @@ static func make_piece(model: String) -> Node3D:
 		PropLook.tint(node, SOOTED[model])
 		_dress(node, false)
 	return node
+
+
+## What holds a flame would lay a slab of shadow round its own foot.
+static func _drop_shadow(node: Node3D) -> void:
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## Gives every part of a piece of the camp or the ruins the surface it names; all of them must (a scan
@@ -530,18 +591,20 @@ func _cast_shadows(delta: float) -> void:
 		return a.global_position.distance_squared_to(hero) < b.global_position.distance_squared_to(hero))
 	for fire in _fires:
 		var place := near.find(fire)
-		var goal := 1.0 if place >= 0 and place < SHADOWED else 0.0
+		var goal := 1.0 if place >= 0 and place < SHADOWED and Settings.graphics != Picture.Level.FAST else 0.0
 		if fire.shadow_opacity != goal:
 			fire.shadow_opacity = move_toward(fire.shadow_opacity, goal, delta / SHADOW_FADE)
 			fire.shadow_enabled = fire.shadow_opacity > 0.0
 
 
 ## Bakes the navigation mesh on a worker thread from the colliders and the ground. The ground has no
-## collider (characters stay at y = 0 by themselves), so its faces are added by hand.
+## collider (characters know by themselves how high it is), so its faces are added by hand. The lava river is left out:
+## the horde goes over its bridges.
 func _bake_navigation() -> void:
 	var mesh := NavigationMesh.new()
 	mesh.agent_radius = AGENT_RADIUS
 	mesh.agent_height = AGENT_HEIGHT
+	mesh.agent_max_climb = AGENT_CLIMB
 	mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	mesh.geometry_collision_mask = WORLD_LAYER
 	var edge := playable_half_size + 1.0
@@ -552,6 +615,13 @@ func _bake_navigation() -> void:
 	var corners := [Vector3(-edge, 0.0, -edge), Vector3(edge, 0.0, -edge), Vector3(edge, 0.0, edge), Vector3(-edge, 0.0, edge)]
 	source.add_faces(PackedVector3Array([corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]]),
 			Transform3D.IDENTITY)
+	if not ground.tops.is_empty():
+		source.add_faces(ground.faces(), Transform3D.IDENTITY)
+	for stretch in ground.melt():
+		source.add_projected_obstruction(stretch, -1.0, 1.3, false)
+	for cheek in ground.cheeks():
+		source.add_projected_obstruction(cheek["ring"], cheek["low"], cheek["high"] - cheek["low"], false)
+	_link_sides()
 	_region = NavigationRegion3D.new()
 	_region.name = "Navigation"
 	add_child(_region)
@@ -560,6 +630,28 @@ func _bake_navigation() -> void:
 	# frame rate (the headless tests run far faster than real time).
 	NavigationServer3D.region_set_use_async_iterations(_region.get_rid(), false)
 	NavigationServer3D.bake_from_source_geometry_data_async(mesh, source, _on_navigation_baked.bind(mesh))
+
+
+## The ways down the sides of terraces, for everyone, and up them for those that climb.
+func _link_sides() -> void:
+	_ways = Node3D.new()
+	_ways.name = "Ways"
+	add_child(_ways)
+	for side in ground.sides(SIDE_STEP):
+		_link(side["high"], side["low"], WALK_LAYER, DROP_COST)
+		# Two levels at once are too high to climb.
+		if side["high"].y - side["low"].y <= GroundField.VAULT:
+			_link(side["low"], side["high"], CLIMB_LAYER, CLIMB_COST)
+
+
+func _link(from: Vector3, to: Vector3, layers: int, cost: float) -> void:
+	var link := NavigationLink3D.new()
+	link.bidirectional = false
+	link.navigation_layers = layers
+	link.enter_cost = cost
+	link.start_position = from
+	link.end_position = to
+	_ways.add_child(link)
 
 
 ## May be called from the baking thread, so the mesh is handed over on the main thread.

@@ -6,6 +6,8 @@ extends TreePanel
 
 const KEY_SIZE := 62.0
 const PICTURE_SIZE := 64.0
+## An epic power hangs in the ring of a crown, so many times as large.
+const EPIC_RING := 1.2
 
 var _points: Label
 var _respec: Button
@@ -14,7 +16,8 @@ var _respec: Button
 func _init() -> void:
 	super("crown")
 	selected = "fire_wave"
-	_tops = {"might": "mountain", "fire": "pyre", "agility": "windborne", "storm": "eye_of_the_storm", "shadow": "blood_price"}
+	for id in SkillLibrary.epic_ids():
+		_tops[SkillLibrary.bough(id)] = id
 
 
 func _ready() -> void:
@@ -63,9 +66,11 @@ func _make_medal(id: String) -> Medal:
 	if boughs.size() > 1:
 		color = color.lerp(AshTree.COLORS[boughs[1]], 0.5)
 	var kind := SkillTree.kind(id)
-	var pictured := kind == SkillTree.Kind.POWER
-	return Medal.new(id, SkillLibrary.picture(id) if pictured else SkillTree.emblem(id),
-			["medal_power", "medal_rule", "medal_bridge", "medal_crown"][kind], pictured, color)
+	if kind != SkillTree.Kind.POWER:
+		return Medal.new(id, SkillTree.emblem(id), {SkillTree.Kind.RULE: "medal_rule", SkillTree.Kind.BRIDGE: "medal_bridge", SkillTree.Kind.CROWN: "medal_crown"}[kind], false, color)
+	if SkillLibrary.is_epic(id):
+		return Medal.new(id, SkillLibrary.picture(id), "medal_crown", true, color, EPIC_RING)
+	return Medal.new(id, SkillLibrary.picture(id), "medal_power", true, color)
 
 
 func _open_on(limb: String) -> Array[String]:
@@ -113,7 +118,7 @@ func _show_power(id: String) -> void:
 	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	names.add_theme_constant_override("separation", 0)
 	names.add_child(UiKit.as_wide(UiKit.title(SkillLibrary.title(id), 25), WORDS - PICTURE_SIZE - 14.0))
-	names.add_child(UiKit.label("%s%s, %s" % ["Great power of " if SkillLibrary.is_great(id) else "", SkillTree.bough_title(bough), _whereabouts(id)], 16, UiTheme.TEXT_DIM))
+	names.add_child(UiKit.label("%s%s, %s" % ["Epic power of " if SkillLibrary.is_epic(id) else "Great power of " if SkillLibrary.is_great(id) else "", SkillTree.bough_title(bough), _whereabouts(id)], 16, UiTheme.TEXT_DIM))
 	head.add_child(names)
 	_sheet.add_child(_words(SkillLibrary.info(id)["text"], 17))
 	if is_dash:

@@ -21,6 +21,8 @@ const STIFF_CLOTH := [{}, {"Mantle": "spine_03", "Hood": "hat"}, {"Mantle": "spi
 @export var attack_windup := 0.35
 @export_range(0.0, 1.0) var knockback_resistance := 0.0
 @export var xp_value := 1
+## Climbs the side of a terrace instead of going around by the stairs.
+@export var climbs := false
 
 @export_group("Spawning")
 ## Run time (s) from which this type can spawn.

@@ -106,7 +106,7 @@ func _process(delta: float) -> void:
 		var rise := RISE * (1.0 - pow(1.0 - t, 3.0))
 		number.label.position = number.origin + number.drift * t + Vector3.UP * rise
 		var pop := 1.0 + POP_SCALE * maxf(1.0 - number.pop_age / POP_TIME, 0.0)
-		number.label.scale = Vector3.ONE * number.size * pop * _crowd_size
+		number.label.scale = Vector3.ONE * number.size * pop * _crowd_size * Game.text_size(number.origin)
 		var alpha := clampf((1.0 - t) / 0.4, 0.0, 1.0)
 		number.label.modulate.a = alpha
 		number.label.outline_modulate.a = alpha * 0.9

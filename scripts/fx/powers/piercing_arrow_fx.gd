@@ -33,7 +33,7 @@ static func loose(from: Vector3, direction: Vector3, charge: float) -> void:
 	var way := direction.normalized()
 	fx.flare(from + way * 0.6, GOLD, lerpf(2.2, 4.2, charge), 6.0, 0.24)
 	fx.emit(&"glint", from + way * 0.7, Vector2.ONE * lerpf(1.6, 2.8, charge), Vector3.ZERO, 0.16, 0.0, PALE)
-	fx.puff_ring(&"dust", Vector3(from.x, 0.0, from.z), 0.4, 6 + int(4.0 * charge), Vector2(0.6, 1.0), 2.2, Vector2(0.4, 0.7), PowerFx.PALE)
+	fx.puff_ring(&"dust", Game.on_ground(from), 0.4, 6 + int(4.0 * charge), Vector2(0.6, 1.0), 2.2, Vector2(0.4, 0.7), PowerFx.PALE)
 
 
 ## The arrow flies from from along direction for length m at speed m/s, loosed with so much strength (0..1).
@@ -55,7 +55,7 @@ static func fly(from: Vector3, direction: Vector3, length: float, speed: float, 
 			"rush": 26.0, "room": 3.0, "curl": 0.0, "tail": 0.0, "fade": 0.0})
 	var wash := fx.wake(from, from + way * 0.1, 0.55, 5, {"color": BRONZE, "core_color": GOLD, "intensity": 0.24, "core": 0.01, "torn": 1.0,
 			"rush": 18.0, "body": 0.3, "body_color": Color(0.09, 0.07, 0.045), "room": 2.0, "curl": 0.2, "tail": 0.0, "fade": 0.0})
-	var floor_from := Vector3(from.x, PowerFx.GROUND + 0.03, from.z)
+	var floor_from := Game.on_ground(from) + Vector3.UP * (PowerFx.GROUND + 0.03)
 	var glow := fx.wake(floor_from, floor_from + way * 0.1, 1.7 * big, 1, {"color": BRONZE, "core_color": BRONZE, "intensity": 0.3, "core": 0.0005, "torn": 0.25,
 			"rush": 4.0, "flat_on_ground": 1.0, "tail": 0.0, "fade": 0.0})
 	var shed := {"at": 0.0}
@@ -92,7 +92,7 @@ static func fly(from: Vector3, direction: Vector3, length: float, speed: float, 
 
 ## What the arrow's passing at point drags along the ground: dust rolls in behind it, grit is flung after it.
 static func _drag(fx: PowerFx, point: Vector3, way: Vector3) -> void:
-	var ground := Vector3(point.x, 0.0, point.z)
+	var ground := Game.on_ground(point)
 	var side := way.cross(Vector3.UP).normalized()
 	for i in 3:
 		var off := side * (1.0 if i % 2 == 0 else -1.0) * randf_range(0.2, 1.1) + way * randf_range(-0.6, 0.6)
@@ -137,7 +137,7 @@ static func strike(at: Vector3, direction: Vector3) -> void:
 		fx.emit(&"leaf", at + PowerFx.jitter(0.25), Vector2.ONE * randf_range(0.09, 0.22), PowerFx.jitter(3.6) - way * randf_range(0.0, 2.0) + Vector3.UP * randf_range(0.6, 3.6),
 				randf_range(1.0, 2.2), randf_range(4.0, 13.0))
 	for i in 3:
-		fx.emit(&"dust", Vector3(at.x, 0.3, at.z) + PowerFx.jitter(0.5), Vector2.ONE * randf_range(0.8, 1.3), PowerFx.jitter(1.5) + Vector3.UP * 0.4,
+		fx.emit(&"dust", Game.on_ground(at) + Vector3.UP * 0.3 + PowerFx.jitter(0.5), Vector2.ONE * randf_range(0.8, 1.3), PowerFx.jitter(1.5) + Vector3.UP * 0.4,
 				randf_range(0.6, 1.0), randf_range(-0.8, 0.8))
 
 

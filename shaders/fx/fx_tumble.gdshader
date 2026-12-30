@@ -4,6 +4,8 @@ shader_type particles;
 // stop and lies there. The script gives each its place, turn and size (the transform), VELOCITY, COLOR and
 // CUSTOM = (seed 0..1, 0, lifetime in s, spin in rad/s); CUSTOM.y counts its life from 0 to 1, when it ends.
 
+#include "on_ground.gdshaderinc"
+
 uniform vec3 gravity = vec3(0.0, -16.0, 0.0);
 // Share of the velocity lost per second in the air, and kept in a bounce.
 uniform float drag = 0.15;
@@ -32,7 +34,7 @@ void process() {
 	}
 	VELOCITY += gravity * DELTA;
 	VELOCITY *= max(1.0 - drag * DELTA, 0.0);
-	float low = floor_height + length(TRANSFORM[0].xyz) * rest;
+	float low = floor_height + ground_height(TRANSFORM[3].xz) + length(TRANSFORM[0].xyz) * rest;
 	if (TRANSFORM[3].y < low && VELOCITY.y < 0.0) {
 		TRANSFORM[3].y = low;
 		VELOCITY.y = VELOCITY.y < -1.6 ? -VELOCITY.y * bounce : 0.0;

@@ -359,6 +359,9 @@ func why_closed(node_id: String) -> String:
 	if is_open(node_id):
 		return "It's open already."
 	if not SkillTree.is_reached(node_id, open_nodes):
+		if SkillLibrary.SKILLS.has(node_id) and SkillLibrary.is_epic(node_id) and SkillTree.open_beside(node_id, open_nodes) < SkillTree.FOR_EPIC:
+			return "It needs %d points in %s. You have %d there." % [SkillTree.FOR_EPIC, SkillTree.bough_title(SkillLibrary.bough(node_id)),
+					SkillTree.open_beside(node_id, open_nodes)]
 		var from := SkillTree.grows_from(node_id).map(func(id: String) -> String: return SkillTree.title(id))
 		return "Open %s first." % (" and " if SkillTree.kind(node_id) == SkillTree.Kind.BRIDGE else " or ").join(from)
 	if SkillTree.kind(node_id) == SkillTree.Kind.CROWN and SkillTree.open_crown(open_nodes) != "":

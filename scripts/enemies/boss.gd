@@ -51,6 +51,8 @@ var _wisp_left := 0.0
 func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising := false) -> void:
 	boss_type = enemy_type as BossType
 	super(enemy_type, at, health_multiplier, rising)
+	# Terraces are no more than steps to it.
+	collision_mask &= ~GroundField.LEDGE_LAYER
 	_state = State.CHASE
 	_special_timer = boss_type.special_interval
 
@@ -69,6 +71,10 @@ func emerge(duration: float) -> void:
 
 
 func is_great() -> bool:
+	return true
+
+
+func _strides() -> bool:
 	return true
 
 
@@ -118,7 +124,6 @@ func _begin_special(player: Player) -> void:
 	if boss_type.summon_count > 0 and _attack_count % 3 == 0:
 		_pending_attack = &"summon"
 		_windup_left = SUMMON_WINDUP
-		BossFx.summon_mark(global_position, SUMMON_RADIUS + 1.0, SUMMON_COLOR, _windup_left)
 		Audio.play_at("boss_summon", global_position)
 		_play(boss_type.summon_animation, 1.0, 0.15)
 	elif boss_type.volley_count > 0 and _attack_count % 3 != 0:
@@ -131,7 +136,6 @@ func _begin_special(player: Player) -> void:
 	elif boss_type.volley_count == 0 and to_player.length() <= boss_type.slam_radius + 1.0:
 		_pending_attack = &"slam"
 		_windup_left = boss_type.slam_windup
-		BossFx.warn(global_position, boss_type.slam_radius, SLAM_COLOR, _windup_left)
 		Audio.play_at("boss_growl", global_position)
 		_play(boss_type.slam_animation, boss_type.slam_hit_time / _windup_left, 0.1)
 	else:
@@ -139,23 +143,42 @@ func _begin_special(player: Player) -> void:
 		_windup_left = boss_type.charge_windup
 		_charge_direction = to_player.normalized()
 		_model.rotation.y = atan2(-_charge_direction.x, -_charge_direction.z)
-		BossFx.warn_lane(global_position, _charge_direction, boss_type.charge_distance, body_radius * 2.0, CHARGE_COLOR, _windup_left)
 		Audio.play_at("boss_growl", global_position, 0.85)
 		_play(boss_type.charge_windup_animation, 1.0, 0.15)
 	_state = State.WINDUP
+	_warn()
 
 
-## Marks where the arrows will fall: one circle on the player, the rest scattered around them.
+## The warning on the ground for the rest of the windup.
+func _warn() -> void:
+	match _pending_attack:
+		&"summon":
+			BossFx.summon_mark(global_position, SUMMON_RADIUS + 1.0, SUMMON_COLOR, _windup_left)
+		&"slam":
+			BossFx.warn(global_position, boss_type.slam_radius, SLAM_COLOR, _windup_left)
+		&"charge":
+			BossFx.warn_lane(global_position, _charge_direction, boss_type.charge_distance, body_radius * 2.0, CHARGE_COLOR, _windup_left)
+		&"volley":
+			for spot in _volley_targets:
+				BossFx.warn(spot, boss_type.volley_radius, VOLLEY_COLOR, _windup_left)
+
+
+## Time stood still while it wound up, and the warning ran out meanwhile (StillTime): it's drawn again.
+func warn_again() -> void:
+	if _state == State.WINDUP and _windup_left > 0.0:
+		_warn()
+
+
+## Chooses where the arrows will fall: one circle on the player, the rest scattered around them.
 func _aim_volley(player: Player) -> void:
 	_volley_targets.clear()
-	var around := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	var around := player.global_position
 	for i in boss_type.volley_count:
 		var spot := around
 		if i > 0:
 			var angle := randf() * TAU
 			spot += Vector3(cos(angle), 0.0, sin(angle)) * boss_type.volley_spread * sqrt(randf())
-		_volley_targets.append(spot)
-		BossFx.warn(spot, boss_type.volley_radius, VOLLEY_COLOR, _windup_left)
+		_volley_targets.append(Game.on_ground(spot))
 
 
 ## Aims at the player, shoots into the sky, and the arrows start falling just in time to land
@@ -217,9 +240,8 @@ func _update_charge(player: Player, delta: float) -> void:
 	_charge_time_left -= delta
 	velocity = _charge_direction * boss_type.charge_speed
 	move_and_slide()
+	_stand(delta)
 	BossFx.charge_step(global_position, _charge_direction)
-	if absf(global_position.y) > 0.001:
-		global_position.y = 0.0
 	var offset := player.global_position - global_position
 	offset.y = 0.0
 	if not _charge_hit and offset.length() <= body_radius + Player.BODY_RADIUS + 0.4:

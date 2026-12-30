@@ -3,6 +3,8 @@ shader_type spatial;
 // (m) that trails off inward, darker blotches in it like blood in water. Additive.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float radius = 1.0;
 uniform float amount = 1.0;
@@ -13,6 +15,7 @@ varying vec2 local;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 }
 
 void fragment() {

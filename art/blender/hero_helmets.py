@@ -460,13 +460,13 @@ def barbute_piece(f, name="Barbute"):
 
 
 def greathelm_piece(f, name="Greathelm"):
-    """A great helm: a flat-topped bucket of steel plates, a brass cross over its face with the slits for the
-    eyes cut through its arms, and holes to breathe through."""
+    """A great helm: a flat-topped bucket of steel plates, slits for the eyes in iron rims, a brass brow over them
+    that sweeps up at the temples like a hawk's wings, its beak for a nose guard, and holes to breathe through."""
     d = C.Piece(name, f.rig, 1024)
     steel, edge_ = C.plate("greathelm", (0.115, 0.115, 0.12), bright=0.85, rust=0.35, rough=0.4), C.plate("greathelm_edge", (0.085, 0.084, 0.086), bright=0.9, rust=0.35)
     # Its flat top faces the moon and the player: dull, or it's a white disc in the game.
     dull = C.plate("greathelm_lid", (0.05, 0.05, 0.053), bright=0.35, rust=0.6, rough=0.62)
-    brass, dark, mail = C.plate("greathelm_cross", BRASS, bright=0.85, rust=0.05, rough=0.32), C.lining_cloth("greathelm_dark", (0.004, 0.0035, 0.003)), W.mail("greathelm_mail", 0.2)
+    brass, dark, mail = C.plate("greathelm_brow", BRASS, bright=0.85, rust=0.05, rough=0.32), C.lining_cloth("greathelm_dark", (0.004, 0.0035, 0.003)), W.mail("greathelm_mail", 0.2)
     head = skull(f)
     wall = head.girth([1.58 + 0.014 * k for k in range(12)], rounds=9)
     top, count = 1.829, 112
@@ -504,17 +504,23 @@ def greathelm_piece(f, name="Greathelm"):
         for k in range(1, len(path), 3):
             d.add(W.stud(path[k][0] + path[k][1] * 0.0034, path[k][1], 0.0056), "Head", steel)
     d.add(W.tube("foot", [place(x, z) for x, z in lower[:-1]], 0.0046, 6, closed=True), lower_part, edge_, light=420)
-    # The cross.
-    arm, up, down, flare = 0.0905, top - 0.008, 1.545, 0.0075
-    right = [(0.0095, 1.7125), (0.062, 1.7125), (arm, 1.7125 + flare), (arm, 1.6855 - flare), (0.062, 1.6855), (0.0095, 1.6855)]
-    outline = [(-0.0095 - flare, up), (0.0095 + flare, up), (0.0095, up - 0.025)] + right + [(0.0095, 1.575), (0.0095 + flare, down), (0.0, down - 0.0085), (-0.0095 - flare, down), (-0.0095, 1.575)]
-    outline += [(-x, z) for x, z in reversed(right)] + [(-0.0095, up - 0.025)]
-    made, borders = cut("cross", lambda x, z: place(x, z, 0.0008), outline, [slit(1), slit(-1)], step=0.006)
+    # Iron rims round the slits.
+    for side in (1, -1):
+        rim, _borders = cut("rim", lambda x, z: place(x, z, 0.0006), slit(side, 0.0375, 0.0112), [slit(side)], step=0.004)
+        W.outward(rim, Vector((0.0, head.y, 1.7)))
+        G._thicken(rim, 0.0026)
+        d.add(rim, "Head", edge_, light=150)
+    # The brow, each half drawn from the bridge of the nose out to the tip of its wing and back under it.
+    over = curve([(0.0, 1.7325), (0.018, 1.7385), (0.042, 1.7395), (0.068, 1.746), (0.092, 1.7615), (0.1125, 1.788)])
+    under = curve([(0.1125, 1.788), (0.1045, 1.758), (0.089, 1.7335), (0.064, 1.7185), (0.036, 1.7135), (0.0125, 1.7095)])
+    beak = curve([(0.0125, 1.7095), (0.0095, 1.695), (0.0085, 1.678), (0.0, 1.6545)], 4)
+    half = over[1:] + under[1:] + beak[1:-1]
+    made, borders = cut("brow", lambda x, z: place(x, z, 0.0012), [over[0]] + half + [beak[-1]] + mirrored(half), step=0.005)
     W.outward(made, Vector((0.0, head.y, 1.7)))
-    G._thicken(made, 0.0032)
-    d.add(made, lower_part, brass, light=520)
+    G._thicken(made, 0.0038)
+    d.add(made, "Head", brass, light=520)
     face = C.tree_of(made)
-    studs(d, face, [place(x, z, 0.005) for x, z in ((0.0, up - 0.012), (0.0, 1.76), (0.0, 1.699), (0.0, 1.64), (0.0, 1.562), (0.083, 1.699), (-0.083, 1.699))], edge_, radius=0.0056)
+    studs(d, face, [place(x, z, 0.005) for x, z in ((0.0, 1.722), (0.034, 1.7265), (-0.034, 1.7265), (0.074, 1.738), (-0.074, 1.738))], edge_, radius=0.0046)
     # Behind the slits, and the holes to breathe through: painted black, too small to cut.
     shade = [[place(x, z, -0.007) for x in [-0.095 + 0.19 * k / 24 for k in range(25)]] for z in (1.682, 1.699, 1.716)]
     d.add(W.outward(W.grid("shade", shade), Vector((0.0, head.y, 1.7))), "Head", dark)

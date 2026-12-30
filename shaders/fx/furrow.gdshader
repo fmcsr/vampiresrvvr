@@ -5,6 +5,7 @@ shader_type spatial;
 // shifts the pattern. It crumbles away with `fade`.
 render_mode blend_mix, depth_draw_never, cull_disabled;
 
+#include "on_ground.gdshaderinc"
 #include "ground_mark.gdshaderinc"
 
 uniform float front = 1.0;
@@ -17,6 +18,7 @@ varying vec2 world;
 varying float v_seed;
 
 void vertex() {
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	v_seed = INSTANCE_CUSTOM.x;
 	NORMAL = vec3(0.0, 0.0, 1.0);

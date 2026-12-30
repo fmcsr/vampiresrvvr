@@ -4,7 +4,7 @@ extends RefCounted
 ## rarity and stat bonuses. The first bonus is the slot's implicit stat; the rest are random affixes
 ## that come with rarity. Armor (helmet, chest, gloves, boots) also has a durability: the armor bar is
 ## the sum of what's left of it, worn down by hits in a run and repaired in the camp for gold. A weapon's
-## base sets how it handles (WEAPON_HANDLING); every base has its own look on the hero (HeroLook). Weapons and the better
+## base sets how it handles (WeaponLibrary); every base has its own look on the hero (HeroLook). Weapons and the better
 ## clothes have sockets for runes (Rune), which are items too. Stored in the profile as a dictionary.
 
 enum Rarity { COMMON, MAGIC, RARE, LEGENDARY }
@@ -23,26 +23,20 @@ const RARITY_NAMES: Array[String] = ["Common", "Magic", "Rare", "Legendary"]
 const RARITY_COLORS: Array[Color] = [
 	Color(0.85, 0.85, 0.82), Color(0.45, 0.65, 1.0), Color(1.0, 0.85, 0.3), Color(1.0, 0.55, 0.15)]
 const ICON_PATH := "res://ui/items/%s.png"
+## A weapon laid along its card.
+const PORTRAIT_PATH := "res://ui/items/%s_laid.png"
 ## Shop price; the sell price is a quarter of it.
 const RARITY_PRICES: Array[int] = [60, 180, 420, 900]
 ## The slots whose things can hold runes, and how many a piece of clothing holds by rarity (a weapon always holds one).
 const RUNE_SLOTS: Array[String] = ["weapon", "helmet", "chest", "gloves", "boots", "cloak"]
 const SOCKETS: Array[int] = [0, 0, 1, 2]
-## How a weapon of each base handles, as multipliers of the Sword Swing's own attack speed, damage,
-## reach and arc (the sword is the measure) and of its sound's pitch, and a few words for its card.
-const WEAPON_HANDLING := {
-	"Sword": {"speed": 1.0, "damage": 1.0, "reach": 1.0, "arc": 1.0, "pitch": 1.0, "note": "Balanced"},
-	"Axe": {"speed": 0.94, "damage": 1.15, "reach": 0.88, "arc": 0.95, "pitch": 0.82, "note": "One in each hand; heavy blows, a little slow"},
-	"Daggers": {"speed": 1.35, "damage": 0.75, "reach": 0.8, "arc": 0.85, "pitch": 1.3, "note": "Quick, light, short reach"},
-	"Spear": {"speed": 0.85, "damage": 1.0, "reach": 1.25, "arc": 1.25, "pitch": 0.92, "note": "Wide sweeps, then a long thrust; a little slow"},
-}
 
 static var _icons: Dictionary[String, Texture2D] = {}
 
 var id := ""
 var slot := "weapon"
 ## What kind of thing it is within its slot (one of ItemGenerator.BASES[slot]): its model, its icon
-## and, for a weapon, how it handles.
+## and, for a weapon, how it handles and what its trait is.
 var base := "Sword"
 var rarity: int = Rarity.COMMON
 var title := ""
@@ -104,11 +98,18 @@ func take_runes() -> Array[Item]:
 	return taken
 
 
-## How it handles if it's a weapon (see WEAPON_HANDLING); empty for the rest.
-func handling() -> Dictionary:
-	if slot != "weapon":
-		return {}
-	return WEAPON_HANDLING.get(base, WEAPON_HANDLING["Sword"])
+func is_weapon() -> bool:
+	return slot == "weapon"
+
+
+## A weapon's family (WeaponLibrary.FAMILIES).
+func family() -> String:
+	return WeaponLibrary.family(base)
+
+
+## What a card calls it: "sword", "pair of axes", "chest armor", "rune".
+func kind_name() -> String:
+	return WeaponLibrary.FAMILIES[family()] if is_weapon() else slot_name().to_lower()
 
 
 func is_armor() -> bool:
@@ -153,6 +154,11 @@ func model() -> String:
 
 func icon() -> Texture2D:
 	return Rune.picture(base) if is_rune() else _icon_of(base)
+
+
+## A weapon at full length, lying down.
+func portrait() -> Texture2D:
+	return load(PORTRAIT_PATH % base.to_lower())
 
 
 ## The picture that stands for a slot: a typical item for it.

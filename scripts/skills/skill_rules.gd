@@ -80,18 +80,22 @@ var _breath_wait := 0.0
 ## The rune in the weapon in hand, or null.
 var _rune: Item
 var _dawned := false
+## What the kind of weapon in hand does.
+var _weapon: WeaponTrait
 
 
 func setup(p_player: Player) -> void:
 	player = p_player
+	_weapon = WeaponTrait.new(self, player)
 	for id in Profile.open_nodes + Profile.unlocked:
 		_open[id] = true
 	gather()
 
 
-## Counts the powers of each bough again: another weapon may bring another rune.
+## Counts the powers of each bough again: another weapon may bring another rune, and has a trait of its own.
 func gather() -> void:
 	var weapon: Item = Profile.equipped.get("weapon")
+	_weapon.take_up(HeroLook.weapon_worn())
 	_rune = weapon.rune_in(0) if weapon else null
 	_together = SkillTree.together(Profile.loadout, weapon)
 
@@ -127,6 +131,7 @@ func _physics_process(delta: float) -> void:
 			_later.remove_at(i)
 			what.call()
 	_burn_ground(delta)
+	_weapon.tick(delta)
 	_since_finisher += delta
 	if _rhythm > 0 and _since_finisher > RHYTHM_PAUSE:
 		_rhythm = 0
@@ -139,7 +144,8 @@ func _physics_process(delta: float) -> void:
 			player.clear_modifier(Player.Modifier.MOVE_SPEED, "fleet_foot")
 
 
-func _after(seconds: float, what: Callable) -> void:
+## Does what a moment from now.
+func later(seconds: float, what: Callable) -> void:
 	if _later.size() < MOST_AT_ONCE:
 		_later.append([seconds, what])
 
@@ -157,6 +163,7 @@ func toward(enemy: Enemy, amount: float, element: Enemy.Element, blow: bool) -> 
 			amount *= SHOCK_TIMES
 			enemy.thaw()
 			RuleFx.steam(enemy.global_position)
+	amount *= enemy.openness()
 	if has("double_edge"):
 		amount *= 1.0 + CoreTree.value("double_edge")
 	if has("giant_slayer") and enemy.is_great():
@@ -168,14 +175,14 @@ func toward(enemy: Enemy, amount: float, element: Enemy.Element, blow: bool) -> 
 	return amount
 
 
-## The share of its damage a strike does now.
-func strike_share(finisher: bool) -> float:
-	return (PYRE_SHARE if has("pyre") else 1.0) * (1.0 + _rune_strength("might") if finisher else 1.0)
+## The share of its damage a blow of the weapon does now; one of the chain hits so many enemies (0: it's the special move's).
+func strike_share(finisher: bool, count := 0) -> float:
+	return (_weapon.strike_share(finisher, count) if count > 0 else 1.0) * (PYRE_SHARE if has("pyre") else 1.0) * (1.0 + _rune_strength("might") if finisher else 1.0)
 
 
 ## Does every strike land like a finisher's?
 func strikes_heavy() -> bool:
-	return has("mountain") or (has("tempered") and player.weapon_burns)
+	return _weapon.strikes_heavy() or has("mountain") or (has("tempered") and player.weapon_burns)
 
 
 ## The strike about to land is the first after a roll or a dash, and hits twice as hard. (Asked once per strike.)
@@ -186,8 +193,15 @@ func strike_times() -> float:
 	return 2.0
 
 
-## What the hero's weapon does to enemy with amount of damage: with three Shadow powers it finishes the wounded.
-func finish_off(enemy: Enemy, amount: float) -> float:
+## How much sooner (s) the special move is ready.
+func special_sooner() -> float:
+	return _weapon.sooner()
+
+
+## What the hero's weapon does to enemy with amount of damage: its trait may add to it, and with three Shadow powers it
+## finishes the wounded.
+func weapon_blow(enemy: Enemy, amount: float) -> float:
+	amount *= _weapon.toward(enemy)
 	if brings("shadow") and not enemy.is_great() and enemy.health - amount > 0.0 and enemy.health - amount < enemy.max_health * EXECUTE:
 		RuleFx.reaped(enemy.global_position)
 		return enemy.health * 4.0
@@ -201,6 +215,7 @@ func touched(enemy: Enemy) -> void:
 			player.heal(_rune_strength("shadow"))
 			RuleFx.feast(enemy.global_position, player, 2)
 	else:
+		_weapon.touched(enemy)
 		if has("pyre"):
 			burn(enemy, STEEL_BURN)
 		if _rune_strength("fire") > 0.0:
@@ -215,6 +230,7 @@ func touched(enemy: Enemy) -> void:
 
 ## A strike of the chain has landed on hit, for damage each.
 func struck(hit: Array[Enemy], damage: float, finisher: bool, direction: Vector3, reach: float) -> void:
+	_weapon.struck(hit, damage, finisher, direction, reach)
 	if finisher:
 		_finished(hit, damage, direction, reach)
 	if hit.is_empty():
@@ -246,7 +262,7 @@ func struck(hit: Array[Enemy], damage: float, finisher: bool, direction: Vector3
 ## The third strike of a chain has landed (on nobody, it still sends its wave out).
 func _finished(hit: Array[Enemy], damage: float, direction: Vector3, reach: float) -> void:
 	if has("heavy_hand"):
-		_after(0.05, _send_wave.bind(player.global_position, direction, reach, damage * WAVE_SHARE, hit.duplicate()))
+		later(0.05, send_wave.bind(player.global_position, direction, reach, damage * WAVE_SHARE, hit.duplicate()))
 	if hit.is_empty():
 		return
 	_since_finisher = 0.0
@@ -266,7 +282,8 @@ func _finished(hit: Array[Enemy], damage: float, direction: Vector3, reach: floa
 			enemy.knock_down(FINISHER_DOWN, player.global_position)
 
 
-func _send_wave(from: Vector3, direction: Vector3, reach: float, damage: float, spared: Array[Enemy]) -> void:
+## A cutting wave runs on ahead from where the blade ends, sparing those it has just cut.
+func send_wave(from: Vector3, direction: Vector3, reach: float, damage: float, spared: Array[Enemy]) -> void:
 	RuleFx.wave(from, direction, reach, reach + WAVE_REACH, WAVE_ANGLE)
 	for enemy in Game.enemies_in_cone(from, direction, reach + WAVE_REACH, WAVE_ANGLE):
 		if enemy not in spared:
@@ -304,7 +321,7 @@ func _leap_on(at: Vector3, count: int, damage: float, spared: Array[Enemy], stun
 	if stun > 0.0 and next.is_alive:
 		next.freeze(stun, Enemy.Hold.STUN)
 	if count > 1:
-		_after(LEAP_TIME, _leap_on.bind(there, count - 1, damage, spared, stun))
+		later(LEAP_TIME, _leap_on.bind(there, count - 1, damage, spared, stun))
 
 
 ## Fire stays on the ground from one point to another for seconds.
@@ -347,21 +364,22 @@ func fallen(enemy: Enemy, element: Enemy.Element) -> void:
 	var at := enemy.global_position
 	var might := player.damage_multiplier()
 	_kills += 1
+	_weapon.fallen(at)
 	if enemy.is_burning() or element == Enemy.Element.FIRE:
 		if brings("fire"):
-			_after(randf_range(0.06, 0.14), _explode.bind(at, EXPLOSION.y * might * strength("fire")))
+			later(randf_range(0.06, 0.14), _explode.bind(at, EXPLOSION.y * might * strength("fire")))
 		if has("wildfire"):
-			_after(0.1, _spread_fire.bind(at))
+			later(0.1, _spread_fire.bind(at))
 		if has("backdraft"):
 			for ability in player.abilities:
 				if ability and ability.bough == "fire":
 					ability.hurry(0.5)
 	if enemy.is_frozen() and has("ice_shards"):
-		_after(randf_range(0.05, 0.12), _shatter.bind(at, SHARDS.y * might))
+		later(randf_range(0.05, 0.12), _shatter.bind(at, SHARDS.y * might))
 	if element == Enemy.Element.SPIRIT and has("grave_cold"):
-		_after(0.08, _chill.bind(at))
+		later(0.08, _chill.bind(at))
 	if has("restless_souls") and randf() < SOUL_CHANCE:
-		_after(0.12, _send_soul.bind(at))
+		later(0.12, send_soul.bind(at))
 	if has("soul_feast") and _kills % FEAST_EVERY == 0:
 		player.heal(player.max_health * FEAST_SHARE)
 		RuleFx.feast(at, player)
@@ -392,12 +410,13 @@ func _chill(at: Vector3) -> void:
 		enemy.freeze(GRAVE_TIME)
 
 
-func _send_soul(at: Vector3) -> void:
+## A soul rises from there and strikes the nearest enemy.
+func send_soul(at: Vector3) -> void:
 	var prey := Game.nearest_enemy(at, SOUL_REACH)
 	if prey == null:
 		return
 	RuleFx.soul(at, prey, SOUL_TIME)
-	_after(SOUL_TIME, func() -> void:
+	later(SOUL_TIME, func() -> void:
 		if is_instance_valid(prey) and prey.is_alive:
 			prey.take_damage(SOUL_DAMAGE * player.damage_multiplier() * strength("shadow"), Vector3.ZERO, true, RuleFx.SOUL, Enemy.Element.SPIRIT))
 
@@ -423,6 +442,7 @@ func used_power() -> void:
 
 ## A roll or a dash has begun and lasts seconds.
 func set_off(seconds: float) -> void:
+	_weapon.set_off(seconds)
 	if has("thin_air"):
 		_thin_air = seconds + THIN_AIR_TIME
 	if has("fleet_foot"):

@@ -445,22 +445,14 @@ def grave_shoulders():
     return _grave([stone, m.build()], (0.12, -0.09))
 
 
-def _cross(tall, arm, thick, foot=-0.1):
-    w = 0.1
-    flare = 0.05
-    z = tall - arm
-    return slab([(w, foot), (w * 0.85, z - w), (arm, z - w - flare), (arm, z + w + flare), (w * 0.85, z + w), (w + flare, tall), (-w - flare, tall),
-                 (-w * 0.85, z + w), (-arm, z + w + flare), (-arm, z - w - flare), (-w * 0.85, z - w), (-w, foot)], thick, wear=0.018, chips=0.25)
-
-
-def grave_cross():
-    cross = _cross(1.5, 0.38, 0.17, 0.2)
-    ring = lathe([(0.2, -0.06), (0.27, -0.06), (0.27, 0.06), (0.2, 0.06), (0.2, -0.06)], (0.0, 0.0, 1.12), "stone", 18, tone(STONE, 0.05),
-                 Matrix.Rotation(math.pi * 0.5, 3, 'X'))
+def grave_picture():
+    """A picture stone: tall and slender, its head broad and round over a narrow neck, a band cut round its face."""
+    side = [(0.33, 0.2), (0.29, 0.62), (0.235, 1.02), (0.225, 1.12), (0.3, 1.2), (0.345, 1.32), (0.34, 1.46), (0.27, 1.6), (0.14, 1.69)]
+    stone = slab(side + [(-x, z) for x, z in reversed(side)], 0.16, panel=0.055)
     m = Mason()
-    m.lay((0.0, 0.0, 0.08), (0.8, 0.56, 0.2))
-    m.lay((0.0, 0.0, 0.26), (0.54, 0.38, 0.2))
-    return _grave([cross, ring, m.build()], (0.05, 0.08))
+    m.lay((0.0, 0.0, 0.08), (0.92, 0.56, 0.2))
+    m.lay((0.0, 0.0, 0.26), (0.72, 0.38, 0.2))
+    return _grave([stone, m.build()], (0.05, 0.08))
 
 
 def grave_broken():
@@ -495,10 +487,11 @@ def grave_ledger():
 
 
 def grave_wood():
-    """A soldier's grave: two boards lashed together, earth still fresh, stones round it."""
-    parts = tip([board((0.0, 0.0, -0.25), (0.02, 0.0, 1.05), 0.11, 0.05, "planks"), board((-0.34, -0.045, 0.72), (0.33, -0.045, 0.76), 0.1, 0.04, "planks")],
-                (0.1, -0.07))
-    parts.append(lathe([(0.075, -0.04), (0.09, 0.0), (0.075, 0.04)], (-0.05, -0.05, 0.75), "rope", 8, scale_uv=4.0))
+    """A soldier's grave: three boards stood side by side and lashed together, earth still fresh, stones round it."""
+    ropes = [pole([(-0.225, 0.0, z), (-0.215, -0.036, z), (0.0, -0.042, z + 0.012), (0.215, -0.036, z), (0.225, 0.0, z), (0.215, 0.036, z), (0.0, 0.042, z), (-0.215, 0.036, z), (-0.225, 0.0, z)],
+                  0.013, "rope", 6) for z in (0.46, 0.485, 0.51)]
+    parts = tip([board((-0.145, 0.0, -0.25), (-0.15, 0.0, 0.78), 0.13, 0.045, "planks"), board((0.0, 0.004, -0.25), (0.01, 0.004, 1.02), 0.14, 0.05, "planks"),
+                 board((0.145, 0.0, -0.25), (0.155, 0.0, 0.7), 0.13, 0.045, "planks")] + ropes, (0.1, -0.07))
     parts.append(mound((0.0, -1.05), (0.55, 1.05), 0.3, rough=0.7))
     parts.append(clods((0.0, -1.05, 0.2), (0.56, 1.05), 26, (0.06, 0.17)))
     return parts
@@ -547,7 +540,8 @@ def crypt():
     column = [(0.0, 0.0), (0.2, 0.0), (0.2, 0.1), (0.155, 0.16), (0.14, 0.22), (0.135, 1.1), (0.12, 1.72), (0.16, 1.8), (0.2, 1.88), (0.2, 1.98), (0.0, 1.98)]
     for side in (-1, 1):
         parts.append(lathe(column, (side * 0.75, front + 0.08, 0.14), "stone", 14, tone(STONE, 0.08), scale_uv=0.6))
-    parts += tip([_cross(0.78, 0.22, 0.12, -0.05)], (0.0, 0.1), (0.0, -half_d + 0.02, tall + rise + 0.18))
+    urn = [(0.0, -0.05), (0.17, -0.05), (0.17, 0.05), (0.09, 0.1), (0.07, 0.17), (0.13, 0.26), (0.185, 0.38), (0.18, 0.46), (0.11, 0.51), (0.13, 0.54), (0.1, 0.58), (0.0, 0.62)]
+    parts += tip([lathe(urn, (0.0, 0.0, 0.0), "stone", 14, tone(STONE, 0.08), scale_uv=0.6)], (0.0, 0.1), (0.0, -half_d + 0.02, tall + rise + 0.18))
     # Bars over the doorway, one side sprung open.
     for k in range(6):
         x = -0.4 + 0.16 * k
@@ -1619,7 +1613,7 @@ def rubble_few():
 # --- The kit --------------------------------------------------------------------------------------------
 
 PIECES = {
-    "grave_round": grave_round, "grave_point": grave_point, "grave_shoulders": grave_shoulders, "grave_cross": grave_cross, "grave_broken": grave_broken,
+    "grave_round": grave_round, "grave_point": grave_point, "grave_shoulders": grave_shoulders, "grave_picture": grave_picture, "grave_broken": grave_broken,
     "grave_ledger": grave_ledger, "grave_wood": grave_wood, "crypt": crypt, "open_grave": open_grave, "fence": fence, "fence_bent": lambda: fence(True),
     "fence_post": fence_post, "tree_a": lambda: dead_tree(3.9, 0.19, 0.15), "tree_b": lambda: dead_tree(3.0, 0.23, -0.35), "tree_c": lambda: dead_tree(4.6, 0.24, 0.05),
     "candles_a": lambda: candles(5), "candles_b": lambda: candles(3), "house_a": lambda: house("house_a"), "house_b": lambda: house("house_b"),

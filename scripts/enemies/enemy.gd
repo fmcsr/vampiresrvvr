@@ -91,12 +91,26 @@ const MODEL_BOUNDS := AABB(Vector3(-1.5, -0.5, -2.0), Vector3(3.0, 3.2, 4.0))
 const ROUTE_INTERVAL := 0.5
 const ROUTE_DIRECT_DISTANCE := 4.0
 const ROUTE_CORNER_REACH := 0.8
+## Climbing a terrace's side: how fast (m/s) it goes up and then on over the edge, how close (m) it must be to begin, and
+## how far (radians) its body leans up along the wall.
+const CLIMB_SPEED := 2.1
+const CLIMB_OVER_SPEED := 3.5
+const CLIMB_REACH := 2.6
+const CLIMB_LEAN := 1.05
+## Knocked down over an edge by a blow at least this hard (m/s), it falls on its back for so long (s) and is hurt: this
+## share of its health for every metre.
+const THROWN := 2.0
+const FALL_DOWN_TIME := 1.6
+const FALL_DAMAGE := 0.14
+const FALL_COLOR := Color(0.85, 0.78, 0.68)
 ## Boss ring: walking speed to its place (m/s; faster types keep their own speed).
 const MARCH_SPEED := 6.5
 ## Boss ring: it counts as at its place within ARRIVE_DISTANCE, and sets off again only when the
 ## place gets LEAVE_DISTANCE away (the ring follows the player until it closes).
 const ARRIVE_DISTANCE := 0.25
 const LEAVE_DISTANCE := 0.7
+## Once the ring has closed, each shuffles the rest of the way (m/s), so that whoever touches the ring is in reach.
+const SETTLE_SPEED := 0.6
 ## A guard swings when the player comes this much closer than normal reach (m at size 1); the hit
 ## still lands GUARD_FOLLOW_THROUGH further out, so only stepping well back avoids it.
 const GUARD_REACH := 0.55
@@ -152,6 +166,16 @@ var _gets_up := false
 ## How long (s) its blows are weaker, and it runs from the hero.
 var _weak_left := 0.0
 var _flee_left := 0.0
+## A wound that goes on hurting (wound()): how long (s), how much each second, in which color.
+var _wound_time := 0.0
+var _wound_dps := 0.0
+var _wound_tick := 0.0
+var _wound_color := Color.WHITE
+## How long (s) it's laid open, taking so many times the damage, and slowed down to such a share of its pace.
+var _open_left := 0.0
+var _openness := 1.0
+var _slow_left := 0.0
+var _slowness := 1.0
 var _swing_left := 0.0
 var _hit_left := 0.0
 var _dying_left := 0.0
@@ -173,6 +197,16 @@ var _at_post := false
 var _route := PackedVector3Array()
 var _route_index := 0
 var _route_timer := 0.0
+## Nothing one would have to climb lies between it and its goal.
+var _is_open := true
+var _footing := Footing.new()
+## The last time it left the ground, a blow sent it over the edge.
+var _was_thrown := false
+## Climbing: how high (m) up it is, how high the wall is (0: it isn't climbing), where it began and which way up is.
+var _climbed := 0.0
+var _climb_rise := 0.0
+var _climb_foot := Vector3.ZERO
+var _climb_way := Vector3.ZERO
 
 ## Counts the enemies dressed, so the looks and walks take turns.
 static var _looks_given := 0
@@ -223,6 +257,9 @@ func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising 
 	_shape.set_deferred("disabled", false)
 	_model.scale = Vector3.ONE * type.size
 	_model.position = Vector3.ZERO
+	_model.rotation.x = 0.0
+	_climb_rise = 0.0
+	_was_thrown = false
 	_knockback = Vector3.ZERO
 	_attack_cooldown = 0.0
 	_freeze_time = 0.0
@@ -235,6 +272,9 @@ func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising 
 	_down_left = 0.0
 	_weak_left = 0.0
 	_flee_left = 0.0
+	_wound_time = 0.0
+	_open_left = 0.0
+	_slow_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	_dying_left = 0.0
@@ -247,6 +287,7 @@ func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising 
 	_route_timer = randf() * ROUTE_INTERVAL
 	_refresh_material()
 	global_position = at
+	_footing.plant(self)
 	velocity = Vector3.ZERO
 	is_alive = true
 	visible = true
@@ -271,7 +312,10 @@ func spawn(enemy_type: EnemyType, at: Vector3, health_multiplier: float, rising 
 
 ## Moved back near the player when it falls too far behind (or into its place in a boss ring).
 func relocate(at: Vector3) -> void:
+	_let_go()
 	global_position = at
+	_footing.plant(self)
+	_model.position.y = 0.0
 	_knockback = Vector3.ZERO
 	_route.clear()
 	_route_timer = 0.0
@@ -281,13 +325,14 @@ func relocate(at: Vector3) -> void:
 ## Boss ring: stops hunting and heads for its place (post) in the ring, paying the player no
 ## attention. center: the ring's center, which it faces once there.
 func march_to(at: Vector3, center: Vector3) -> void:
+	_let_go()
 	_bind_to_ring(at, center, Role.MARCH)
 	if _rise_left <= 0.0:
 		_resume_animation()
 
 
 ## Boss ring: stands still at its place until the boss dies, striking at the player who comes
-## within reach. It stays where it is if it's already close to its place.
+## within reach. If it's already close to its place, it only shuffles onto it.
 func stand_guard(at: Vector3, center: Vector3) -> void:
 	_bind_to_ring(at, center, Role.GUARD)
 	if Vector2(global_position.x - at.x, global_position.z - at.z).length() > LEAVE_DISTANCE:
@@ -408,19 +453,26 @@ func _chase(player: Player, delta: float) -> void:
 	var to_player := player.global_position - global_position
 	to_player.y = 0.0
 	var distance := to_player.length()
-	var direction := _heading_to(player.global_position, distance, delta)
 	var is_frozen := _freeze_time > 0.0
 	var is_down := _rise_left > 0.0 or _down_left > 0.0
-	var holds_still := is_frozen or is_down or _swing_left > 0.0 or _stagger_left > 0.0
 	var flees := _flee_left > 0.0
+	if _climb_rise > 0.0:
+		if is_down or _stagger_left > 0.0 or flees:
+			_let_go()
+		elif is_frozen:
+			return
+		else:
+			_climb(delta)
+			return
+	var direction := _heading_to(player.global_position, distance, delta)
+	var holds_still := is_frozen or is_down or _swing_left > 0.0 or _stagger_left > 0.0
 	if flees:
 		direction = -to_player.normalized() * FLIGHT_SPEED
-	velocity = (Vector3.ZERO if holds_still else direction * type.move_speed * player.rules.pace(distance)) + _knockback
+	velocity = (Vector3.ZERO if holds_still else direction * type.move_speed * pace() * player.rules.pace(distance)) + _knockback
 	_knockback = _knockback.move_toward(Vector3.ZERO, KNOCKBACK_DECAY * delta)
 	move_and_slide()
-	if absf(global_position.y) > 0.001:
-		global_position.y = 0.0
-	if is_frozen or is_down:
+	_stand(delta)
+	if is_frozen or is_down or not is_alive:
 		return
 	if _stagger_left > 0.0:
 		_face(_blow_from, delta)
@@ -429,6 +481,8 @@ func _chase(player: Player, delta: float) -> void:
 	_attack_cooldown -= delta
 	if flees:
 		return
+	# From below or above, the hero is farther away than he looks.
+	distance = Vector2(distance, player.global_position.y - global_position.y).length()
 	if _swing_left > 0.0:
 		_update_swing(player, distance, delta, _reach() + HIT_REACH * type.size)
 	elif _attack_cooldown <= 0.0 and distance <= _reach():
@@ -454,31 +508,119 @@ func _march(delta: float) -> void:
 	var direction := _heading_to(post, distance, delta)
 	velocity = direction * minf(_march_speed(), distance / delta)
 	move_and_slide()
-	if absf(global_position.y) > 0.001:
-		global_position.y = 0.0
+	_stand(delta)
 	_face(direction, delta)
 
 
-## Which way to walk to reach goal (distance away on the ground): straight at it when it's close or
-## nothing stands between, else toward the next corner of the way around the walls.
+## Which way to walk to reach goal (distance away on the ground): straight at it when it's close and there's nothing to
+## climb between, else toward the next corner of the way around the walls and up the stairs. One that climbs begins to
+## where its way goes up a terrace's side.
 func _heading_to(goal: Vector3, distance: float, delta: float) -> Vector3:
 	var target := goal
-	if Game.map and distance > ROUTE_DIRECT_DISTANCE:
-		_route_timer -= delta
-		if _route_timer <= 0.0:
-			_route_timer = ROUTE_INTERVAL * randf_range(0.8, 1.2)
-			_route = Game.map.find_path(global_position, goal)
+	_route_timer -= delta
+	var looks := _route_timer <= 0.0
+	if looks:
+		_route_timer = ROUTE_INTERVAL * randf_range(0.8, 1.2)
+		_is_open = _strides() or Game.is_open(global_position, goal)
+	if Game.map and (distance > ROUTE_DIRECT_DISTANCE or not _is_open):
+		if looks:
+			_route = Game.map.find_path(global_position, goal, type.climbs or _strides())
 			_route_index = 1
 		while _route_index < _route.size() - 1 and _flat_distance_to(_route[_route_index]) <= ROUTE_CORNER_REACH:
 			_route_index += 1
 		# The last leg follows the goal itself, which may have moved since the lookup.
 		if _route_index < _route.size() - 1:
 			target = _route[_route_index]
+			if type.climbs and not _strides():
+				_try_climb(target)
 	else:
 		_route.clear()
 	var offset := target - global_position
 	offset.y = 0.0
 	return offset.normalized() if offset.length_squared() > 0.000001 else Vector3.ZERO
+
+
+## So big that it walks up and down the terraces as if they were steps (a boss).
+func _strides() -> bool:
+	return false
+
+
+## Keeps it on the ground, or lets it fall to it.
+func _stand(delta: float) -> void:
+	var lift := _footing.lift
+	var landed := _footing.step(self, delta)
+	if lift == 0.0 and _footing.lift == 0.0 and not landed:
+		return
+	if lift <= 0.0 and _footing.is_falling():
+		_was_thrown = _knockback.length() > THROWN
+	_model.position.y = _footing.lift
+	if landed and _footing.fell >= Player.LANDING:
+		_land(_footing.fell)
+
+
+## It has come down from somewhere: on its feet, or on its back if a blow sent it over the edge.
+func _land(height: float) -> void:
+	PowerFx.node().puff_ring(&"dust", global_position, 0.3, 4, Vector2(0.4, 0.8) * type.size, 1.4, Vector2(0.3, 0.5), PowerFx.PALE)
+	if not _was_thrown or is_great():
+		return
+	_was_thrown = false
+	take_damage(max_health * FALL_DAMAGE * height, Vector3.ZERO, false, FALL_COLOR)
+	if is_alive:
+		knock_down(FALL_DOWN_TIME, global_position + _blow_from)
+
+
+## Its way goes up the side of a terrace to top: it begins to climb once it's at the foot.
+func _try_climb(top: Vector3) -> void:
+	var rise := Game.ground_height(top) - global_position.y
+	if rise <= GroundField.STEP or _footing.lift != 0.0 or _flat_distance_to(top) > CLIMB_REACH or Game.is_open(global_position, top):
+		return
+	var way := top - global_position
+	way.y = 0.0
+	var far := way.length()
+	way = way.normalized()
+	var at := 0.0
+	while at < far and Game.ground_height(global_position + way * at) - global_position.y <= GroundField.STEP:
+		at += 0.1
+	if at > body_radius + 0.45:
+		return
+	_climb_rise = rise
+	_climbed = 0.0
+	_climb_way = way
+	_climb_foot = global_position + way * maxf(at - body_radius * 0.8, 0.0)
+	_swing_left = 0.0
+	_hit_left = 0.0
+	velocity = Vector3.ZERO
+
+
+## Up the wall, then over its edge.
+func _climb(delta: float) -> void:
+	_knockback = Vector3.ZERO
+	var on := Vector3.ZERO
+	if _climbed < _climb_rise:
+		_climbed = minf(_climbed + CLIMB_SPEED * delta, _climb_rise)
+		on = _climb_foot - global_position
+		on.y = 0.0
+		on = on.limit_length(CLIMB_OVER_SPEED * delta)
+	else:
+		on = _climb_way * CLIMB_OVER_SPEED * delta
+	var foot := _climb_foot.y
+	global_position += on
+	_footing.carry(self, foot + _climbed)
+	_model.position.y = _footing.lift
+	_face(_climb_way, delta)
+	var lean := CLIMB_LEAN if _climbed < _climb_rise else 0.0
+	_model.rotation.x = lerpf(_model.rotation.x, lean, 1.0 - exp(-14.0 * delta))
+	if _climbed >= _climb_rise and (absf(_footing.lift) < 0.05 or _flat_distance_to(_climb_foot) > body_radius + 0.9):
+		_let_go()
+
+
+## Off the wall: standing on top of it, or falling.
+func _let_go() -> void:
+	if _climb_rise <= 0.0:
+		return
+	_climb_rise = 0.0
+	_model.rotation.x = 0.0
+	_route_timer = 0.0
 
 
 func _flat_distance_to(point: Vector3) -> float:
@@ -489,9 +631,14 @@ func _flat_distance_to(point: Vector3) -> float:
 func _guard(player: Player, delta: float) -> void:
 	if _rise_left > 0.0:
 		return
+	if not _at_post:
+		var place := Vector3(post.x, global_position.y, post.z)
+		global_position = global_position.move_toward(place, SETTLE_SPEED * delta)
+		_footing.plant(self)
+		_at_post = _flat_distance_to(post) < 0.01
 	var to_player := player.global_position - global_position
 	to_player.y = 0.0
-	var distance := to_player.length()
+	var distance := Vector2(to_player.length(), player.global_position.y - global_position.y).length()
 	_face(to_player if distance < GUARD_WATCH else ring_center - global_position, delta)
 	_attack_cooldown -= delta
 	var reach := _reach() + GUARD_REACH * type.size
@@ -545,6 +692,14 @@ func take_damage(amount: float, knockback := Vector3.ZERO, flash := true, color 
 		amount *= 1.0 + Game.player.frozen_damage_bonus
 	if amount > 0.0:
 		amount = Game.player.rules.toward(self, amount, element, flash)
+	if Game.still:
+		Game.still.hold(self, amount, knockback, color, element, heavy)
+		return
+	suffer(amount, knockback, flash, color, element, heavy)
+
+
+## A blow lands, worth just this much (see take_damage(), which reckons what it's worth).
+func suffer(amount: float, knockback: Vector3, flash: bool, color: Color, element: Element, heavy: bool) -> void:
 	if amount > 0.0:
 		Game.enemy_struck.emit(self, minf(amount, health))
 	health -= amount
@@ -590,6 +745,11 @@ func _reel(knockback: Vector3, heavy: bool) -> void:
 		_flinch_left = FLINCH_TIME
 		_flinch_strength = type.flinch * (HEAVY_FLINCH if heavy else 1.0) * randf_range(0.85, 1.15)
 		_flinch_axis = (_skeleton.global_basis.orthonormalized().inverse() * Vector3.UP.cross(away)).normalized()
+
+
+## On its way up a wall.
+func is_climbing() -> bool:
+	return _climb_rise > 0.0
 
 
 ## Reeling from a heavy blow.
@@ -694,6 +854,50 @@ func flee(seconds: float) -> void:
 	_refresh_material()
 
 
+## Something eats on at it, whatever it does: so much damage a second for so long.
+func wound(damage_per_second: float, seconds: float, color: Color) -> void:
+	if is_immune():
+		return
+	if _wound_time <= 0.0:
+		_wound_tick = BURN_TICK
+		_wound_dps = 0.0
+	_wound_dps = maxf(_wound_dps, damage_per_second)
+	_wound_time = maxf(_wound_time, seconds)
+	_wound_color = color
+
+
+func is_wounded() -> bool:
+	return _wound_time > 0.0
+
+
+## Hacked open: for seconds everything does so many times its damage to it.
+func lay_open(seconds: float, times: float) -> void:
+	if is_immune():
+		return
+	if _open_left <= 0.0:
+		TraitFx.opened(global_position)
+	_open_left = maxf(_open_left, seconds)
+	_openness = times
+
+
+## How many times its damage a blow does to it now.
+func openness() -> float:
+	return _openness if _open_left > 0.0 else 1.0
+
+
+## It walks at such a share of its pace for seconds.
+func slow(seconds: float, share: float) -> void:
+	if is_immune():
+		return
+	_slow_left = maxf(_slow_left, seconds)
+	_slowness = share
+
+
+## The share of its pace it walks at now.
+func pace() -> float:
+	return _slowness if _slow_left > 0.0 else 1.0
+
+
 func apply_burn(damage_per_second: float, duration: float) -> void:
 	if is_immune():
 		return
@@ -708,6 +912,17 @@ func _update_status(delta: float) -> void:
 		if _flash_time <= 0.0:
 			_refresh_material()
 	_weak_left = maxf(_weak_left - delta, 0.0)
+	_open_left = maxf(_open_left - delta, 0.0)
+	_slow_left = maxf(_slow_left - delta, 0.0)
+	if _wound_time > 0.0:
+		_wound_time -= delta
+		_wound_tick -= delta
+		if _wound_tick <= 0.0:
+			_wound_tick += BURN_TICK
+			TraitFx.festers(global_position, _wound_color)
+			take_damage(_wound_dps * BURN_TICK, Vector3.ZERO, false, _wound_color)
+			if not is_alive:
+				return
 	if _flee_left > 0.0:
 		_flee_left -= delta
 		if _flee_left <= 0.0:
@@ -772,6 +987,8 @@ func _refresh_material() -> void:
 ## element, heavy, push, color: the blow that killed it.
 func _die(element := Element.STEEL, heavy := false, push := Vector3.ZERO, color := Color.WHITE) -> void:
 	is_alive = false
+	_climb_rise = 0.0
+	_model.rotation.x = 0.0
 	Game.enemies.erase(self)
 	Game.kills += 1
 	Game.enemy_fell.emit(self, element)
@@ -835,6 +1052,9 @@ func _end_status() -> void:
 	_down_left = 0.0
 	_weak_left = 0.0
 	_flee_left = 0.0
+	_wound_time = 0.0
+	_open_left = 0.0
+	_slow_left = 0.0
 	_swing_left = 0.0
 	_hit_left = 0.0
 	_refresh_material()
@@ -864,6 +1084,9 @@ func _update_dying(delta: float) -> void:
 	if _knockback != Vector3.ZERO:
 		global_position += _knockback * delta
 		_knockback = _knockback.move_toward(Vector3.ZERO, KNOCKBACK_DECAY * delta)
+	_footing.step(self, delta)
+	if _footing.lift != 0.0:
+		_model.position.y = _footing.lift
 	if _dying_left < SINK_TIME:
 		var sunk := 1.0 - maxf(_dying_left, 0.0) / SINK_TIME
 		_model.position.y = -SINK_DEPTH * type.size * sunk

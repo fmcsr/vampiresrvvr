@@ -41,7 +41,7 @@ func activate() -> void:
 	_left = duration
 	var turn := randf() * TAU
 	for i in _spirits.size():
-		var at := player.global_position + Vector3.RIGHT.rotated(Vector3.UP, turn + i * TAU / _spirits.size()) * AROUND
+		var at := Game.on_ground(player.global_position + Vector3.RIGHT.rotated(Vector3.UP, turn + i * TAU / _spirits.size()) * AROUND)
 		_after(RELEASE + APART * i, _spirits[i].rise.bind(at, duration))
 	if form == "c":
 		player.set_modifier(Player.Modifier.SUFFERED, SOURCE, 1.0 - shield)

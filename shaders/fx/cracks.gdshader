@@ -6,6 +6,7 @@ shader_type spatial;
 // with `fade`; seed varies the pattern; crack_count sets how finely it splits.
 render_mode blend_mix, depth_draw_never, cull_disabled;
 
+#include "on_ground.gdshaderinc"
 #include "ground_mark.gdshaderinc"
 
 uniform float front = 0.0;
@@ -26,6 +27,7 @@ varying vec3 to_eye;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	to_eye = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz - VERTEX;
 	NORMAL = vec3(0.0, 1.0, 0.0);

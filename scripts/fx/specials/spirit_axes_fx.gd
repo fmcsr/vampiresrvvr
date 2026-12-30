@@ -67,7 +67,7 @@ static func start(player: Player, moments: Dictionary) -> void:
 static func fly(from: Vector3, path: Callable, seconds: float, head: Vector3, sense: float) -> void:
 	var fx := PowerFx.node()
 	var big := SIZE * HeroLook.SCALE
-	var shape := PropLook.item_mesh("Axe")
+	var shape := PropLook.item_mesh(HeroLook.weapon_worn())
 	var ghost := _ghost(shape, 0.5, 3.0)
 	ghost.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	fx.add_child(ghost)
@@ -204,7 +204,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	for weapon in _own:
 		if is_instance_valid(weapon):
-			weapon.visible = HeroLook.weapon_worn() in HeroLook.PAIRED or weapon == _own[0]
+			weapon.visible = WeaponLibrary.is_pair(HeroLook.weapon_worn()) or weapon == _own[0]
 	for ghost in _ghosts:
 		if is_instance_valid(ghost):
 			ghost.queue_free()

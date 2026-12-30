@@ -7,7 +7,8 @@ extends Node
 
 ## The strikes wait for this much of a cast's move, so the next one doesn't cut it off.
 const CAST_HOLD := 0.42
-## A power asked for while the hero's hands are full starts if they're free again within this long (s).
+## A power asked for too soon (it's still cooling down, or the hero's hands are full) starts by itself once it can: for
+## as long as its key stays down, and this much longer (s).
 const ASK_AGAIN := 0.35
 ## What every level of the character adds to a power.
 const PER_LEVEL := 0.01
@@ -60,7 +61,7 @@ func _physics_process(delta: float) -> void:
 			_later.remove_at(i)
 			what.call()
 	if _asked > 0.0:
-		_asked -= delta
+		_asked = ASK_AGAIN if held else _asked - delta
 		if player.is_free():
 			try_activate()
 	_tick(delta)
@@ -68,7 +69,7 @@ func _physics_process(delta: float) -> void:
 
 ## Does it get ready again by itself? Not a power on a key under the Eye of the Storm: the hero's strikes bring it back.
 func recharges() -> bool:
-	return bough == "" or bough == "agility" or not player.rules.has("eye_of_the_storm")
+	return bough == "" or SkillLibrary.is_dash(skill_id) or not player.rules.has("eye_of_the_storm")
 
 
 ## Brings it so much (s) nearer to being ready again.
@@ -95,6 +96,12 @@ func lasting() -> Vector2:
 	return Vector2.ZERO
 
 
+## Its key has been pressed. That's one use of it: a key that stays down doesn't spend it again and again.
+func ask() -> void:
+	if not try_activate(true):
+		_asked = ASK_AGAIN
+
+
 ## Uses it if it's ready. For health, with the Blood Price, he can use a power sooner; asked: its key has just been
 ## pressed, not held (which would bleed him dry).
 func try_activate(asked := false) -> bool:
@@ -103,7 +110,7 @@ func try_activate(asked := false) -> bool:
 		price = player.rules.price(cooldown_left) if asked and bough != "" else 0.0
 		if price <= 0.0:
 			return false
-	if player.is_in_move() and not breaks_off:
+	if (player.is_in_move() or player.is_aloft() or player.is_taken()) and not breaks_off:
 		_asked = ASK_AGAIN
 		return false
 	_asked = 0.0

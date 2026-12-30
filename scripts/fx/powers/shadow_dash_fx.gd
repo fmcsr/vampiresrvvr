@@ -30,7 +30,7 @@ static func start(player: Player, direction: Vector3, bough := "shadow") -> void
 	_since = 0.0
 	_ribbon = fx.wake(at + Vector3.UP, at + Vector3.UP, 1.5, 4, {"color": _look["color"], "core_color": _look["core"], "intensity": _look["bright"],
 			"core": 0.03, "torn": 0.95, "rush": 14.0, "body": 0.95, "tail": 0.0, "fade": 0.0})
-	_image(fx, player)
+	_image(player)
 	for i in 6:
 		fx.emit(_look["smoke"], at + Vector3.UP * randf_range(0.3, 1.5) + PowerFx.jitter(0.5), Vector2.ONE * randf_range(1.0, 1.6),
 				-direction * randf_range(0.5, 2.5) + PowerFx.jitter(1.8) + Vector3.UP * randf_range(0.0, 1.2), randf_range(0.45, 0.8), randf_range(-1.0, 1.0), _look["tint"])
@@ -48,7 +48,7 @@ static func trail(player: Player, from: Vector3, to: Vector3) -> void:
 	_since += path.length()
 	if _since >= APART:
 		_since = 0.0
-		_image(fx, player)
+		_image(player)
 	var back := -path.normalized() if path.length_squared() > 0.0001 else Vector3.ZERO
 	for i in int(path.length() * 2.0 + randf()):
 		var at := from.lerp(to, randf()) + Vector3.UP * randf_range(0.2, 1.4) + PowerFx.jitter(0.3)
@@ -101,35 +101,6 @@ static func shroud(player: Player, seconds: float) -> void:
 
 
 ## A black after-image of the hero as he stands now, that frays into smoke.
-static func _image(fx: PowerFx, player: Player) -> void:
-	var skeletons := player.find_children("*", "Skeleton3D", true, false)
-	if skeletons.is_empty():
-		return
-	var original := skeletons[0] as Skeleton3D
-	# Without its scripts and signals: only the pose, the meshes he wears and what's held in the hands.
-	var copy := original.duplicate(0) as Skeleton3D
-	for child in copy.get_children():
-		if child is SkeletonModifier3D or (child is GeometryInstance3D and not (child as GeometryInstance3D).visible):
-			copy.remove_child(child)
-			child.free()
-	for bone in original.get_bone_count():
-		copy.set_bone_pose(bone, original.get_bone_pose(bone))
-	var shade := ShaderMaterial.new()
-	shade.shader = PowerFx.SHADE
-	shade.set_shader_parameter("noise", PowerFx.noise_texture())
-	shade.set_shader_parameter("dissolve", 0.0)
-	shade.set_shader_parameter("color", _look["color"])
-	for mesh: GeometryInstance3D in copy.find_children("*", "GeometryInstance3D", true, false):
-		mesh.material_override = shade
-		mesh.material_overlay = null
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	copy.process_mode = Node.PROCESS_MODE_DISABLED
-	fx.add_child(copy)
-	copy.global_transform = original.global_transform
-	fx.over(FRAYING, func(progress: float) -> void:
-		shade.set_shader_parameter("dissolve", progress)
-	, copy.queue_free)
-	# Its meshes let go of the shade before they're gone, or the server asks after a material that no longer is.
-	copy.tree_exiting.connect(func() -> void:
-		for mesh: GeometryInstance3D in copy.find_children("*", "GeometryInstance3D", true, false):
-			mesh.material_override = null)
+static func _image(player: Player) -> void:
+	var shade := HeroShade.material(_look["color"])
+	HeroShade.fray(HeroShade.image(player, shade), shade, FRAYING)

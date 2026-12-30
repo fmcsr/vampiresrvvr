@@ -53,6 +53,16 @@ static func hold(body: Node3D, animator: CharacterAnimator) -> HeroBow:
 	return bow
 
 
+## A small one that nobody holds, for the graphics card to get to know before the first shot (PowerFx.prepare()).
+static func sample() -> Node3D:
+	var model := MODEL.instantiate() as Node3D
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		_dress(part, Vector3.UP, 0.66)
+	ModelTools.light_as_character(model, ModelTools.CHARACTER_LAYERS | ModelTools.HERO_LAYER)
+	model.scale = Vector3.ONE * 0.1
+	return model
+
+
 ## An arrow is on the string (or on its way there).
 func is_drawn() -> bool:
 	return _released_at < 0.0

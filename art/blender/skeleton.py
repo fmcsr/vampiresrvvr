@@ -141,7 +141,7 @@ SURFACES = {}
 
 
 class Surface(P.Painter):
-    """A material that emits one of its channels at a time, for baking."""
+    """A material that emits one of its channels at a time, for baking, or shows them all in the light."""
 
     def __init__(self, name):
         # Prefixed, so it doesn't clash with the plain materials the items come with.
@@ -186,7 +186,14 @@ class Surface(P.Painter):
         return self.material
 
     def show(self, channel):
-        if channel == "normal":
+        if channel == "lit":
+            # As it looks in the light: for a photograph rather than a bake.
+            split = self.nodes.new('ShaderNodeSeparateColor')
+            self.link(self.channels["orm"], split.inputs[0])
+            for socket, value in (('Base Color', self.channels["color"]), ('Roughness', split.outputs[1]), ('Metallic', split.outputs[2])):
+                self.link(value, self.principled.inputs[socket])
+            self.link(self.principled.outputs[0], self.output.inputs['Surface'])
+        elif channel == "normal":
             self.link(self.principled.outputs[0], self.output.inputs['Surface'])
         else:
             self.link(self.channels[channel], self.emission.inputs['Color'])

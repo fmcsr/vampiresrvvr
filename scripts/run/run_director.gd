@@ -68,8 +68,9 @@ var _last_tick := -1
 ## Old Map: where the next gate will open, chosen in advance, and the faint sign that marks it.
 var _next_site := Vector3.INF
 var _site_mark: GateMark
-## Dev mode (temporary): the weapons put in the bag to be tried.
+## Dev mode (temporary): the weapons made to be tried, and the hero's own, which waits in the bag meanwhile.
 var _dev_weapons: Array[Item] = []
+var _own_weapon: Item
 
 
 func _ready() -> void:
@@ -208,25 +209,23 @@ func drop(item: Item) -> bool:
 	return true
 
 
-## Dev mode (temporary): one of every kind of weapon that isn't in his hand goes into the bag, to be tried.
-func add_dev_weapons() -> void:
-	for kind: String in ItemGenerator.BASES["weapon"]:
-		if kind != HeroLook.weapon_worn():
-			_dev_weapons.append(ItemGenerator.roll(Item.Rarity.MAGIC, "weapon", kind))
-	items.append_array(_dev_weapons)
-	loot_changed.emit()
-
-
-## Dev mode (temporary): the next kind of weapon there is in the bag takes the place of the one in his hand.
-func next_dev_weapon() -> void:
+## Dev mode (temporary): a weapon of the next kind, or of the next family, made for the moment, takes the place of the
+## one in his hand; his own goes into the bag.
+func next_dev_weapon(next_family := false) -> void:
 	var kinds: Array = ItemGenerator.BASES["weapon"]
-	var held := kinds.find(HeroLook.weapon_worn())
-	for step in range(1, kinds.size()):
-		for item in items:
-			if item.base == kinds[(held + step) % kinds.size()]:
-				wear_from_bag(item)
-				Game.announce(item.base)
-				return
+	var next := (kinds.find(HeroLook.weapon_worn()) + 1) % kinds.size()
+	while next_family and WeaponLibrary.family(kinds[next]) == HeroLook.family_worn():
+		next = (next + 1) % kinds.size()
+	var made := ItemGenerator.roll(Item.Rarity.MAGIC, "weapon", kinds[next])
+	if Profile.equipped.get("weapon") not in _dev_weapons:
+		_own_weapon = Profile.equipped.get("weapon")
+	items.append(made)
+	wear_from_bag(made)
+	for old in _dev_weapons:
+		items.erase(old)
+	_dev_weapons = [made]
+	loot_changed.emit()
+	Game.announce(made.base)
 
 
 func _wears_at_once(item: Item) -> bool:
@@ -241,6 +240,9 @@ func end_run(success: bool, reason: String) -> void:
 		return
 	_ended = true
 	countdown_left = -1.0
+	if Profile.equipped.get("weapon") in _dev_weapons:
+		Profile.wear("weapon", _own_weapon if items.has(_own_weapon) else null)
+		items.erase(_own_weapon)
 	for item in _dev_weapons:
 		items.erase(item)
 	if success:

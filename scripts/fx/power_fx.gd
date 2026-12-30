@@ -253,12 +253,18 @@ func _warm_up() -> void:
 		things.append(ground(shader, at, Vector3.FORWARD, 0.2, PI, 0))
 	for pair: Array in [[&"lightning", LIGHTNING], [&"strip", WAKE], [&"bolt", CONJURED], [&"rock_a", SHADE],
 			[&"strip", WHIRL], [&"strip", AIM_LINE], [&"coil", COIL], [&"strip", MeteorRainFx.COMET],
-			[&"rock_a", MeteorRainFx.METEOR], [&"strip", BloodBondFx.THREAD], [&"rock_a", BloodBondFx.BLADE], [&"rock_a", WarCryFx.BLADE], [&"rock_a", DeathFx.GHOST]]:
+			[&"rock_a", MeteorRainFx.METEOR], [&"strip", BloodBondFx.THREAD], [&"rock_a", BloodBondFx.BLADE], [&"rock_a", WarCryFx.BLADE], [&"rock_a", DeathFx.GHOST], [&"rock_a", LindwormFx.WYRM]]:
 		things.append(mesh(FxShapes.shape(pair[0]), pair[1], at, 0, near))
 		node_of(things.back()).scale = Vector3.ONE * 0.1
 	things.append(front(at, Vector3.FORWARD, 0.2, 0.5))
+	var bow := HeroBow.sample()
+	add_child(bow)
+	bow.global_position = at
+	things.append(bow)
+	things.append(mesh(FxShapes.shape(&"strip"), HeroBow.STRING_SHADER, at, 0))
+	node_of(things.back()).scale = Vector3.ONE * 0.1
 	var place: Array[Transform3D] = [Transform3D(Basis.from_scale(Vector3.ONE * 0.1), at)]
-	for pair: Array in [[&"slab_a", SLAB], [&"ice_a", ICE], [&"link", CHAIN], [&"link", FORGED], [&"strip", FURROW]]:
+	for pair: Array in [[&"slab_a", SLAB], [&"ice_a", ICE], [&"link", CHAIN], [&"link", FORGED], [&"strip", FURROW], [&"wyrm_a", LindwormFx.WYRM]]:
 		var shapes: Array[StringName] = [pair[0]]
 		things.append(crowd(shapes, pair[1], place, [Color.TRANSPARENT], near))
 	free_later(0.3, things)
@@ -300,7 +306,7 @@ func puff_ring(kind: StringName, center: Vector3, radius: float, count: int, siz
 		lifetime: Vector2, tint := Color.WHITE) -> void:
 	for i in count:
 		var out := Vector3.RIGHT.rotated(Vector3.UP, (i + randf() * 0.6) * TAU / count)
-		var at := center + out * radius * randf_range(0.85, 1.1) + Vector3.UP * randf_range(0.2, 0.6)
+		var at := over_ground(center, center + out * radius * randf_range(0.85, 1.1)) + Vector3.UP * randf_range(0.2, 0.6)
 		emit(kind, at, Vector2.ONE * randf_range(size.x, size.y), out * speed * randf_range(0.7, 1.2) + Vector3.UP * 0.3,
 				randf_range(lifetime.x, lifetime.y), randf_range(-0.8, 0.8), tint)
 
@@ -663,8 +669,13 @@ static func band_point(origin: Vector3, direction: Vector3, half_angle: float, f
 	var far := maxf(to, from)
 	var radius := sqrt(randf_range(from * from, far * far))
 	var point := origin + direction.rotated(Vector3.UP, randf_range(-half_angle, half_angle)) * radius
-	point.y = origin.y
-	return point
+	return over_ground(origin, point)
+
+
+## point, as high above the ground there as origin is above its own.
+static func over_ground(origin: Vector3, point: Vector3) -> Vector3:
+	var height := Game.ground_height(point) + maxf(origin.y - Game.ground_height(origin), 0.0)
+	return Vector3(point.x, height, point.z)
 
 
 ## The flat direction from origin to at.

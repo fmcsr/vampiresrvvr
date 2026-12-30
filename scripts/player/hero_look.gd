@@ -45,18 +45,16 @@ const COVERS := {
 	"Bearskin": ["_Shoulders_L", "_Shoulders_R", "_Back"], "Mantle": ["_Shoulders_L", "_Shoulders_R"], "Drape": ["_Shoulders_L"],
 	"Robe": ["_Elbows"],
 }
-## The scabbard at the hip only shows with a sword in hand.
+## The scabbard at the hip only shows with a sword in hand that has one (WeaponLibrary.KINDS).
 const SCABBARD := "Scabbard"
 ## The weapon's mesh on the right hand's bone (hero.py), whatever its shape now, and the left hand's own.
 const RIGHT := "Sword"
 const LEFT := "LeftWeapon"
-## Weapons that come in pairs, one for each hand.
-const PAIRED: Array[String] = ["Daggers", "Axe"]
 ## A weapon stands aslant in his fist, so turned over in it, it leans as far the other way: so much in all (degrees;
 ## twice TILT in art/blender/posing.py).
 const OVER_LEAN := 40.0
-## How he holds a weapon at rest where that's not how he fights with it: how far it's turned over in his hand (0..1), and
-## how much farther along itself it sits (m). Keep in step with RESTS, SWORD_UP and SPEAR_UP in hero_moves.py.
+## How he holds a weapon at rest where that's not how he fights with it, by family: how far it's turned over in his hand
+## (0..1), and how much farther along itself it sits (m; that's the plain sword's, see rest_hold()). Keep in step with RESTS, SWORD_UP and SPEAR_UP in hero_moves.py.
 const REST_HOLD: Dictionary[String, Vector2] = {"Sword": Vector2(1.0, 0.05), "Spear": Vector2(0.0, -0.56)}
 ## How long (s) he takes from one weapon's stance to another's where nothing else moves him (stand()).
 const STANCE_BLEND := 0.25
@@ -123,16 +121,16 @@ static func dress(model: Node3D, gear := worn_now()) -> void:
 
 
 ## The weapon in the hand of a hero takes the shape of that kind: every weapon model is built the way
-## the hand holds it (art/blender/weapons.py).
+## the hand holds it (art/blender/weapons.py, arsenal.py).
 static func hold_weapon(model: Node3D, kind: String) -> void:
 	var held := weapons(model)
 	for mesh in held:
 		mesh.mesh = PropLook.item_mesh(kind)
 	set_hold(held[0])
-	held[1].visible = kind in PAIRED
+	held[1].visible = WeaponLibrary.is_pair(kind)
 	var scabbard := model.find_child(SCABBARD, true, false) as Node3D
 	if scabbard:
-		scabbard.visible = kind == "Sword"
+		scabbard.visible = WeaponLibrary.KINDS[kind].has("scabbard")
 
 
 ## Puts a weapon in his fist the way he fights with it, or turned over in it as far as over says (0..1; 1: it points
@@ -155,13 +153,28 @@ static func weapon_worn() -> String:
 	return weapon.base if weapon else "Sword"
 
 
+## The family of the weapon worn: how he stands and fights.
+static func family_worn() -> String:
+	return WeaponLibrary.family(weapon_worn())
+
+
+## How he holds a weapon of that kind at rest (see REST_HOLD). A sword stands on its point, so a long one sits higher in
+## his hands and a short one lower.
+static func rest_hold(base: String) -> Vector2:
+	var family := WeaponLibrary.family(base)
+	var hold: Vector2 = REST_HOLD.get(family, Vector2.ZERO)
+	if family == "Sword":
+		hold.y += PropLook.item_mesh("Sword").get_aabb().end.y - PropLook.item_mesh(base).get_aabb().end.y
+	return hold
+
+
 ## The hero stands at his ease with the weapon worn, breathing, where no CharacterAnimator moves him (the inventory,
 ## the camp).
 static func stand(model: Node3D) -> void:
 	var player := model.get_node("AnimationPlayer") as AnimationPlayer
-	var rest := CharacterAnimator.clip_of(weapon_worn(), &"Rest")
+	var rest := CharacterAnimator.clip_of(family_worn(), &"Rest")
 	if player.current_animation != rest:
 		player.get_animation(rest).loop_mode = Animation.LOOP_LINEAR
 		player.play(rest, STANCE_BLEND)
-	var hold: Vector2 = REST_HOLD.get(weapon_worn(), Vector2.ZERO)
+	var hold := rest_hold(weapon_worn())
 	set_hold(weapons(model)[0], hold.x, hold.y)

@@ -1,6 +1,6 @@
 """What the powers throw about: real shapes for their effects, lit like everything else on the ground
 instead of drawn on flat cards. Slabs of broken earth and lumps of rock, splinters of bone, ice
-crystals, the Piercing Arrow's bolt and Soul Chain's hook. All of them go into one model,
+crystals, the Piercing Arrow's bolt, Soul Chain's hook and the Lindworm's head, body and tail. All of them go into one model,
 models/fx/kit.gltf, each a mesh of its own named after its piece; scripts/fx/fx_shapes.gd takes them out of
 it and shaders/fx/ dresses them, so they carry no materials. A vertex's color says what the shaders need to
 know about the spot:
@@ -8,7 +8,7 @@ know about the spot:
        (1) rather than broken earth (0)
   green: ambient occlusion
   blue: a value of its own for every piece of a cluster (a crystal), or the part of an arrow
-       or hook (0 blade, 0.5 fittings, 1 grip or vanes)
+       or hook (0 blade, 0.5 fittings, 1 grip or vanes), or how molten the serpent is there (0 crust, 1 fire)
 The rocks and splinters are thrown as particles, whose tint multiplies the vertex colors: theirs are plain
 occlusion.
 
@@ -258,6 +258,157 @@ def hook():
 
 # --- The kit --------------------------------------------------------------------------------------------
 
+# --- The Lindworm: it looks along +Z, its back to +Y ------------------------------------------------------
+
+def loft(name, rings, sides=14, rough=0.02, blue=0.0, smooth=0.6, square=1.0):
+    """A body through rings of (z, middle y, half width, half height above, half height below); square below 1 gives it
+    corners, rough (m) breaks its surface."""
+    bm = bmesh.new()
+    made = []
+    for z, y, wide, above, below in rings:
+        ring = []
+        for k in range(sides):
+            a = math.tau * k / sides
+            c, s = math.cos(a), math.sin(a)
+            c, s = math.copysign(abs(c) ** square, c), math.copysign(abs(s) ** square, s)
+            p = Vector((c * wide, y + s * (above if s > 0.0 else below), z))
+            ring.append(bm.verts.new(p + noise.noise_vector(p * 5.0 + Vector((3.0, 1.0, 7.0))) * rough))
+        made.append(ring)
+    for low, high in zip(made, made[1:]):
+        for k in range(sides):
+            j = (k + 1) % sides
+            bm.faces.new((low[k], low[j], high[j], high[k]))
+    bm.faces.new(made[0][::-1])
+    bm.faces.new(made[-1])
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    return finish(name, bm, blue=blue, smooth=smooth)
+
+
+def horn(at, way, bend, length, girth, blue=0.0, sides=6, steps=6):
+    """A horn, a tooth or a spike from `at` along way, bending toward bend."""
+    bm = bmesh.new()
+    way = Vector(way).normalized()
+    here = Vector(at)
+    rings = []
+    for i in range(steps):
+        share = i / (steps - 1)
+        across = way.orthogonal().normalized()
+        beside = way.cross(across)
+        size = max(girth * (1.0 - share) ** 0.8, 0.004)
+        rings.append([bm.verts.new(here + (across * math.cos(math.tau * k / sides) + beside * math.sin(math.tau * k / sides)) * size * rng.uniform(0.92, 1.08))
+                      for k in range(sides)])
+        way = (way + Vector(bend) * (1.0 / steps)).normalized()
+        here = here + way * (length / (steps - 1))
+    for low, high in zip(rings, rings[1:]):
+        for k in range(sides):
+            j = (k + 1) % sides
+            bm.faces.new((low[k], low[j], high[j], high[k]))
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+    return finish("horn", bm, blue=blue, smooth=0.7)
+
+
+def ball(at, size, blue=0.0):
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)
+    for v in bm.verts:
+        v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2])) + Vector(at)
+    return finish("ball", bm, blue=blue, smooth=1.2)
+
+
+def turned(objects, angle, about):
+    """Turns pieces about the X axis through `about` (y, z)."""
+    turn = Matrix.Translation((0.0, about[0], about[1])) @ Matrix.Rotation(angle, 4, 'X') @ Matrix.Translation((0.0, -about[0], -about[1]))
+    for obj in objects:
+        obj.data.transform(turn)
+    return objects
+
+
+def wyrm_head(name):
+    """Its skull, about 1.7 m long from the neck to the snout: jaws wide open over a throat full of fire, brows drawn
+    down over burning eyes, horns laid back along its neck."""
+    pieces = [loft("skull", [(-0.25, 0.02, 0.36, 0.36, 0.26), (0.05, 0.06, 0.50, 0.42, 0.20), (0.36, 0.10, 0.52, 0.40, 0.14), (0.62, 0.10, 0.42, 0.34, 0.12),
+                             (0.86, 0.07, 0.31, 0.25, 0.11), (1.12, 0.05, 0.26, 0.20, 0.10), (1.34, 0.03, 0.22, 0.19, 0.11), (1.46, 0.0, 0.13, 0.12, 0.09)],
+                   rough=0.045, square=0.86)]
+    jaw = [loft("jaw", [(-0.12, -0.24, 0.34, 0.10, 0.17), (0.20, -0.25, 0.44, 0.07, 0.18), (0.52, -0.25, 0.34, 0.05, 0.14), (0.84, -0.23, 0.24, 0.05, 0.11),
+                        (1.10, -0.21, 0.19, 0.05, 0.11), (1.24, -0.19, 0.10, 0.05, 0.07)], rough=0.035, square=0.86)]
+    for side in (-1.0, 1.0):
+        # Brow, and the horns: a great one laid back, two lesser ones under it, spikes along the cheek.
+        pieces.append(horn((side * 0.20, 0.42, 0.98), (side * 0.42, 0.10, -1.0), (side * 0.5, 0.35, 0.0), 0.62, 0.12))
+        pieces.append(horn((side * 0.27, 0.36, 0.10), (side * 0.45, 0.62, -0.75), (side * 0.15, -0.55, -1.1), 1.35, 0.16, sides=7, steps=9))
+        pieces.append(horn((side * 0.42, 0.18, 0.02), (side * 0.85, 0.25, -0.75), (0.0, 0.1, -1.0), 0.75, 0.11))
+        pieces.append(horn((side * 0.45, -0.02, 0.10), (side * 0.95, -0.15, -0.6), (0.0, 0.0, -1.0), 0.50, 0.09))
+        jaw.append(horn((side * 0.36, -0.32, 0.16), (side * 0.7, -0.5, -0.65), (0.0, 0.2, -0.8), 0.42, 0.08))
+        jaw.append(horn((side * 0.12, -0.32, 1.02), (side * 0.25, -0.8, 0.1), (0.0, 0.0, -0.9), 0.30, 0.055))
+        pieces.append(ball((side * 0.375, 0.235, 0.68), (0.075, 0.06, 0.12), blue=1.0))
+        # Teeth, long at the front.
+        for i in range(6):
+            z = 0.46 + 0.17 * i
+            wide = 0.40 - 0.2 * (i / 5.0) ** 0.8
+            long = (0.12, 0.13, 0.15, 0.18, 0.27, 0.20)[i]
+            pieces.append(horn((side * wide, -0.02, z), (side * 0.08, -1.0, -0.06), (0.0, 0.0, -0.5), long, 0.038, sides=5, steps=4))
+            if i < 5:
+                jaw.append(horn((side * (wide - 0.05), -0.20, z - 0.04), (side * 0.12, 1.0, -0.04), (0.0, 0.0, -0.5), long * 0.85, 0.034, sides=5, steps=4))
+    pieces.append(horn((0.0, 0.20, 1.24), (0.0, 0.75, 0.25), (0.0, 0.0, -1.4), 0.34, 0.09))
+    for i in range(3):
+        pieces.append(horn((0.0, 0.42 - 0.03 * i, 0.55 - 0.27 * i), (0.0, 0.8, -0.6), (0.0, 0.0, -0.8), 0.24 + 0.07 * i, 0.075))
+    pieces += turned(jaw, math.radians(27.0), (-0.12, 0.0))
+    # What burns inside: the throat, and a tongue of fire that fills the jaws.
+    pieces.append(ball((0.0, -0.17, 0.34), (0.30, 0.19, 0.46), blue=1.0))
+    return join(pieces, name)
+
+
+def wyrm_part(name, ridge):
+    """A length of its body, 1 m from end to end: a core of fire in overlapping plates of black crust that stand off
+    toward the tail, a spine ridge m high on its back."""
+    pieces = [loft("core", [(z, 0.0, r, r, r) for z, r in ((-0.62, 0.30), (-0.3, 0.37), (0.0, 0.39), (0.3, 0.37), (0.62, 0.30))], sides=10, rough=0.03, blue=1.0)]
+    count = 7
+    for k in range(count):
+        a = math.tau * (k + 0.5) / count + math.pi * 0.5 / count
+        half = math.pi / count * 0.86
+        bm = bmesh.new()
+        grid = []
+        length = rng.uniform(0.92, 1.12)
+        for i in range(5):
+            share = i / 4.0
+            z = 0.5 - share * length
+            out = 0.40 + 0.15 * share ** 1.4
+            # Broad at the front, a blunt point at the back.
+            wide = half * (1.0, 1.05, 1.0, 0.78, 0.30)[i]
+            row = []
+            for j in range(4):
+                b = a + wide * (j / 1.5 - 1.0)
+                lift = 0.035 * (1.0 - (j / 1.5 - 1.0) ** 2) + rng.uniform(-0.012, 0.012)
+                row.append(Vector((math.cos(b) * (out + lift), math.sin(b) * (out + lift), z + rng.uniform(-0.02, 0.02))))
+            grid.append(row)
+        upper = [[bm.verts.new(p) for p in row] for row in grid]
+        lower = [[bm.verts.new(Vector((p.x, p.y, 0.0)) * (1.0 - 0.10 / Vector((p.x, p.y)).length) + Vector((0.0, 0.0, p.z))) for p in row] for row in grid]
+        for i in range(4):
+            for j in range(3):
+                bm.faces.new((upper[i][j], upper[i + 1][j], upper[i + 1][j + 1], upper[i][j + 1]))
+                bm.faces.new((lower[i][j], lower[i][j + 1], lower[i + 1][j + 1], lower[i + 1][j]))
+        rim = [(0, j) for j in range(4)] + [(i, 3) for i in range(1, 5)] + [(4, j) for j in (2, 1, 0)] + [(i, 0) for i in (3, 2, 1)]
+        for p, q in zip(rim, rim[1:] + rim[:1]):
+            bm.faces.new((upper[p[0]][p[1]], upper[q[0]][q[1]], lower[q[0]][q[1]], lower[p[0]][p[1]]))
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+        pieces.append(finish("plate", bm, smooth=0.5))
+    pieces.append(horn((0.0, 0.42, 0.18), (0.0, 0.9, -0.55), (0.0, -0.1, -0.9), ridge, 0.12, sides=5, steps=5))
+    for side in (-1.0, 1.0):
+        pieces.append(horn((side * 0.40, 0.16, 0.0), (side * 0.9, 0.2, -0.7), (0.0, 0.0, -0.8), ridge * 0.55, 0.075, sides=5, steps=4))
+    return join(pieces, name)
+
+
+def wyrm_tail(name):
+    """Its last length, 1.6 m, drawn out to a barbed point."""
+    pieces = [loft("tail", [(-1.1, 0.0, 0.02, 0.02, 0.02), (-0.7, 0.0, 0.10, 0.10, 0.10), (-0.25, 0.0, 0.22, 0.22, 0.22), (0.2, 0.0, 0.33, 0.33, 0.33), (0.5, 0.0, 0.38, 0.38, 0.38)],
+                   sides=9, rough=0.035)]
+    for z, long in ((0.2, 0.42), (-0.2, 0.36), (-0.55, 0.28)):
+        pieces.append(horn((0.0, 0.3 + 0.25 * min(z, 0.0), z), (0.0, 0.9, -0.6), (0.0, 0.0, -0.9), long, 0.085, sides=5, steps=5))
+        for side in (-1.0, 1.0):
+            pieces.append(horn((side * (0.28 + 0.25 * min(z, 0.0)), 0.0, z), (side * 0.9, 0.0, -0.7), (0.0, 0.0, -0.9), long * 0.8, 0.07, sides=5, steps=4))
+    return join(pieces, name)
+
+
 def occlude(obj, distance):
     """Bakes the occlusion of a piece standing alone into its green."""
     scene, mesh = bpy.context.scene, obj.data
@@ -293,6 +444,7 @@ def build():
     pieces += [ice_cluster("ice_a", 4, 0.13), ice_cluster("ice_b", 3, 0.12), ice_cluster("ice_c", 5, 0.15)]
     pieces += [splinter("splinter_a", 1.0, 0.13, 0.05), splinter("splinter_b", 1.0, 0.1, -0.08)]
     pieces += [bolt(), hook()]
+    pieces += [wyrm_head("wyrm_head"), wyrm_part("wyrm_a", 0.42), wyrm_part("wyrm_b", 0.62), wyrm_tail("wyrm_tail")]
     for obj in pieces:
         for other in pieces:
             other.hide_render = other != obj
@@ -317,6 +469,8 @@ def render(pieces, path):
     for k, obj in enumerate(pieces):
         obj.data.materials.append(clay)
         obj.location = ((k % 6) * 1.7, -(k // 6) * 2.2, 0.0)
+        if obj.name.startswith("wyrm"):
+            obj.rotation_euler = (math.radians(70.0), 0.0, math.radians(50.0))
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", 'SUN'))
     sun.data.energy = 3.0
     sun.rotation_euler = (0.7, 0.35, 0.0)

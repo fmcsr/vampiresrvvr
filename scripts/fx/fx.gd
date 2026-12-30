@@ -14,6 +14,12 @@ const TEXT_STACK_TIME := 0.6
 const TEXT_STACK_REACH := 1.5
 const TEXT_STACK_STEP := 1.05
 
+## Flat meshes come in rings this wide (m); this many of them are kept to be drawn again.
+const MARK_RING := 0.5
+const MOST_FLAT_MESHES := 160
+
+## Flat meshes made before, by their measures (flat_mesh()).
+static var _flat_meshes: Dictionary[Vector4, ArrayMesh] = {}
 ## The floating texts that came up a moment ago: [where, when].
 static var _recent_texts: Array = []
 
@@ -75,7 +81,7 @@ static func floating_text(at: Vector3, text: String, color: Color) -> void:
 	label.font = UiTheme.title_font(800)
 	label.font_size = 56
 	label.outline_size = 14
-	label.pixel_size = 0.0095
+	label.pixel_size = 0.0095 * Game.text_size(at)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -120,10 +126,15 @@ static func unshaded_material(color: Color, additive := false) -> StandardMateri
 
 
 ## Ring slice on the XZ plane facing -Z. inner = 0 gives a solid slice, half_angle = PI a full circle.
-## UV.x runs along the arc (0 to 1), UV.y from the inner edge (0) to the outer edge (1).
+## UV.x runs along the arc (0 to 1), UV.y from the inner edge (0) to the outer edge (1). It comes in rings no
+## wider than MARK_RING, so that it can follow the ups and downs of the ground (on_ground.gdshaderinc).
 static func flat_mesh(inner: float, outer: float, half_angle: float, segments: int) -> ArrayMesh:
+	var key := Vector4(inner, outer, half_angle, segments)
+	if _flat_meshes.has(key):
+		return _flat_meshes[key]
 	var vertices := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var rings := maxi(ceili((outer - inner) / MARK_RING), 1)
 	for i in segments:
 		var u0 := float(i) / segments
 		var u1 := float(i + 1) / segments
@@ -131,17 +142,27 @@ static func flat_mesh(inner: float, outer: float, half_angle: float, segments: i
 		var a1 := lerpf(-half_angle, half_angle, u1)
 		var d0 := Vector3(sin(a0), 0.0, -cos(a0))
 		var d1 := Vector3(sin(a1), 0.0, -cos(a1))
-		vertices.append_array([d0 * inner, d0 * outer, d1 * outer])
-		uvs.append_array([Vector2(u0, 0.0), Vector2(u0, 1.0), Vector2(u1, 1.0)])
-		if inner > 0.0:
-			vertices.append_array([d0 * inner, d1 * outer, d1 * inner])
-			uvs.append_array([Vector2(u0, 0.0), Vector2(u1, 1.0), Vector2(u1, 0.0)])
+		for k in rings:
+			var v0 := float(k) / rings
+			var v1 := float(k + 1) / rings
+			var near := lerpf(inner, outer, v0)
+			var far := lerpf(inner, outer, v1)
+			vertices.append_array([d0 * near, d0 * far, d1 * far])
+			uvs.append_array([Vector2(u0, v0), Vector2(u0, v1), Vector2(u1, v1)])
+			if near > 0.0:
+				vertices.append_array([d0 * near, d1 * far, d1 * near])
+				uvs.append_array([Vector2(u0, v0), Vector2(u1, v1), Vector2(u1, v0)])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	# What lies on the stairs or hangs over an edge isn't within the flat mesh's own box.
+	mesh.custom_aabb = AABB(Vector3(-outer, -3.0, -outer), Vector3(outer * 2.0, 6.0, outer * 2.0))
+	if _flat_meshes.size() >= MOST_FLAT_MESHES:
+		_flat_meshes.clear()
+	_flat_meshes[key] = mesh
 	return mesh
 
 

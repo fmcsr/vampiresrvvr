@@ -186,7 +186,7 @@ func _process(delta: float) -> void:
 		var sunk := minf((fallen - _lies_for) / SINK_TIME, 1.0)
 		mesh.position.y = -SINK_DEPTH * _frame.scale * sunk * sunk
 		if _ash:
-			_ash.position.y = 0.02 - 0.2 * sunk
+			_ash.global_position.y = Game.ground_height(_ash.global_position) + 0.02 - 0.2 * sunk
 		if sunk >= 1.0:
 			release()
 			return
@@ -224,7 +224,7 @@ func heap_ash(heap: Mesh, size: float) -> void:
 		_ash.rotation.y = randf() * TAU
 	if size < 0.75:
 		var at := _bodies[0].global_position
-		_ash.global_position = Vector3(at.x, 0.02, at.z)
+		_ash.global_position = Game.on_ground(at) + Vector3.UP * 0.02
 	_ash_size = maxf(size, 0.02)
 	_ash.scale = Vector3(1.0, 0.4 + 0.6 * _ash_size, 1.0) * _frame.scale * lerpf(0.35, 1.0, _ash_size)
 
@@ -271,7 +271,7 @@ func _let_go() -> void:
 func _follow_shadow() -> void:
 	var at := middle() if fallen >= 0.0 else global_position
 	var sunk := clampf((fallen - _lies_for) / SINK_TIME, 0.0, 1.0)
-	_blob.global_position = Vector3(at.x, 0.03, at.z)
+	_blob.global_position = Game.on_ground(at) + Vector3.UP * 0.03
 	_blob.scale = Vector3.ONE * Enemy.BLOB_SIZE * type.size * (1.0 - sunk) * (1.0 if is_joined or fallen < 0.0 else maxf(1.0 - fallen * 1.5, 0.35))
 
 

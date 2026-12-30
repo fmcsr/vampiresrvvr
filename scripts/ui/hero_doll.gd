@@ -6,8 +6,10 @@ extends SubViewportContainer
 
 const STONE: BaseMaterial3D = preload("res://materials/camp/stone.tres")
 
-## The camera's height of view (degrees), its distance from the hero (m) and the stone disc's radius (m).
+## The camera's height of view (degrees; more with a spear in hand, which stands taller than he does), its distance from
+## the hero (m) and the stone disc's radius (m).
 const VIEW := 30.0
+const SPEAR_VIEW := 32.8
 const AWAY := 5.4
 const STAGE_RADIUS := 0.95
 ## How it's turned at first (radians).
@@ -16,6 +18,7 @@ const YAW := deg_to_rad(-20.0)
 var _pivot: Node3D
 var _model: Node3D
 var _stage: MeshInstance3D
+var _camera: Camera3D
 
 
 func _ready() -> void:
@@ -25,7 +28,7 @@ func _ready() -> void:
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
-	viewport.msaa_3d = Viewport.MSAA_4X
+	Picture.smooth(viewport)
 	add_child(viewport)
 
 	var environment := Environment.new()
@@ -82,7 +85,7 @@ func _ready() -> void:
 	resized.connect(_fit_stage)
 	_fit_stage()
 	# Loaded now, so changing weapons never makes it stall.
-	for kind: String in Item.WEAPON_HANDLING:
+	for kind: String in WeaponLibrary.KINDS:
 		PropLook.item_mesh(kind)
 
 	_pivot = Node3D.new()
@@ -96,10 +99,16 @@ func _ready() -> void:
 	add_child(turning)
 	HeroLook.stand(_model)
 
-	var camera := Camera3D.new()
-	camera.fov = VIEW
-	viewport.add_child(camera)
-	camera.look_at_from_position(Vector3(0.0, 1.45, AWAY), Vector3(0.0, 1.0, 0.0))
+	_camera = Camera3D.new()
+	viewport.add_child(_camera)
+	_frame_hero()
+
+
+## The hero stands in the middle of the picture, whole, with what he holds.
+func _frame_hero() -> void:
+	var tall := HeroLook.family_worn() == "Spear"
+	_camera.fov = SPEAR_VIEW if tall else VIEW
+	_camera.look_at_from_position(Vector3(0.0, 1.45, AWAY), Vector3(0.0, 1.06 if tall else 1.0, 0.0))
 
 
 ## In a narrow window the disc is smaller, so its sides aren't cut off.
@@ -114,4 +123,5 @@ func refresh() -> void:
 	if _model:
 		HeroLook.dress(_model)
 		HeroLook.stand(_model)
+		_frame_hero()
 

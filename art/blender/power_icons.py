@@ -17,7 +17,7 @@ import zipfile
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import painted as P  # noqa: E402
@@ -307,12 +307,18 @@ CLOTHES = ["Head", "Trousers", "Coat", "Skirts", "Sash", "Sash_Back", "Boots", "
 
 
 def hood(armature):
-    """A hood over the hero's head, so nobody can tell who he is or what he has on it."""
+    """A hood in place of the hero's head, so nobody can tell who he is or what he has on it. His hands are part of the
+    same mesh as his head (hero_coat.py) and stay."""
     bone = next(bone for bone in armature.pose.bones if bone.name.lower().endswith("head"))
     skull = next(obj for obj in armature.children_recursive if obj.name.startswith("Head"))
     low, high = np.min([v.co for v in skull.data.vertices], axis=0), np.max([v.co for v in skull.data.vertices], axis=0)
     middle = Vector(((low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0 + 0.012, high[2] - 0.115))
-    bpy.data.objects.remove(skull, do_unlink=True)
+    hands = bmesh.new()
+    hands.from_mesh(skull.data)
+    bmesh.ops.delete(hands, geom=[vertex for vertex in hands.verts if abs(vertex.co.x) < 0.4], context='VERTS')
+    hands.to_mesh(skull.data)
+    hands.free()
+    skull.name = "Hands"
     for name in ("Hood", "Hollow"):
         shell = bmesh.new()
         bmesh.ops.create_uvsphere(shell, u_segments=32, v_segments=22, radius=1.0)
@@ -378,6 +384,20 @@ def hero(clip, share, wears=None, holds="sword"):
     if held:
         dress(surface("dark steel", (0.02, 0.02, 0.024), 0.28, 0.8), held)
     return armature
+
+
+def open_hands(armature, how, sides="lr"):
+    """Opens his fists: how far (0 as the clip has them, 1 with the fingers straight), and of which hands."""
+    # The clip would close them again when the picture is taken; without it he stays as he stands.
+    armature.animation_data.action = None
+    for bone in armature.pose.bones:
+        if bone.name.startswith(("thumb", "index", "middle", "ring", "pinky")) and bone.name[-1] in sides:
+            bone.rotation_quaternion = bone.rotation_quaternion.slerp(Quaternion(), how)
+
+
+def hands(armature):
+    """His hands alone."""
+    return next(obj for obj in armature.children_recursive if obj.name.startswith("Hands"))
 
 
 def copy(obj):
@@ -710,6 +730,9 @@ def soul_chain():
     c.lay(shoot(behind, lights))
     c.light((0.0, 0.12), 0.62, (0.22, 1.05, 0.96))
     man = put(hero("Soul_Rise", 0.5, holds=""), (0.0, 0.0, -1.62), (0, 0, 0), 1.02)
+    open_hands(man, 0.8)
+    # The clip turns this hand over for the sword it holds; empty, it's held like the other one.
+    man.pose.bones["hand_r"].rotation_quaternion = [way * turn for way, turn in zip((1.0, 1.0, -1.0, -1.0), man.pose.bones["hand_l"].rotation_quaternion)]
     c.lay(rim(shoot([man], [((-1.6, 2.4, 1.6), (0.2, 1.0, 0.9), 900.0, 1.2), ((1.6, 2.4, 1.6), (0.2, 1.0, 0.9), 900.0, 1.2)], air=(0.001, 0.004, 0.004)), (0.3, 1.7, 1.5), 4.0))
     c.lay(rim(shoot(before, lights), (0.1, 0.7, 0.62), 3.0))
     c.sparks(20, (0.0, 0.1), 360, 0, SPIRIT, reach=1.1, size=0.012, stretch=3.0)
@@ -722,6 +745,7 @@ def shadow_dash():
     c = Canvas(61)
     c.backdrop((0.004, 0.002, 0.010), (0.050, 0.020, 0.13), (-0.4, 0.0), 1.3)
     man = put(hero("Dash", 0.5), (0.18, 0.0, -1.10), (0, 0, 78), 1.22)
+    open_hands(man, 0.7, "l")
     shot = shoot([man], [((-2.6, 2.4, 1.2), (0.5, 0.22, 1.0), 1500.0, 1.4), ((2.4, 2.2, 2.0), (0.75, 0.62, 1.0), 420.0, 1.0), ((-1.0, -3.0, 1.5), (0.45, 0.35, 1.0), 40.0, 2.0)],
                  air=(0.004, 0.003, 0.008))
     for height, wide, heat in ((0.55, 0.10, 0.5), (0.30, 0.20, 0.62), (0.02, 0.24, 0.7), (-0.32, 0.20, 0.6), (-0.66, 0.14, 0.5)):
@@ -894,20 +918,220 @@ def ancestor_spirits():
     c.backdrop((0.001, 0.003, 0.010), (0.016, 0.035, 0.12), (0.0, 0.1), 1.2)
     c.light((0.0, -0.1), 0.95, (0.012, 0.030, 0.12))
     light = [((-2.2, 2.2, 1.8), (0.6, 0.75, 1.0), 900.0, 1.4), ((2.2, 2.2, 1.8), (0.6, 0.75, 1.0), 900.0, 1.4), ((0.0, -3.0, 2.0), (0.6, 0.75, 1.0), 110.0, 2.0)]
-    crowd = (("axe", 0.80, 1.0, -24, 0.62, 0.05), ("spear", -0.74, 1.0, 26, 0.62, 0.05), ("sword", 0.02, 0.0, 8, 1.0, 0.09))
-    for holds, x, back, turn, heat, fill in crowd:
-        man = put(hero("Idle" if holds == "sword" else "%s_Idle" % holds.capitalize(), 0.3, holds=holds), (x, back, -1.06), (0, 0, turn), 1.04)
+    crowd = (("Axe_Idle", "axes", 0.80, 1.0, -24, 0.62, 0.05), ("Spear_Idle", "spear", -0.74, 1.0, 26, 0.62, 0.05), ("Idle", "sword", 0.02, 0.0, 8, 1.0, 0.09))
+    for clip, holds, x, back, turn, heat, fill in crowd:
+        man = put(hero(clip, 0.3, holds=holds), (x, back, -1.06), (0, 0, turn), 1.04)
         shot = shoot([man], light, air=(0.02, 0.03, 0.06))
         # Their feet are lost in the mist they rise from; the one in front hides those behind him.
         mist = smooth(-0.98, -0.40, c.y)
         c.over(np.asarray((0.002, 0.005, 0.018), np.float32), shot[..., 3] * mist * 0.97)
         c.lay(ghost(shot, ANCESTORS, heat, 1.0, fill) * mist[..., None])
+        # Held before the dark of their bodies, their hands would be lost without a light of their own on the knuckles.
+        for part in man.children_recursive:
+            part.is_holdout = part != hands(man)
+        fists = shoot([man], [((-1.6, -2.0, 2.6), (1.0, 1.0, 1.0), 1500.0, 0.7), ((2.4, -1.2, 1.0), (1.0, 1.0, 1.0), 500.0, 0.7)], air=(0.0, 0.0, 0.0))
+        shine = np.clip(fists[..., :3].mean(axis=-1) * 1.6, 0.0, 1.0) * heat
+        c.add(ramp(ANCESTORS, 0.10 * fists[..., 3] * heat + 0.62 * shine) * fists[..., 3:])
         for obj in list(bpy.data.objects):
             bpy.data.objects.remove(obj, do_unlink=True)
     for x, wide, heat in ((-0.72, 0.30, 0.42), (0.0, 0.36, 0.50), (0.72, 0.30, 0.42)):
         c.flame([(x, -1.05), (x + 0.10, -0.80), (x - 0.12, -0.52), (x + 0.06, -0.15)], wide, ANCESTORS, ragged=1.1, heat=heat, root=0.25, solid=0.7, streaks=(1.5, 0.6))
     c.sparks(22, (0.0, -0.6), 120, 90, ANCESTORS, reach=1.2, size=0.011, stretch=3.0)
     return c.finish(bloom=0.35)
+
+
+def aim(obj, at, ahead, up, size=1.0):
+    """Moves obj so that its +z points along ahead and its +y as near to up as that allows."""
+    z = Vector(ahead).normalized()
+    x = Vector(up).cross(z).normalized()
+    y = z.cross(x)
+    obj.matrix_world = Matrix.Translation(at) @ Matrix((x, y, z)).transposed().to_4x4() @ Matrix.Scale(size, 4)
+    return obj
+
+
+@picture("wake_the_giant")
+def wake_the_giant():
+    """The hero, small and dark, his sword raised, and behind him the ghost of a giant raising its own."""
+    c = Canvas(211)
+    c.backdrop((0.007, 0.004, 0.003), (0.13, 0.060, 0.018), (0.1, 0.25), 1.2, clouds=0.9)
+    lamps = [((-2.4, 2.2, 2.2), (1.0, 0.75, 0.42), 1000.0, 1.4), ((2.4, 2.2, 1.6), (1.0, 0.75, 0.42), 1000.0, 1.4), ((-1.0, -3.0, 2.4), (1.0, 0.8, 0.5), 130.0, 2.0)]
+    giant = put(hero("Cast_Raise", 0.42), (0.16, 0.3, -1.62), (0, 0, 14), 0.98)
+    shot = shoot([giant], lamps, air=(0.05, 0.035, 0.02))
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    c.light((0.05, 0.30), 0.85, (0.20, 0.09, 0.022), 1.7)
+    mist = smooth(-0.95, -0.35, c.y)
+    c.over(np.asarray((0.030, 0.013, 0.004), np.float32), shot[..., 3] * mist * 0.85)
+    c.lay(ghost(shot, GOLD, 1.0, 1.0, 0.16) * mist[..., None])
+    ground = smooth(-0.70, -0.78, c.y + 0.05 * look_up(c.noise(1.8, 2, 40), c.x * 0.5, c.x * 0 + 0.3))
+    c.over(np.asarray((0.012, 0.008, 0.005), np.float32), ground)
+    c.cracks((-0.30, -0.84), 9, 1.2, 0.022, GOLD, squash=0.24, heat=0.8)
+    c.light((-0.30, -0.76), 0.60, (0.60, 0.30, 0.07))
+    man = put(hero("Cast_Raise", 0.42), (-0.46, 0.0, -0.92), (0, 0, 14), 0.40)
+    c.lay(rim(shoot([man], [((-2.2, 2.4, 2.0), (1.0, 0.62, 0.24), 1300.0, 1.4), ((2.2, 2.4, 2.0), (1.0, 0.62, 0.24), 1300.0, 1.4)], air=(0.004, 0.002, 0.001)), (2.4, 1.3, 0.4), 3.0))
+    c.sparks(24, (0.0, -0.6), 130, 90, GOLD, reach=1.4, size=0.011)
+    return c.finish(bloom=0.42)
+
+
+@picture("lindworm")
+def lindworm():
+    """A serpent of molten rock coming down with its jaws open, its body winding up out of the fire behind it."""
+    c = Canvas(223)
+    c.backdrop((0.008, 0.004, 0.004), (0.19, 0.042, 0.014), (0.35, -0.1), 1.3)
+    c.flame([(0.55, -1.15), (0.75, -0.5), (0.55, 0.2), (0.75, 1.1)], 0.60, FIRE, ragged=1.1, heat=0.55, root=0.1, streaks=(1.5, 0.6))
+    c.flame([(-0.5, -1.2), (-0.7, -0.7), (-0.5, -0.2), (-0.75, 0.4)], 0.42, FIRE, ragged=1.1, heat=0.45, root=0.1, streaks=(1.5, 0.6))
+    head, first, second = bring("fx/kit.gltf", "wyrm_head", "wyrm_a", "wyrm_b")
+    crust = molten("crust", (0.022, 0.016, 0.013), scale=2.8, strength=2.6, wide=0.035)
+    dress(crust, head, first, second)
+    # What's molten in the kit (the blue of its vertices) burns here too.
+    nodes, links = crust.node_tree.nodes, crust.node_tree.links
+    shader = nodes["Principled BSDF"]
+    color = nodes.new("ShaderNodeVertexColor")
+    split = nodes.new("ShaderNodeSeparateColor")
+    links.new(color.outputs["Color"], split.inputs["Color"])
+    old = shader.inputs["Emission Strength"].links[0].from_socket
+    burn = nodes.new("ShaderNodeMath")
+    burn.operation = 'MULTIPLY_ADD'
+    burn.inputs[1].default_value = 16.0
+    links.new(split.outputs["Blue"], burn.inputs[0])
+    links.new(old, burn.inputs[2])
+    links.new(burn.outputs[0], shader.inputs["Emission Strength"])
+    way = spline([(0.10, 0.75, 0.30), (0.52, 1.1, 0.72), (1.02, 1.5, 0.55), (1.12, 1.7, -0.10), (0.66, 1.6, -0.62), (0.40, 1.5, -1.50)], 200)
+    far = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
+    parts = []
+    heart = Vector((0.45, 1.3, -0.1))
+    for i in range(12):
+        along = 0.12 + i * 0.29
+        if along + 0.05 > far[-1]:
+            break
+        size = 0.44 - 0.010 * i
+        here = Vector([np.interp(along, far, way[:, k]) for k in range(3)])
+        before = Vector([np.interp(max(along - 0.05, 0.0), far, way[:, k]) for k in range(3)])
+        after = Vector([np.interp(along + 0.05, far, way[:, k]) for k in range(3)])
+        parts.append(aim(copy(first if i % 2 else second), here, before - after, here - heart, size))
+    parts.append(aim(head, (-0.02, 0.45, 0.16), (-0.62, -0.62, -0.36), (-0.15, -0.30, 1.0), 0.66))
+    shot = shoot(parts, [((-2.6, -2.6, 2.6), (1.0, 0.62, 0.36), 520.0, 1.2), ((2.6, 1.6, 2.4), (1.0, 0.42, 0.12), 900.0, 1.2), ((-1.4, -2.4, -2.4), (1.0, 0.36, 0.08), 160.0, 1.0)], air=(0.05, 0.03, 0.025))
+    c.shade((-0.15, 0.0), 0.8, 0.55)
+    c.lay(rim(shot, (2.0, 0.62, 0.12), 3.5))
+    mouth = (-0.42, -0.22)
+    c.flame([(mouth[0] + 0.10, mouth[1] + 0.10), (-0.62, -0.46), (-0.80, -0.78), (-1.05, -1.10)], 0.26, FIRE, ragged=1.2, heat=0.95, root=0.35, streaks=(2.0, 0.7))
+    c.light(mouth, 0.42, (0.85, 0.30, 0.06))
+    c.sparks(30, mouth, 120, 235, reach=1.0, size=0.013)
+    c.sparks(18, (0.4, -0.4), 160, 90, reach=1.3, size=0.011)
+    return c.finish(bloom=0.42)
+
+
+@picture("stolen_time")
+def stolen_time():
+    """An hourglass whose sand hangs in the air where it was, the world round it gray."""
+    c = Canvas(227)
+    c.backdrop((0.004, 0.005, 0.007), (0.050, 0.066, 0.088), (0.0, 0.0), 1.1, clouds=0.9)
+    c.ring((0.0, 0.0), 0.86, 0.16, FROST, heat=0.50, broken=0.55)
+    for i in range(24):
+        a = math.tau * i / 24
+        near, wide = (0.90, 0.010) if i % 6 else (0.84, 0.018)
+        for t in np.linspace(near, 0.97, 5):
+            c.light((math.cos(a) * t, math.sin(a) * t), wide * 1.8, (0.26, 0.42, 0.58))
+    brass = surface("brass", (0.30, 0.17, 0.055), 0.34, 0.95, bumps=0.25)
+    sand = surface("sand", (0.62, 0.36, 0.12), 0.9, bumps=0.8, glow=(1.0, 0.50, 0.13), strength=0.55)
+    glass = surface("glass", (0.03, 0.035, 0.04), 0.05, rim=(0.62, 0.85, 1.0), strength=0.50, rim_power=0.16)
+    glass.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.10
+
+    def bulb(z):
+        return 0.050 + 0.335 * math.sin(math.pi * min(abs(z) / 0.60, 1.0) ** 0.85 * 0.86) ** 0.8 if z else 0.050
+
+    heights = np.linspace(-0.60, 0.60, 61)
+    parts = [lathe([(bulb(z), z) for z in heights], glass, 72)]
+    below = [(bulb(z) * 0.93, z) for z in np.linspace(-0.585, -0.36, 14)]
+    parts.append(lathe([(0.0, -0.585)] + below + [(0.16, -0.27), (0.0, -0.20)], sand, 56))
+    above = [(bulb(z) * 0.93, z) for z in np.linspace(0.075, 0.33, 16)]
+    parts.append(lathe([(0.0, 0.06)] + above + [(0.14, 0.27), (0.0, 0.245)], sand, 56))
+    for side in (-1, 1):
+        parts.append(lathe([(0.0, side * 0.60), (0.40, side * 0.60), (0.43, side * 0.625), (0.43, side * 0.665), (0.37, side * 0.69), (0.33, side * 0.735), (0.0, side * 0.745)], brass, 64))
+    for k in range(3):
+        a = math.tau * k / 3 + 0.55
+        pole = lathe([(0.024, -0.60), (0.034, -0.44), (0.022, -0.30), (0.030, 0.0), (0.022, 0.30), (0.034, 0.44), (0.024, 0.60)], brass, 20)
+        pole.data.transform(Matrix.Translation((math.cos(a) * 0.385, math.sin(a) * 0.385, 0.0)))
+        parts.append(pole)
+    grain = surface("grain", (0.8, 0.5, 0.2), 0.9, glow=(1.0, 0.58, 0.20), strength=2.2)
+    for i in range(46):
+        bmesh_ = bmesh.new()
+        bmesh.ops.create_icosphere(bmesh_, subdivisions=1, radius=0.009 + 0.008 * c.rng.random())
+        data = bpy.data.meshes.new("grain")
+        bmesh_.to_mesh(data)
+        bmesh_.free()
+        data.materials.append(grain)
+        obj = bpy.data.objects.new("grain", data)
+        bpy.context.scene.collection.objects.link(obj)
+        z = -0.03 - 0.17 * i / 46 - 0.02 * c.rng.random()
+        spread = 0.012 + 0.09 * (abs(z) / 0.2) ** 2
+        obj.location = ((c.rng.random() - 0.5) * 2 * spread, (c.rng.random() - 0.5) * 2 * spread, z)
+        obj.data.transform(Matrix.Translation(obj.location))
+        obj.location = (0.0, 0.0, 0.0)
+        parts.append(obj)
+    tilt = Matrix.Rotation(math.radians(14.0), 4, 'Y') @ Matrix.Rotation(math.radians(12.0), 4, 'X') @ Matrix.Scale(1.02, 4)
+    for part in parts:
+        part.matrix_world = tilt
+    c.shade((0.0, 0.0), 0.62, 0.5)
+    c.light((0.0, 0.0), 0.55, (0.10, 0.052, 0.018), 1.6)
+    c.lay(rim(shoot(parts, [((-2.2, -2.8, 2.6), (1.0, 0.86, 0.68), 460.0, 1.0), ((2.8, 1.8, 0.8), (0.45, 0.75, 1.0), 900.0, 1.4), ((-2.6, 1.6, -0.6), (0.45, 0.75, 1.0), 500.0, 1.2)],
+                    air=(0.05, 0.055, 0.065)), (0.55, 0.95, 1.3), 3.0))
+    c.star((0.04, 0.0), 0.34, (0.55, 0.85, 1.15), points=2, turn=0.24, thin=0.05)
+    return c.finish(bloom=0.36)
+
+
+@picture("living_lightning")
+def living_lightning():
+    """The hero turned into lightning, in the middle of a leap; behind him the places he has struck from."""
+    c = Canvas(229)
+    c.backdrop((0.001, 0.002, 0.007), (0.010, 0.034, 0.095), (0.0, 0.2), 1.2, clouds=1.0)
+    lamps = [((-2.4, 2.2, 2.0), (0.6, 0.82, 1.0), 1100.0, 1.4), ((2.4, 2.2, 1.4), (0.6, 0.82, 1.0), 1100.0, 1.4), ((0.0, -3.0, 2.0), (0.7, 0.85, 1.0), 150.0, 2.0)]
+    stops = (("Sword_1", 0.20, (-0.70, 0.9, -0.38), 60, 0.62, 0.50), ("Sword_2", 0.22, (0.78, 0.9, -0.30), -64, 0.62, 0.62))
+    for clip, share, at, turn, size, heat in stops:
+        shot = shoot([put(hero(clip, share), at, (0, 0, turn), size)], lamps, air=(0.03, 0.05, 0.08))
+        c.lay(ghost(shot, FROST, heat, 0.9, 0.12))
+        for obj in list(bpy.data.objects):
+            bpy.data.objects.remove(obj, do_unlink=True)
+    c.bolt((-0.56, 0.16), (0.62, 0.30), 0.020, FROST, 0.20, 3, 0.9)
+    c.bolt((0.62, 0.22), (0.02, -0.18), 0.026, FROST, 0.20, 3, 1.0)
+    man = put(hero("Sword_3", 0.24), (-0.04, 0.0, -1.02), (0, 0, 34), 1.10)
+    shot = shoot([man], lamps, air=(0.05, 0.08, 0.13))
+    c.light((0.0, -0.10), 0.80, (0.035, 0.13, 0.34), 1.7)
+    c.over(np.asarray((0.010, 0.045, 0.14), np.float32), shot[..., 3])
+    c.lay(ghost(shot, FROST, 1.05, 1.0, 0.24))
+    for start, end, wide in (((-0.16, 0.34), (-0.98, 0.66), 0.012), ((0.20, -0.30), (0.98, -0.62), 0.013), ((-0.20, -0.40), (-0.92, -0.80), 0.012), ((0.12, 0.44), (0.34, 1.05), 0.012)):
+        c.bolt(start, end, wide, FROST, 0.24, 2, 0.9)
+    c.sparks(34, (0.0, -0.1), 360, 90, FROST, reach=1.0, size=0.011)
+    return c.finish(bloom=0.45)
+
+
+@picture("nightfall")
+def nightfall():
+    """The hero high in the air, nothing but a shadow before a violet moon, his shadows beside him and the dark pouring down
+    from him."""
+    c = Canvas(233)
+    c.backdrop((0.003, 0.002, 0.008), (0.045, 0.018, 0.115), (0.0, 0.3), 1.2, clouds=1.0)
+    away = np.hypot(c.x, c.y - 0.26)
+    craters = look_up(c.noise(2.0, 2, 40), c.x * 0.7, c.y * 0.7)
+    moon = smooth(0.66, 0.645, away)
+    c.light((0.0, 0.26), 0.98, (0.12, 0.050, 0.32), 2.2)
+    c.over(np.asarray((0.34, 0.20, 0.72), np.float32) * (0.45 + 0.9 * craters)[..., None] * (1.05 - 0.45 * (away / 0.66))[..., None], moon)
+    for x, wide, heat in ((-0.52, 0.34, 0.30), (0.52, 0.34, 0.30), (-0.22, 0.34, 0.24), (0.22, 0.34, 0.24)):
+        t, side = c.follow([(x * 0.35, 0.20), (x * 0.75, -0.25), (x * 1.1, -0.70), (x * 1.5, -1.25)])
+        tear = look_up(c.noise(1.7, 2.0, 60), side * 2.4 + c.rng.random(), t * 0.7 + c.rng.random())
+        body = np.clip(1.0 - np.abs(side) / (wide * (0.35 + 0.65 * t)) + (tear - 0.5) * 1.5, 0.0, 1.0)
+        c.over(ramp(SHADOW, 0.30 * body * (1.0 - body) * 4.0 * heat * 3.0), np.clip(body * 2.4, 0.0, 0.97) * smooth(0.0, 0.08, t))
+    lamps = [((-2.2, 2.6, 1.6), (0.62, 0.36, 1.0), 1500.0, 1.4), ((2.2, 2.6, 1.6), (0.62, 0.36, 1.0), 1500.0, 1.4)]
+    shades = ((-0.62, -0.06, 0.62, 14), (0.62, -0.06, 0.62, -14))
+    for x, z, size, turn in shades:
+        shot = shoot([put(hero("Leap_Up", 0.55), (x, 0.6, z - 1.42 * size), (0, 0, turn), size)], lamps, air=(0.002, 0.001, 0.004))
+        c.lay(rim(shot, (0.42, 0.20, 1.15), 3.0) * 0.94)
+        for obj in list(bpy.data.objects):
+            bpy.data.objects.remove(obj, do_unlink=True)
+    man = put(hero("Leap_Up", 0.55), (0.0, 0.0, -1.16), (0, 0, 0), 0.86)
+    c.lay(rim(shoot([man], lamps, air=(0.002, 0.001, 0.004)), (0.95, 0.58, 2.3), 4.0))
+    c.sparks(26, (0.0, 0.0), 360, 90, SHADOW, reach=1.0, size=0.010)
+    return c.finish(bloom=0.4)
 
 
 @picture("skyfall")

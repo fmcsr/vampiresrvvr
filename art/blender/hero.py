@@ -11,10 +11,11 @@ into art/sources/quaternius/ (see art/README.md for the layout).
 He is exported wearing every kind of helmet, chest armor, gloves, boots and cloak at once; the game shows the
 meshes of what's worn and hides the rest (HeroLook).
 
-blender --background --factory-startup --python art/blender/hero.py -- [--export | --moves | --sheet <folder> | --gear <folder>]
+blender --background --factory-startup --python art/blender/hero.py -- [--export | --moves | --pieces <names> | --sheet <folder> | --gear <folder>]
 --export dresses him, keeps him in art/build/hero/dressed.blend and writes models/hero/hero.gltf (with its
 .bin and textures): the model, the gear and the clips the game plays. --moves exports new clips on the hero
-as last dressed, in seconds. --sheet renders contact sheets of the animation library's clips (a few moments
+as last dressed, in seconds. --pieces makes the pieces named anew (hero_coat.pieces()) on the hero as last dressed
+and exports him. --sheet renders contact sheets of the animation library's clips (a few moments
 of each). --gear renders the hero as last dressed in every look, standing and running, front and back.
 """
 import json
@@ -32,6 +33,7 @@ from stamp import stamp  # noqa: E402
 import hero_gear as G  # noqa: E402
 import hero_moves as M  # noqa: E402
 import posing as X  # noqa: E402
+import skeleton as K  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCES = os.path.join(ROOT, "art", "sources", "quaternius")
@@ -116,7 +118,7 @@ def put_in_hand(blade):
 SWORD_OFFSET = (-0.025, 0.03, 0.0)
 
 
-def build_hero(actions, baked=True):
+def build_hero(actions, baked=True, only=None):
     """The outfit pack's rig wearing the clothes and the hair made on it (hero_coat.py), the base character's
     eyes and brows, and a sword in hand. The clothes fall in one of the library's poses."""
     # Not at the top: they need this module whole.
@@ -137,7 +139,7 @@ def build_hero(actions, baked=True):
     for obj in [obj for obj in bpy.data.objects if obj is not armature and obj.parent is not armature]:
         bpy.data.objects.remove(obj)
     sword(armature)
-    C.dress(armature, actions, baked=baked)
+    C.dress(armature, actions, only=only, baked=baked)
     return armature
 
 
@@ -301,6 +303,35 @@ def drop_tracks(path, start):
         json.dump(data, file, ensure_ascii=False, separators=(",", ":"))
 
 
+def change_pieces(names):
+    """Makes the pieces named anew and puts them on the hero as the last whole export dressed him."""
+    build_hero(load_libraries(), only=names)
+    fresh = {obj for obj in bpy.data.objects if obj.type == 'MESH' and any(obj.name == name or obj.name.startswith(name + "_") for name in names)}
+    for obj in fresh:
+        obj.parent = None
+        obj.modifiers.clear()
+    found = [obj.name for obj in fresh]
+    path = os.path.join(os.path.dirname(DRESSED), "pieces.blend")
+    bpy.data.libraries.write(path, fresh)
+    bpy.ops.wm.open_mainfile(filepath=DRESSED)
+    hero = bpy.data.objects["Hero"]
+    for name in found:
+        old = bpy.data.objects.get(name)
+        if old:
+            for material in list(old.data.materials):
+                for node in [node for node in material.node_tree.nodes if node.type == 'TEX_IMAGE' and node.image]:
+                    bpy.data.images.remove(node.image)
+                bpy.data.materials.remove(material)
+            bpy.data.meshes.remove(old.data)
+    with bpy.data.libraries.load(path) as (_theirs, ours):
+        ours.objects = found
+    for obj in ours.objects:
+        bpy.context.scene.collection.objects.link(obj)
+        K.bind([obj], hero)
+    bpy.ops.wm.save_as_mainfile(filepath=DRESSED, copy=True)
+    os.remove(path)
+
+
 def export_hero(moves_only=False):
     """Exports the hero with his clips; moves_only: dressed as the last whole export left him."""
     if moves_only:
@@ -407,6 +438,9 @@ def main():
     elif "--export" in sys.argv:
         export_hero()
     elif "--moves" in sys.argv:
+        export_hero(moves_only=True)
+    elif "--pieces" in sys.argv:
+        change_pieces(sys.argv[sys.argv.index("--pieces") + 1:])
         export_hero(moves_only=True)
 
 

@@ -4,6 +4,8 @@ shader_type spatial;
 // `charge` rises from 0 to 1 (the strike), then fades with `fade`. Additive, so it blooms.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform float radius = 7.5;
 uniform float charge = 0.0;
 uniform float fade = 0.0;
@@ -13,6 +15,7 @@ varying vec2 local;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 }
 
 float hash(float x) {

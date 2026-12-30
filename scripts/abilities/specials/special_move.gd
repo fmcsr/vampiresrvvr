@@ -3,7 +3,7 @@ extends BodyMove
 ## Shared base for the special move each kind of weapon has (SpecialLibrary; right click or Q). It hits as hard as
 ## the hero's strikes do, times what the move is worth; StrikeMoves.SPECIALS says what happens when in its clip.
 
-## The kind of weapon it belongs to (an Item base).
+## The family of weapons it belongs to (WeaponLibrary.FAMILIES).
 var weapon := ""
 
 
@@ -13,7 +13,7 @@ func _init(move := &"") -> void:
 	moments = StrikeMoves.SPECIALS.get(move, {})
 
 
-## The hero has a weapon of this kind in hand now.
+## The hero has a weapon of this family in hand now.
 func take_up(owner_player: Player, kind: String) -> void:
 	player = owner_player
 	weapon = kind
@@ -25,6 +25,10 @@ func picture() -> Texture2D:
 	return SpecialLibrary.picture(weapon)
 
 
+func cooldown_duration() -> float:
+	return maxf(super() - player.rules.special_sooner(), 1.0)
+
+
 ## It grows with the hero's strikes, not with his level.
 func power() -> float:
 	return 1.0
@@ -33,7 +37,7 @@ func power() -> float:
 ## Hits enemy with times what a plain strike deals, throwing it along push (m/s).
 func _hit(enemy: Enemy, times: float, push: Vector3, heavy := false) -> void:
 	var blow := player.strike_damage() * times * player.rules.strike_share(false)
-	enemy.take_damage(player.rules.finish_off(enemy, blow), push, true, color, element, heavy)
+	enemy.take_damage(player.rules.weapon_blow(enemy, blow), push, true, color, element, heavy)
 	player.rules.touched(enemy)
 
 

@@ -4,6 +4,8 @@ shader_type spatial;
 // it and drawn out behind it, and a fainter second line following. It goes out with `fade`.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float front = 0.0;
 // How far back the needles reach (m).
@@ -18,6 +20,7 @@ varying vec2 local;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 }
 
 void fragment() {

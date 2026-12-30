@@ -25,9 +25,16 @@ static func shape(name: StringName) -> Mesh:
 		kit.free()
 		_shapes[&"lightning"] = _lightning()
 		_shapes[&"link"] = _link()
-		_shapes[&"strip"] = QuadMesh.new()
+		_shapes[&"strip"] = _strip()
 		_shapes[&"coil"] = _coil()
 	return _shapes[name]
+
+
+## A flat strip a meter wide and long, in lengths, so that it can follow the ground (on_ground.gdshaderinc).
+static func _strip() -> QuadMesh:
+	var strip := QuadMesh.new()
+	strip.subdivide_depth = 31
+	return strip
 
 
 ## The two ribbons coil.gdshader winds about the way of an arrow: x = how far along (0..1), y = across (-0.5..0.5), z =

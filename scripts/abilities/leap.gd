@@ -55,7 +55,7 @@ func _jump() -> void:
 	_air_time = 0.0
 	var offset := _target - player.global_position
 	offset.y = 0.0
-	player.start_dash(offset / leap_duration, leap_duration)
+	player.start_dash(offset / leap_duration, leap_duration, false, Vector3.ZERO, true)
 	_take_off()
 
 
@@ -67,10 +67,10 @@ func _landing_spot(aim: Vector3) -> Vector3:
 	query.shape = body.shape
 	query.transform = body.global_transform
 	query.motion = aim - player.global_position
-	query.collision_mask = player.collision_mask & ~Player.ENEMY_COLLISION_BIT
+	query.collision_mask = player.collision_mask & ~(Player.ENEMY_COLLISION_BIT | GroundField.LEDGE_LAYER)
 	query.exclude = [player.get_rid()]
 	var free_share := player.get_world_3d().direct_space_state.cast_motion(query)[0]
-	return player.global_position + query.motion * free_share
+	return Game.on_ground(player.global_position + query.motion * free_share)
 
 
 ## Height of the leap (0..1) at progress 0..1: a quick rise that slows at the top, then a fall

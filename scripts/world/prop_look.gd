@@ -101,7 +101,7 @@ static func item_mesh(base: String) -> Mesh:
 
 ## The same as it lies on the ground: weapons that come in pairs both, crossed.
 static func ground_mesh(base: String) -> Mesh:
-	if not base in HeroLook.PAIRED:
+	if not WeaponLibrary.is_pair(base):
 		return item_mesh(base)
 	if not _pairs.has(base):
 		var one := item_mesh(base)

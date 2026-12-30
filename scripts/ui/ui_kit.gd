@@ -3,6 +3,8 @@ extends RefCounted
 ## Small helpers for building the UI from code: text, buttons, panels, pictures and icons, bars and layout. The look
 ## itself (colors, fonts, styles) lives in UiTheme.
 
+## How high a weapon's portrait is for its width.
+const PORTRAIT_SHAPE := 208.0 / 640.0
 const ICON_PATH := "res://ui/icons/%s.svg"
 ## The pictures of the powers, the special moves, the boons, the potions and the bag (art/blender/power_icons.py).
 const PICTURE_PATH := "res://ui/powers/%s.png"
@@ -278,12 +280,68 @@ static func bar(fill: Color) -> ProgressBar:
 	return node
 
 
-## An item's card, so wide (px): its icon beside its name and kind, and what it gives below them; a weapon also how it
-## handles and the special move it brings. stats: false where a comparison() under the card lists them anyway.
-static func item_card(item: Item, icon_size: float, width: float, stats := true, on_socket := Callable()) -> VBoxContainer:
+## An item's card, so wide (px): its icon beside its name and kind, and what it gives below them. A weapon lies along the
+## top at full length instead, with what it does and the special move it brings. worn: the one in its slot that a
+## comparison() under the card holds it against, and so lists its bonuses.
+static func item_card(item: Item, icon_size: float, width: float, worn: Item = null, on_socket := Callable()) -> VBoxContainer:
 	var card := VBoxContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_constant_override("separation", 10)
+	if item.is_weapon():
+		_weapon_card(card, item, width, worn, on_socket)
+		return card
+	var names := _card_header(card, item, icon_size, width)
+	if item.is_rune():
+		names.add_child(label("%s rune" % item.rarity_name(), 15, UiTheme.TEXT_MUTED))
+		for line: Array in [["In a weapon", Rune.weapon_text(item) + ". It counts as one more %s power." % SkillTree.bough_title(item.base)],
+				["In what you wear", Rune.worn_text(item)]]:
+			card.add_child(label(line[0], 15, UiTheme.TEXT_MUTED))
+			card.add_child(as_wide(wrapped(line[1], 17, UiTheme.TEXT), width))
+		return card
+	names.add_child(as_wide(wrapped(_kind_line(item), 15, UiTheme.TEXT_MUTED), width - icon_size - 14.0))
+
+	var lines := _bonuses(item, worn)
+	card.add_child(lines)
+	if item.is_armor():
+		var durability := "Durability %d of %d" % [ceili(item.durability), roundi(item.max_durability)]
+		lines.add_child(label(durability + (", broken" if item.is_broken() else ""), 16, UiTheme.ARMOR))
+	_add_sockets(card, item, width, on_socket)
+	return card
+
+
+## The card of a thing for sale, among others: a weapon's is shorter there, with its icon like the rest, and holds it against
+## the worn one at once.
+static func ware_card(item: Item, icon_size: float, width: float) -> VBoxContainer:
+	if not item.is_weapon():
+		return item_card(item, icon_size, width)
+	var card := VBoxContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_theme_constant_override("separation", 7)
+	var names := _card_header(card, item, icon_size, width)
+	names.add_child(as_wide(wrapped(_kind_line(item), 15, UiTheme.TEXT_MUTED), width - icon_size - 14.0))
+	card.add_child(_weapon_figures(item, Profile.equipped.get("weapon")))
+	card.add_child(_weapon_trait(item, width))
+	if not item.affixes.is_empty():
+		var bonuses := GridContainer.new()
+		bonuses.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bonuses.columns = 2
+		bonuses.add_theme_constant_override("h_separation", 14)
+		bonuses.add_theme_constant_override("v_separation", 0)
+		for affix in item.affixes:
+			bonuses.add_child(stat_line(affix["stat"], affix["value"], UiTheme.TEXT, 16))
+		card.add_child(bonuses)
+	var sockets := HBoxContainer.new()
+	sockets.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sockets.add_theme_constant_override("separation", 14)
+	for i in item.sockets():
+		sockets.add_child(socket_line(item, i, (width - 14.0) / 2.0))
+	if item.sockets() > 0:
+		card.add_child(sockets)
+	return card
+
+
+## The top of a card: the item's icon and its name; what stands under the name goes into the box this gives back.
+static func _card_header(card: VBoxContainer, item: Item, icon_size: float, width: float) -> VBoxContainer:
 	var header := HBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_theme_constant_override("separation", 14)
@@ -301,51 +359,131 @@ static func item_card(item: Item, icon_size: float, width: float, stats := true,
 	var name := title(item.title, 20, item.color())
 	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	names.add_child(as_wide(name, beside))
-	if item.is_rune():
-		names.add_child(label("%s rune" % item.rarity_name(), 15, UiTheme.TEXT_MUTED))
-		for line: Array in [["In a weapon", Rune.weapon_text(item) + ". It counts as one more %s power." % SkillTree.bough_title(item.base)],
-				["In what you wear", Rune.worn_text(item)]]:
-			card.add_child(label(line[0], 15, UiTheme.TEXT_MUTED))
-			card.add_child(as_wide(wrapped(line[1], 17, UiTheme.TEXT), width))
-		return card
-	var handling := item.handling()
-	var kind := "%s %s" % [item.rarity_name(), item.slot_name().to_lower() if handling.is_empty() else item.base.to_lower()]
-	names.add_child(as_wide(wrapped(kind + (", free kit" if item.free else ""), 15, UiTheme.TEXT_MUTED), beside))
+	return names
 
+
+## "Rare pair of axes", "Common boots, free kit".
+static func _kind_line(item: Item) -> String:
+	return "%s %s" % [item.rarity_name(), item.kind_name()] + (", free kit" if item.free else "")
+
+
+## An item's bonuses, unless a comparison with worn lists them.
+static func _bonuses(item: Item, worn: Item) -> VBoxContainer:
 	var lines := VBoxContainer.new()
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lines.add_theme_constant_override("separation", 1)
-	card.add_child(lines)
-	if stats:
+	if worn == null:
 		for affix in item.affixes:
 			lines.add_child(stat_line(affix["stat"], affix["value"], UiTheme.TEXT, 17))
-	if item.is_armor():
-		var durability := "Durability %d of %d" % [ceili(item.durability), roundi(item.max_durability)]
-		lines.add_child(label(durability + (", broken" if item.is_broken() else ""), 16, UiTheme.ARMOR))
-	if not handling.is_empty():
-		lines.add_child(as_wide(wrapped(handling["note"], 16, UiTheme.TEXT_DIM), width))
-		var special := HBoxContainer.new()
-		special.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		special.add_theme_constant_override("separation", 10)
-		special.add_child(picture_slot(SpecialLibrary.picture(item.base), 44.0))
-		var words := VBoxContainer.new()
-		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		words.add_theme_constant_override("separation", -2)
-		words.add_child(title(SpecialLibrary.title(item.base), 17, SpecialLibrary.color(item.base)))
-		words.add_child(label(key_name(Player.SPECIAL_ACTION), 14, UiTheme.TEXT_MUTED))
-		special.add_child(words)
-		card.add_child(special)
-		if on_socket.is_valid():
-			card.add_child(as_wide(wrapped(SpecialLibrary.text(item.base), 15, UiTheme.TEXT_MUTED), width))
-	if item.sockets() > 0:
-		var sockets := VBoxContainer.new()
-		sockets.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sockets.add_theme_constant_override("separation", 4)
-		card.add_child(sockets)
-		for i in item.sockets():
-			sockets.add_child(_socket_button(item, i, width, on_socket) if on_socket.is_valid() else socket_line(item, i, width))
-	return card
+	return lines
+
+
+static func _add_sockets(card: VBoxContainer, item: Item, width: float, on_socket: Callable) -> void:
+	if item.sockets() == 0:
+		return
+	var sockets := VBoxContainer.new()
+	sockets.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sockets.add_theme_constant_override("separation", 4)
+	card.add_child(sockets)
+	for i in item.sockets():
+		sockets.add_child(_socket_button(item, i, width, on_socket) if on_socket.is_valid() else socket_line(item, i, width))
+
+
+static func _weapon_card(card: VBoxContainer, item: Item, width: float, worn: Item, on_socket: Callable) -> void:
+	var frame := slot_frame(0.0, item.color(), item.rarity >= Item.Rarity.RARE)
+	var picture := icon(item.portrait(), 0.0)
+	picture.custom_minimum_size = Vector2(width - 12.0, roundf((width - 12.0) * PORTRAIT_SHAPE))
+	frame.custom_minimum_size = Vector2(width, 0.0)
+	frame.add_child(centered(picture))
+	card.add_child(frame)
+
+	var names := VBoxContainer.new()
+	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	names.add_theme_constant_override("separation", 0)
+	var name := title(item.title, 20, item.color())
+	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	names.add_child(as_wide(name, width))
+	names.add_child(as_wide(wrapped(_kind_line(item), 15, UiTheme.TEXT_MUTED), width))
+	card.add_child(names)
+
+	card.add_child(_weapon_figures(item, worn))
+	card.add_child(_weapon_trait(item, width))
+	if worn == null and not item.affixes.is_empty():
+		card.add_child(_bonuses(item, worn))
+	_add_sockets(card, item, width, on_socket)
+
+	var family := item.family()
+	var special := HBoxContainer.new()
+	special.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	special.add_theme_constant_override("separation", 10)
+	special.add_child(picture_slot(SpecialLibrary.picture(family), 44.0))
+	var words := VBoxContainer.new()
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.add_theme_constant_override("separation", -2)
+	words.add_child(title(SpecialLibrary.title(family), 17, SpecialLibrary.color(family)))
+	words.add_child(label(key_name(Player.SPECIAL_ACTION), 14, UiTheme.TEXT_MUTED))
+	special.add_child(words)
+	card.add_child(special)
+	if on_socket.is_valid():
+		card.add_child(as_wide(wrapped(SpecialLibrary.text(family), 15, UiTheme.TEXT_MUTED), width))
+
+
+## What only this kind of weapon does.
+static func _weapon_trait(item: Item, width: float) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", -1)
+	box.add_child(title(WeaponLibrary.trait_title(item.base), 17, UiTheme.EMBER_BRIGHT))
+	box.add_child(as_wide(wrapped(WeaponLibrary.trait_text(item.base), 16, UiTheme.TEXT), width))
+	return box
+
+
+## What a weapon does in the hero's hand: its damage a second, and under it what makes it up, each with how much more or
+## less that is than with the worn one.
+static func _weapon_figures(item: Item, worn: Item) -> VBoxContainer:
+	var now := WeaponLibrary.figures(item)
+	var before := WeaponLibrary.figures(worn) if worn else now
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 0)
+	var whole := HBoxContainer.new()
+	whole.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	whole.add_theme_constant_override("separation", 7)
+	whole.add_child(title(str(roundi(now["per_second"])), 30, UiTheme.TITLE))
+	var unit := label("damage a second", 16, UiTheme.TEXT_DIM)
+	unit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	whole.add_child(unit)
+	_add_change(whole, roundf(now["per_second"]) - roundf(before["per_second"]), 0, 17)
+	box.add_child(whole)
+	var parts := GridContainer.new()
+	parts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parts.columns = 2
+	parts.add_theme_constant_override("h_separation", 10)
+	parts.add_theme_constant_override("v_separation", 0)
+	box.add_child(parts)
+	for figure: Array in [["Damage", "damage", 0, "%s"], ["Speed", "speed", 1, "%s/s"], ["Reach", "reach", 1, "%s m"], ["Sweep", "sweep", 0, "%s°"]]:
+		var key: String = figure[1]
+		var decimals: int = figure[2]
+		var step := pow(10.0, -decimals)
+		var part := HBoxContainer.new()
+		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		part.add_theme_constant_override("separation", 5)
+		part.add_child(label(figure[0], 15, UiTheme.TEXT_MUTED))
+		part.add_child(bold(figure[3] % String.num(now[key], decimals), 15))
+		_add_change(part, snappedf(now[key], step) - snappedf(before[key], step), decimals, 14)
+		parts.add_child(part)
+	return box
+
+
+## "+3" in green or "−3" in red at the end of a line; nothing for no change.
+static func _add_change(line: HBoxContainer, change: float, decimals: int, font_size: int) -> void:
+	if absf(change) < 0.0001:
+		return
+	var text := bold("%s%s" % ["+" if change > 0.0 else "−", String.num(absf(change), decimals)], font_size, UiTheme.GOOD if change > 0.0 else UiTheme.DANGER)
+	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(text)
 
 
 ## A socket to click on: what's in it, or the offer to set a rune into it.
@@ -388,7 +526,10 @@ static func comparison(item: Item, worn: Item, font_size := 16) -> VBoxContainer
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 2)
-	box.add_child(label("Compared with %s" % worn.title, font_size - 1, UiTheme.TEXT_MUTED))
+	var against := label("Compared with %s" % worn.title, font_size - 1, UiTheme.TEXT_MUTED)
+	# (A long name ends in dots rather than widen what the box is in.)
+	against.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	box.add_child(against)
 	var gains := item.totals()
 	var current := worn.totals()
 	for stat: String in Stats.DEFS:

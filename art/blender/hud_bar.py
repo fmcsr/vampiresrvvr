@@ -24,7 +24,7 @@ PIECES = {
     "hud_left": (2, 2, SMALL, (20.0, 38.0, 22.0)),
     "hud_right": (1, 4, SMALL, (0.0, 26.0, 8.0)),
     # Dev mode (temporary): every power in one row.
-    "hud_right_dev": (1, 12, 40.0, (0.0, 26.0, 8.0)),
+    "hud_right_dev": (1, 17, 38.0, (0.0, 24.0, 6.0)),
 }
 # The slots stand on this height (the game frames their pictures), their keys are written under it (from, to).
 FLOOR = 25.0

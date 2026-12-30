@@ -6,9 +6,12 @@ extends RefCounted
 
 enum Source { CHEST, MINI_BOSS, FINAL_BOSS, SHOP, ELITE }
 
-## The kinds of thing each slot holds, light ones first. Each has its own model, icon and look on the hero.
+## The kinds of thing each slot holds: weapons by family, everything else light ones first. Each has its own model, icon and look on the hero.
 const BASES := {
-	"weapon": ["Sword", "Axe", "Spear", "Daggers"],
+	"weapon": ["Sword", "Broadsword", "Falchion", "Saber", "Estoc", "Headsman", "Flamberge", "Greatsword",
+			"Axes", "Hatchets", "Crescents", "Cleavers", "Twinbits", "Crowbills",
+			"Daggers", "Stilettos", "Seaxes", "Kukris", "Sickles", "Fangs",
+			"Spear", "Pike", "Trident", "Glaive", "Halberd", "Warscythe"],
 	"helmet": ["Circlet", "Cap", "Coif", "Warhat", "Helm", "Barbute", "Sallet", "Greathelm", "Hornhelm", "Wolfhead"],
 	"chest": ["Tunic", "Gambeson", "Robe", "Furs", "Brigandine", "Scalemail", "Hauberk", "Lamellar", "Cuirass", "Plate"],
 	"gloves": ["Bracers", "Gloves", "Cuffs", "Vambraces", "Gauntlets"],
@@ -77,7 +80,7 @@ const BASIC_TITLES := {"weapon": "Rusty Sword", "helmet": "Tarnished Circlet", "
 const BASIC_BASES := {"weapon": "Sword", "helmet": "Circlet", "chest": "Tunic", "gloves": "Bracers", "boots": "Boots", "cloak": "Cloak",
 		"trinket": "Charm"}
 ## Bases that are no more, and what became of them: older saves hold them.
-const RENAMED := {"Hood": "Circlet", "Jerkin": "Brigandine", "Longcoat": "Brigandine", "Staff": "Spear", "Dagger": "Daggers"}
+const RENAMED := {"Hood": "Circlet", "Jerkin": "Brigandine", "Longcoat": "Brigandine", "Staff": "Spear", "Dagger": "Daggers", "Axe": "Axes"}
 
 
 ## The shop's basic item: fixed name and a fixed value in the middle of the range.

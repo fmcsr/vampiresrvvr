@@ -30,15 +30,18 @@ func _ready() -> void:
 	Profile.begin_run()
 	Game.player = player
 	Game.map = map
-	player.global_position = map.start
-	($CameraRig as CameraRig).snap_to_target()
+	player.put_at(map.start)
+	Game.camera_rig = $CameraRig
+	Game.camera_rig.snap_to_target()
 	Game.world = $Dynamic
 	Game.pickups = $Pickups
 	Game.breakables = $Breakables
 	Game.spawner = $EnemySpawner
 	Game.spawner.arena_half_size = map.playable_half_size
 	Game.director = director
+	Picture.over(self, $WorldEnvironment)
 	PowerFx.prepare()
+	Game.pickups.prepare()
 	Game.damage_numbers = DamageNumbers.new()
 	add_child(Game.damage_numbers)
 	var pointer := Pointer.new()
@@ -58,9 +61,6 @@ func _ready() -> void:
 	pause_screen.toggle_requested.connect(_on_pause_toggle_requested)
 	pause_screen.abandon_requested.connect(_on_abandon_requested)
 	game_over_screen.continue_requested.connect(_on_continue_requested)
-	# Dev mode (temporary)
-	if Settings.dev_mode:
-		director.add_dev_weapons()
 	if Profile.is_awake("head_start"):
 		player.pending_boons += 1
 	director.begin()
@@ -68,7 +68,8 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	Game.run_time += delta
+	if Game.still == null:
+		Game.run_time += delta
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -78,9 +79,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		Game.run_time += 60.0
 		Game.announce("Test: %s" % UiKit.format_time(Game.run_time))
 		get_viewport().set_input_as_handled()
-	# Dev mode (temporary): Z puts the next kind of weapon in the hero's hand.
-	elif Settings.dev_mode and key and key.pressed and not key.echo and key.physical_keycode == KEY_Z:
-		director.next_dev_weapon()
+	# Dev mode (temporary): K puts the next kind of weapon in the hero's hand, L the first of the next family; both lie
+	# out of the way of the hand that walks.
+	elif Settings.dev_mode and key and key.pressed and not key.echo and key.physical_keycode in [KEY_K, KEY_L]:
+		director.next_dev_weapon(key.physical_keycode == KEY_L)
+		get_viewport().set_input_as_handled()
+	# Dev mode (temporary): C goes through the camera's views.
+	elif Settings.dev_mode and key and key.pressed and not key.echo and key.physical_keycode == KEY_C:
+		Game.camera_rig.next_view()
 		get_viewport().set_input_as_handled()
 
 

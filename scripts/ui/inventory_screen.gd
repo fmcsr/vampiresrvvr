@@ -193,14 +193,15 @@ func show_tooltip(place: ItemSlot) -> void:
 	UiKit.clear(_tooltip_body)
 	var width: float = TOOLTIP_WIDTH - _tooltip.get_theme_stylebox("panel").get_minimum_size().x
 	var worn: Item = Profile.equipped.get(item.slot) if place.slot == "" else null
-	_tooltip_body.add_child(UiKit.item_card(item, 56.0, width, worn == null))
+	_tooltip_body.add_child(UiKit.item_card(item, 56.0, width, worn))
 	if item.is_rune():
 		_tooltip_body.add_child(HSeparator.new())
 		_tooltip_body.add_child(UiKit.as_wide(UiKit.wrapped("Set it into your gear in the camp. Drag it out to drop it.", 14, UiTheme.TEXT_MUTED), width))
 		_show_tooltip_at(place, item)
 		return
-	if item.slot == "weapon":
-		_tooltip_body.add_child(UiKit.as_wide(UiKit.wrapped(SpecialLibrary.text(item.base), 14, UiTheme.TEXT_MUTED), width))
+	# (He knows the move of the weapon he wears.)
+	if item.is_weapon() and (worn == null or worn.family() != item.family()):
+		_tooltip_body.add_child(UiKit.as_wide(UiKit.wrapped(SpecialLibrary.text(item.family()), 14, UiTheme.TEXT_MUTED), width))
 	if place.slot == "":
 		_tooltip_body.add_child(HSeparator.new())
 		if worn:
@@ -329,7 +330,10 @@ func _build() -> void:
 	_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip.custom_minimum_size.x = TOOLTIP_WIDTH
 	UiTheme.use_on(_tooltip)
-	_tooltip.add_theme_stylebox_override("panel", UiTheme.plate(Color.TRANSPARENT, false, 16.0))
+	var ground := UiTheme.plate(Color.TRANSPARENT, false, 16.0)
+	# (It lies over other words, which mustn't show through.)
+	ground.backing_tint.a = 0.98
+	_tooltip.add_theme_stylebox_override("panel", ground)
 	_tooltip.hide()
 	add_child(_tooltip)
 	_tooltip_body = VBoxContainer.new()

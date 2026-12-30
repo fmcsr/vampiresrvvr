@@ -25,6 +25,9 @@ static func warn_lane(start: Vector3, direction: Vector3, length: float, width: 
 	if _plane == null:
 		_plane = PlaneMesh.new()
 		_plane.size = Vector2.ONE
+		# (In pieces, so that it follows the ground.)
+		_plane.subdivide_width = 7
+		_plane.subdivide_depth = 47
 	var warning := fx.mesh(_plane, PowerFx.WARNING, start + flat * (length * 0.5) + Vector3.UP * PowerFx.GROUND, 1,
 			{"color": color, "progress": 0.0, "fade": 0.0, "lane": true, "lane_length": length, "width": width})
 	var node := PowerFx.node_of(warning)

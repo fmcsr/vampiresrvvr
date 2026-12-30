@@ -4,9 +4,9 @@ extends HubPanel
 ## each slot, so a player who lost everything can always gear up. Selling: the stash laid out on the counter; a click puts
 ## a thing on the pile or takes it off, and the pile is sold in one go.
 
-const WARE_ICON := 72.0
+const WARE_ICON := 64.0
 const RUNE_ICON := 60.0
-const KIT_SIZE := 60.0
+const KIT_SIZE := 52.0
 const PADDING := 18.0
 ## How wide what's written on a ware's card is (px), three of them side by side, and on a rune's, two under them.
 const WARE_WIDTH := 370.0
@@ -23,6 +23,8 @@ var _selling: HBoxContainer
 var _wares: HBoxContainer
 var _runes: HBoxContainer
 var _kit: HBoxContainer
+## The free kit with its words, hidden while he sells.
+var _free: HBoxContainer
 var _is_selling := false
 ## What lies on the pile, and the thing shown beside the counter.
 var _pile: Array[Item] = []
@@ -48,10 +50,34 @@ func _ready() -> void:
 		button.toggle_mode = true
 		button.custom_minimum_size = Vector2(130, 42)
 		button.pressed.connect(show_half.bind(half == "Sell"))
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		halves.add_child(button)
 		_halves[half] = button
+	_build_free_kit(halves)
 	_build_buying(column)
 	_build_selling(column)
+
+
+## The free kit, at the right end of the row the halves are picked in.
+func _build_free_kit(parent: Control) -> void:
+	_free = HBoxContainer.new()
+	_free.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_free.alignment = BoxContainer.ALIGNMENT_END
+	_free.add_theme_constant_override("separation", 14)
+	parent.add_child(_free)
+	var words := VBoxContainer.new()
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.add_theme_constant_override("separation", -4)
+	var name := heading("Free kit")
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	words.add_child(name)
+	var what := UiKit.label("One plain piece for each slot, whenever you've lost yours.", 15, DIM_COLOR)
+	what.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	words.add_child(what)
+	_free.add_child(words)
+	_kit = HBoxContainer.new()
+	_kit.add_theme_constant_override("separation", 6)
+	_free.add_child(_kit)
 
 
 func _build_buying(parent: Control) -> void:
@@ -66,20 +92,6 @@ func _build_buying(parent: Control) -> void:
 	_runes = HBoxContainer.new()
 	_runes.add_theme_constant_override("separation", 14)
 	_buying.add_child(_runes)
-	var free := HBoxContainer.new()
-	free.add_theme_constant_override("separation", 14)
-	_buying.add_child(free)
-	var words := VBoxContainer.new()
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	words.add_theme_constant_override("separation", -2)
-	words.add_child(heading("Free kit"))
-	words.add_child(UiKit.aside("One plain piece for each slot, whenever you've lost yours."))
-	free.add_child(words)
-	_kit = HBoxContainer.new()
-	_kit.add_theme_constant_override("separation", 10)
-	free.add_child(_kit)
-
 
 func _build_selling(parent: Control) -> void:
 	_selling = HBoxContainer.new()
@@ -139,6 +151,7 @@ func refresh() -> void:
 	_halves["Buy"].set_pressed_no_signal(not _is_selling)
 	_halves["Sell"].set_pressed_no_signal(_is_selling)
 	_buying.visible = not _is_selling
+	_free.visible = not _is_selling
 	_selling.visible = _is_selling
 	if _is_selling:
 		_lay_out_counter()
@@ -169,7 +182,7 @@ func _ware(item: Item) -> Control:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	panel.add_child(column)
-	var card := UiKit.item_card(item, WARE_ICON, WARE_WIDTH)
+	var card := UiKit.ware_card(item, WARE_ICON, WARE_WIDTH)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(card)
 	column.add_child(_buy_button(item))
@@ -333,7 +346,7 @@ func _show_details() -> void:
 		return
 	var wide := DETAILS_WIDTH - PADDING * 2.0
 	var worn: Item = Profile.equipped.get(_shown.slot)
-	_details.add_child(UiKit.item_card(_shown, 72.0, wide, worn == null))
+	_details.add_child(UiKit.item_card(_shown, 72.0, wide, worn))
 	if worn:
 		_details.add_child(HSeparator.new())
 		_details.add_child(UiKit.comparison(_shown, worn))

@@ -4,6 +4,8 @@ shader_type spatial;
 // (charge 0..1) a veil as wide as the arrow's path. On a quad (FxShapes' strip) laid flat from start to end (world space).
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform vec3 start = vec3(0.0);
 uniform vec3 end = vec3(0.0, 0.0, -1.0);
@@ -24,6 +26,7 @@ void vertex() {
 	vec3 across = normalize(cross(along, vec3(0.0, 1.0, 0.0)));
 	v_length = span + MARGIN;
 	vec3 world = start + along * (VERTEX.y + 0.5) * v_length + across * VERTEX.x * 2.0 * (half_width + MARGIN);
+	world.y = ground_height(world.xz) + max(start.y - ground_height(start.xz), 0.03);
 	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 }

@@ -4,6 +4,8 @@ shader_type particles;
 // rad/s). Here they drift with gravity, drag and a gentle wander, and CUSTOM.y counts their life from
 // 0 to 1, when they end. The draw shaders read the seed, the life and the spin from INSTANCE_CUSTOM.
 
+#include "on_ground.gdshaderinc"
+
 uniform vec3 gravity = vec3(0.0);
 // Share of the velocity lost per second.
 uniform float drag = 0.0;
@@ -31,8 +33,9 @@ void process() {
 		VELOCITY += vec3(sin(p.z * 1.7 + t), 0.35 * sin(p.x * 1.3 + t * 1.1), cos(p.x * 1.9 - t * 0.9)) * wander * DELTA;
 	}
 	VELOCITY *= max(1.0 - drag * DELTA, 0.0);
-	if (TRANSFORM[3].y < floor_height && VELOCITY.y < 0.0) {
-		TRANSFORM[3].y = floor_height;
+	float low = floor_height + ground_height(TRANSFORM[3].xz);
+	if (TRANSFORM[3].y < low && VELOCITY.y < 0.0) {
+		TRANSFORM[3].y = low;
 		VELOCITY.y = 0.0;
 		VELOCITY.xz *= 0.6;
 	}

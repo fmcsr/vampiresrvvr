@@ -46,6 +46,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if not _started:
 		_started = true
+		# Some always lie where it takes a climb to get at them.
+		if Game.map:
+			for at in Game.map.treasures:
+				place_chest(at)
 		for i in initial_count + _more():
 			_spawn_chest(player.global_position)
 	_respawn_timer += delta
@@ -74,7 +78,7 @@ func _spawn_chest(avoid: Vector3) -> void:
 		var point := Vector3(randf_range(-limit, limit), 0.0, randf_range(-limit, limit))
 		if point.distance_to(avoid) < min_spawn_distance or not Game.spawner.is_point_free(point):
 			continue
-		place_chest(point)
+		place_chest(Game.on_ground(point))
 		return
 
 
@@ -105,7 +109,7 @@ func _open(chest: Node3D) -> void:
 	tween.parallel().tween_property(light, "light_energy", 3.5, LID_TIME * 0.6)
 	tween.tween_property(light, "light_energy", 0.0, 1.4)
 	tween.tween_interval(OPENED_TIME)
-	tween.tween_property(chest, "position:y", -0.8, SINK_TIME).set_ease(Tween.EASE_IN)
+	tween.tween_property(chest, "position:y", at.y - 0.8, SINK_TIME).set_ease(Tween.EASE_IN)
 	tween.tween_callback(chest.queue_free)
 	var amount := base_gold + int(gold_per_minute * Game.run_time / 60.0)
 	Game.pickups.spawn_gold(at + Vector3.UP * 0.55, amount, GOLD_HEAPS)

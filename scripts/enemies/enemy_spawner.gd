@@ -89,7 +89,8 @@ func _physics_process(delta: float) -> void:
 	while _spawn_budget >= 1.0:
 		_spawn_budget -= 1.0
 		if Game.enemies.size() < max_alive:
-			spawn_one(pick_type(), random_spawn_point(player.global_position))
+			var point := random_spawn_point(player.global_position)
+			spawn_one(pick_type(), point, _is_seen(point))
 	if Game.run_time >= _next_wave_time:
 		# If time was fast-forwarded, missed waves don't pile up; only one wave arrives.
 		_next_wave_time = (floorf(Game.run_time / wave_interval) + 1.0) * wave_interval
@@ -133,7 +134,6 @@ func spawn_ring(center: Vector3, count: int, radius: float, enemy_type: EnemyTyp
 
 ## Looks for an unobstructed point around the player, outside the camera's view.
 func random_spawn_point(center: Vector3) -> Vector3:
-	var camera := get_viewport().get_camera_3d()
 	var limit := arena_half_size - 1.5
 	var fallback := center
 	for attempt in 10:
@@ -144,19 +144,24 @@ func random_spawn_point(center: Vector3) -> Vector3:
 		point.z = clampf(point.z, -limit, limit)
 		if not is_point_free(point):
 			continue
+		point = Game.on_ground(point)
 		fallback = point
-		var visible_on_screen := camera != null and (camera.is_position_in_frustum(point)
-				or camera.is_position_in_frustum(point + Vector3.UP * 2.0))
-		if not visible_on_screen:
+		if not _is_seen(point):
 			return point
 	return fallback
+
+
+## Would someone standing there be in the picture?
+func _is_seen(point: Vector3) -> bool:
+	var camera := get_viewport().get_camera_3d()
+	return camera != null and (camera.is_position_in_frustum(point) or camera.is_position_in_frustum(point + Vector3.UP * 2.0))
 
 
 ## True if there is no pillar, wall or lava at the point. Only call during a physics frame.
 func is_point_free(point: Vector3) -> bool:
 	if Game.map and Game.map.is_lava(point):
 		return false
-	_point_query.position = point + Vector3.UP
+	_point_query.position = Game.on_ground(point) + Vector3.UP
 	return get_world_3d().direct_space_state.intersect_point(_point_query, 1).is_empty()
 
 

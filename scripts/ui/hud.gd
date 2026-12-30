@@ -459,13 +459,14 @@ func _build() -> void:
 	root.add_child(hint)
 
 	# Dev mode (temporary): a tag under the level, so a dev run is never mistaken for a real one, and
-	# its mute key in the hint (between the two pieces of the bar, of which the right one is longer).
+	# its mute key in the hint (up there too: with every power on it the bar leaves it no room).
 	if dev_mode:
 		var tag := UiKit.badge("Dev mode", UiTheme.DANGER)
 		UiKit.place(tag, Vector4(0, 0, 0, 0), Vector4(19, 86, 19, 86))
 		root.add_child(tag)
 		hint.text = "Esc: menu, M: sound"
-		UiKit.place(hint, Vector4(0, 1, 0, 1), Vector4(490, -30, 770, -8))
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		UiKit.place(hint, Vector4(0, 0, 0, 0), Vector4(22, 116, 260, 138))
 
 
 ## A line of text in the top right corner.

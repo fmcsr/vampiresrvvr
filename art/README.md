@@ -24,7 +24,7 @@ Every piece has its own fixed random seed, so a rebuild gives the same piece unl
 
 ## Rebuilding the Ash Fortress
 
-The map's layout lives in the tables at the top of `blender/ash_fortress.py` (metres; x east, y north). After changing them, rebuild and export what the game loads, and optionally render previews (a top view and views from the game camera):
+The map's layout lives in the tables at the top of `blender/ash_fortress.py` (metres; x east, y north), its terraces, stairs, river and high bridges in `blender/heights.py` (after changing those, rebuild their stones first: `blender/terraces.py -- --export`). After changing them, rebuild and export what the game loads, and optionally render previews (a top view and views from the game camera):
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/ash_fortress.py -- --export --render /absolute/folder
@@ -75,7 +75,7 @@ Everything the interface is made of is a thing, modelled and photographed like t
 
 ### The pictures of the powers
 
-`blender/power_icons.py` makes the 30 pictures of the powers, the weapons' special moves and the boons (`ui/powers/<name>.png`, 512 px): each one shows what happens when it's used. The things in them are the game's own models (weapons, rocks, ice, the hero in a hood, his face in the dark: he may be wearing any helmet); fire, lightning and light are laid over them out of noise. Name pictures to make only those; `--sheet` puts them side by side, large and as small as the HUD shows them:
+`blender/power_icons.py` makes the 35 pictures of the powers, the weapons' special moves and the boons (`ui/powers/<name>.png`, 512 px): each one shows what happens when it's used. The things in them are the game's own models (weapons, rocks, ice, the hero in a hood, his face in the dark: he may be wearing any helmet); fire, lightning and light are laid over them out of noise. Name pictures to make only those; `--sheet` puts them side by side, large and as small as the HUD shows them:
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/power_icons.py
@@ -125,11 +125,12 @@ Three rules keep it from looking like a costume: one frame at a time (the parts 
 
 ## Rebuilding the items
 
-Every kind of item, the four runes included (`ItemGenerator.BASES`: four weapons, helmets, chest armors, gloves, boots, cloaks and charms) comes from `blender/items.py`. The weapons are forged in `blender/weapons.py`. Armor is the hero's own, taken off him by `blender/worn_items.py`, so what lies on the ground and shows in the icon is what he'll have on: it needs the hero as his last whole export left him (`art/build/hero/dressed.blend`, written by `hero.py -- --export`) and shares his textures. The charms are built here from turned profiles (`lathe`), tubes swept along a path (`sweep`) and plain solids, each part painted with a material named for what it's made of (gold, leather, bone, stone, gems), which the game swaps for its own (`PropLook`). `--export` writes `models/items/<base>.gltf`; `--icons` renders `ui/items/<base>.png` (256 px, transparent) in Cycles, lit warm from the upper left with a cold rim light, the hero's dark cloth brightened and the charms in richer materials, and goes over them with the brush of the interface's pictures. A weapon is built the way the hero holds it, the middle of its grip at the origin and its blade up +Z with its flat sides to -Y and +Y, so the game can put any weapon in the hand; the daggers' model is one of the pair, which the game puts in each hand.
+Every kind of item, the four runes included (`ItemGenerator.BASES`: twenty-six weapons, helmets, chest armors, gloves, boots, cloaks and charms) comes from `blender/items.py`. The weapons are forged in `blender/weapons.py` and `blender/arsenal.py`. Armor is the hero's own, taken off him by `blender/worn_items.py`, so what lies on the ground and shows in the icon is what he'll have on: it needs the hero as his last whole export left him (`art/build/hero/dressed.blend`, written by `hero.py -- --export`) and shares his textures. The charms are built here from turned profiles (`lathe`), tubes swept along a path (`sweep`) and plain solids, each part painted with a material named for what it's made of (gold, leather, bone, stone, gems), which the game swaps for its own (`PropLook`). `--export` writes `models/items/<base>.gltf`; `--icons` renders `ui/items/<base>.png` (256 px, transparent) in Cycles, lit warm from the upper left with a cold rim light, the hero's dark cloth brightened and the charms in richer materials, and goes over them with the brush of the interface's pictures. A weapon is built the way the hero holds it, the middle of its grip at the origin and its blade up +Z with its flat sides to -Y and +Y, so the game can put any weapon in the hand; the model of a pair of axes or daggers is one of the two, which the game puts in each hand. `--portraits` photographs the weapons lying full length for their cards (`ui/items/<base>_laid.png`), from the fine forged mesh rather than the game's light one; a spear's shaft runs out of the picture, so its head can be seen.
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/items.py -- --export --icons
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/items.py -- --icons Sword Circlet
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/items.py -- --export --icons --portraits Falchion Halberd
 ```
 
 ## Rebuilding the fire flipbooks
@@ -155,15 +156,18 @@ art/sources/quaternius/
   animation_library/             UAL1_Standard.glb and UAL2_Standard.glb (from "Unreal-Godot")
 ```
 
-The hero's moves are our own: `blender/hero_moves.py` holds them as tables of keys (where the hips, chest, hands, blade and feet are, moment by moment) and `blender/posing.py` solves those into the rig's bones: each weapon's stance in a fight and at rest in the camp, the run in eight directions, the steps he turns on the spot with, its chain of three strikes and its special move, the bow drawn, held and let go, the casts and the leaps. A weapon held in both hands (the axe, the spear) leads the left one: `posing.py` closes the fist round its shaft and lets it slide through where the arm can't reach. Only the roll and the death still come from the animation library. The export also writes `scripts/player/strike_moves.gd`: when each strike lands, the path its blade takes, which the game draws the trail from, and what happens when in a special move. After a change to the moves alone, `--moves` exports them without baking the clothes again. `blender/bow.py` makes the bow and arrow of Piercing Arrow.
+The hero's moves are our own: `blender/hero_moves.py` holds them as tables of keys (where the hips, chest, hands, blade and feet are, moment by moment) and `blender/posing.py` solves those into the rig's bones: each weapon's stance in a fight and at rest in the camp, the run in eight directions, the steps he turns on the spot with, its chain of three strikes (one looping movement, cut into three clips by `chain()`) and its special move, the bow drawn, held and let go, the casts and the leaps. A weapon held in both hands (the axe, the spear) leads the left one: `posing.py` closes the fist round its shaft and lets it slide through where the arm can't reach. Only the roll and the death still come from the animation library. The export also writes `scripts/player/strike_moves.gd`: when each strike lands, the path its blade takes, which the game draws the trail from, and what happens when in a special move. After a change to the moves alone, `--moves` exports them without baking the clothes again. `blender/bow.py` makes the bow and arrow of Piercing Arrow.
 
 Export the model with its clips, or render contact sheets (a few moments of each, seen from the game's angle):
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --export
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --pieces Greathelm
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --sheet /absolute/folder Sword_3 Bow Roll
 /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python art/blender/hero.py -- --gear /absolute/folder
 ```
+
+`--pieces` builds only the pieces named and puts them on the hero as his last whole export left him, which takes minutes where the whole takes far longer; then run `items.py -- --export --icons <name>` for what lies on the ground.
 
 The hero's clothes and gear are made on its rig. `blender/hero_coat.py` makes the lean body and what the hero is drawn in: the navy tunic, its panels below the sash, the sash and its ends, bracers, trousers, boots and the scabbard. The other `hero_*.py` files make what goes over, under or in place of them, one function for each piece: `hero_armor.py` the shirt, the robe, the brigandine, the mail, the navy cloak with its pelt, the first helmets, wraps, greaves, treads and sabatons; `hero_helmets.py`, `hero_chests.py`, `hero_gloves.py` (and the fur boots) and `hero_cloaks.py` the rest. Garments are cut from the body's own shape, a little outside it and with more cloth than it needs, and fall over it in a cloth simulation in a pose it is often in; belts, buckles, plates and boots are built from shapes; all of it is baked from the fine meshes into a color, a normal and an occlusion-roughness-metal texture for a light one. The hair, the beard (`hero_hair.py`) and the fur (`hero_fur.py`) aren't baked: they are narrow cards that wear small textures of strands made there.
 
@@ -171,7 +175,7 @@ To add a piece of gear: write its function, returning a `Piece`, and list it in 
 
 What hangs free (the panels, the sash's ends, the cloak, the scabbard) hangs on chains of bones, `CHAINS` in `hero_coat.py`, named `cloth_<chain>_<joint>`; the game swings them (`scripts/player/hero_cloth.gd`). The game shows the pieces of what's worn and hides the rest (`HeroLook.dress()`, from `HeroLook.WORN` and `COVERS`, which follow `LOOKS` and `COVERS` in `hero_gear.py`). `--gear` renders every look standing and running, from the front and the back, to check the fit.
 
-`blender/weapons.py` builds the sword, the small axe, the dagger (the hero holds a pair of either) and the spear twice, fine and light, and bakes one into the other; `blender/items.py` exports them with the other items and renders their icons.
+`blender/weapons.py` builds the plain sword, axe, dagger (the hero holds a pair of either) and spear, `blender/arsenal.py` the other twenty-two kinds with the same tools. Each is built twice, fine and light, and one baked into the other; `blender/items.py` exports them with the other items and renders their icons.
 
 ## Motion-captured walks
 
@@ -203,6 +207,8 @@ They use the same packs (see above), and the bosses and the horde's walks need t
 | `blender/desert_crypt_kit.py` | The desert crypt pieces, with each piece's palette and texture size |
 | `blender/ash_fortress.py` | The Ash Fortress map: its layout tables, the ground and the lava, where every piece, prop and rock stands, the colliders, and the export of its model and layout |
 | `blender/camp_kit.py` | The army's camp and the battlefield's dead, and the tools the ruins share: boards, poles, ropes, hung cloth, vertex-color occlusion, mud and stains |
+| `blender/heights.py` | The map's heights: tables of its terraces, stairs, river and high bridges, and how high the ground is anywhere (the game's `GroundField` does the same sums) |
+| `blender/terraces.py` | Builds those terraces, stairs and bridges stone by stone, with the ruins' mason, into `models/ruins/` |
 | `blender/ruins_kit.py` | The ruins: masonry laid stone by stone, graves, smithies, forges, the prison yard, the trebuchet, trenches, bridges and the keep |
 | `blender/fort_kit.py` | The fortress's walls, towers, gate and stairs, taken out of a scanned castle kit |
 | `blender/scan_props.py` | Lighter copies of the Poly Haven scans the fortress uses, and the statue broken in two |
@@ -216,7 +222,7 @@ They use the same packs (see above), and the bosses and the horde's walks need t
 | `blender/lava_maps.py` | The lava's crust, cracks and heat, as two tiling maps made of noise |
 | `blender/fire_flipbook.py` | The fire flipbooks: a flame and a burst simulated with Mantaflow, rendered in Cycles and packed into atlases for the fire shader |
 | `blender/hud_bar.py` | The HUD's bar, two stepped plates with a glass each, for the run and for Dev mode, with the places of everything in them |
-| `blender/fx_kit.py` | What the powers throw about: slabs of earth, rocks, bone splinters, ice crystals, Soul Chain's hook and Piercing Arrow's arrow, in one model (`models/fx/kit.gltf`) |
+| `blender/fx_kit.py` | What the powers throw about: slabs of earth, rocks, bone splinters, ice crystals, Soul Chain's hook, Piercing Arrow's arrow and the four pieces the Lindworm is put together from, in one model (`models/fx/kit.gltf`) |
 | `blender/hero.py` | The hero: body, clothes, gear and sword on the animation library's rig, the clip table, contact sheets and the export |
 | `blender/hero_coat.py` | The hero's body and clothes, the cloth's chains of bones, their surfaces and the bake |
 | `blender/hero_armor.py` | The first gear that changes the hero's look: shirt, robe, brigandine, mail, the navy cloak, helmets, and what goes on its legs |
@@ -229,7 +235,8 @@ They use the same packs (see above), and the bosses and the horde's walks need t
 | `blender/hero_gear.py` | Which meshes show each thing worn (`LOOKS`), and the scanned surfaces and shapes the bosses' gear shares |
 | `blender/posing.py` | Solves keys (where the hips, chest, hands, blade and feet are) into the rig's bones |
 | `blender/hero_moves.py` | The hero's moves as those keys: the stances, the runs, the strikes, the special moves, the casts and the leaps |
-| `blender/weapons.py` | The sword, axe, dagger and spear, fine and light, and their steel, leather and enamel |
+| `blender/weapons.py` | The forge: the plain sword, axe, dagger and spear, fine and light, and their steel, leather and enamel |
+| `blender/arsenal.py` | The other twenty-two kinds of weapon, out of the same forge |
 | `blender/bow.py` | Piercing Arrow's bow, which bends as it's drawn, and its arrow |
 | `blender/bones.py` | A real human skeleton (BodyParts3D) on the game's rig: the bones picked out of the scan, simplified and laid onto the rest pose |
 | `blender/skeleton.py` | The skeleton horde: the bones bound to the rig, the three types' gear, the baked textures, the clip table and the export |

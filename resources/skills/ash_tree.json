@@ -273,8 +273,13 @@
    ],
    "mountain": [
     "might",
+    46,
+    100
+   ],
+   "wake_the_giant": [
+    "might",
     110,
-    58
+    54
    ],
    "fire_wave": [
     "fire",
@@ -318,8 +323,13 @@
    ],
    "pyre": [
     "fire",
+    226,
+    100
+   ],
+   "lindworm": [
+    "fire",
     290,
-    58
+    54
    ],
    "shadow_dash": [
     "agility",
@@ -358,8 +368,13 @@
    ],
    "windborne": [
     "agility",
+    396,
+    100
+   ],
+   "stolen_time": [
+    "agility",
     460,
-    58
+    54
    ],
    "frost_nova": [
     "storm",
@@ -403,8 +418,13 @@
    ],
    "eye_of_the_storm": [
     "storm",
+    694,
+    100
+   ],
+   "living_lightning": [
+    "storm",
     630,
-    58
+    54
    ],
    "soul_chain": [
     "shadow",
@@ -448,8 +468,13 @@
    ],
    "blood_price": [
     "shadow",
+    874,
+    100
+   ],
+   "nightfall": [
+    "shadow",
     810,
-    58
+    54
    ],
    "scorched_earth": [
     "might+fire",

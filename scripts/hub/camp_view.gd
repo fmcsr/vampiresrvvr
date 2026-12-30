@@ -44,8 +44,8 @@ const FIELD := 34.0
 const VIEWS := [
 	[Vector3(0.06, 1.55, 6.3), Vector3(0.06, 1.0, 0.0), Vector4(0.82, 0.62, 0.72, 0.0), 2.8],
 	[Vector3(1.14, 1.5, 5.6), Vector3(1.14, 0.97, 0.0), Vector4(0.5, 0.4, 0.55, 0.0), 7.5],
-	[Vector3(0.92, 3.14, 34.72), Vector3(0.92, 3.14, 0.0), Vector4(0.75, 0.55, 0.35, 0.0), 2.8],
 	[Vector3(1.8, 1.6, 4.6), Vector3(3.4, 1.1, -1.5), Vector4(0.6, 0.3, 0.4, 0.45), 2.8],
+	[Vector3(0.92, 3.14, 34.72), Vector3(0.92, 3.14, 0.0), Vector4(0.75, 0.55, 0.35, 0.0), 2.8],
 	[Vector3(0.92, -3.46, 34.72), Vector3(0.92, -3.46, 0.0), Vector4(0.75, 0.55, 0.35, 0.0), 2.8],
 	[Vector3(-0.9, 1.5, 5.6), Vector3(-1.2, 1.1, 0.0), Vector4(0.6, 0.3, 0.4, 0.1), 4.5],
 ]
@@ -211,6 +211,7 @@ func _build_night() -> void:
 	var world := WorldEnvironment.new()
 	world.environment = night
 	add_child(world)
+	Picture.over(self, world, true)
 
 	_fire = OmniLight3D.new()
 	# (A little before the flames, so his front is lit by them.)

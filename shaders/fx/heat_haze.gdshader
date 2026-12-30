@@ -4,6 +4,8 @@ shader_type spatial;
 // wobbling offset. Drawn before the other effects (a lower render priority) so it never smears them.
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float half_angle = 0.7;
@@ -17,6 +19,7 @@ varying vec2 world;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 }
 

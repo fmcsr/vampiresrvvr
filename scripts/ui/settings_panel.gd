@@ -1,6 +1,6 @@
 class_name SettingsPanel
 extends VBoxContainer
-## Volume sliders and gameplay toggles. Used in the pause screen and the camp's Settings tab;
+## Volume sliders, how finely the world is drawn, and gameplay toggles. Used in the pause screen and the camp's Settings tab;
 ## every change goes straight to Settings, which saves it.
 ## Dev mode (temporary): also the dev mode check box, a test tool.
 
@@ -13,6 +13,7 @@ func _ready() -> void:
 	_slider("Master volume", "master_volume")
 	_slider("Music", "music_volume")
 	_slider("Effects", "effects_volume")
+	_choice("Graphics", "graphics", Picture.NAMES)
 	_toggle("Damage numbers", "damage_numbers")
 	_toggle("Screen shake", "screen_shake")
 	_toggle("Hold right click to walk to the mouse (the weapon's special move is then on Q)", "mouse_walk")
@@ -46,6 +47,27 @@ func _slider(title: String, key: String) -> void:
 	slider.drag_ended.connect(func(_changed: bool) -> void: Audio.play("ui_click"))
 
 
+## A row of buttons, one for each choice; the setting is the chosen one's number.
+func _choice(title: String, key: String, names: Array[String]) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	add_child(row)
+	var label := UiKit.label(title, 18, TEXT_COLOR)
+	label.custom_minimum_size.x = 170
+	row.add_child(label)
+	var buttons := ButtonGroup.new()
+	for i in names.size():
+		var box := CheckBox.new()
+		box.text = names[i]
+		box.button_group = buttons
+		box.button_pressed = Settings.get(key) == i
+		box.focus_mode = Control.FOCUS_NONE
+		box.pressed.connect(func() -> void:
+			Audio.play("ui_click")
+			Settings.set_value(key, i))
+		row.add_child(box)
+
+
 func _toggle(title: String, key: String) -> void:
 	add_child(_check_box(title, key))
 
@@ -74,7 +96,7 @@ func _dev_mode_toggle() -> void:
 	var tag := UiKit.badge("Test tool", UiTheme.DANGER)
 	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(tag)
-	var note := UiKit.wrapped("The camp switches to a dev save: a copy of your save with unlimited gold, cores and skill points, and gear of every kind in the stash. Runs have every power, on keys 1–9, 0, minus and equals; the tree still counts the four you put on your keys. Z puts the next kind of weapon in the hero's hand, and he can't die. Turn it off and your real save comes back untouched. Switched during a run, it applies once the run is over. The sound is off in dev mode; M turns it on and off again.", 15, DIM_COLOR)
+	var note := UiKit.wrapped("The camp switches to a dev save: a copy of your save with unlimited gold, cores and skill points, and gear of every kind in the stash. Runs have every power, on keys 1–9, 0, minus and equals; the tree still counts the four you put on your keys. K puts the next kind of weapon in the hero's hand, L the next family's, and he can't die. Turn it off and your real save comes back untouched. Switched during a run, it applies once the run is over. The sound is off in dev mode; M turns it on and off again.", 15, DIM_COLOR)
 	add_child(note)
 
 

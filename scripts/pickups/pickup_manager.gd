@@ -109,6 +109,22 @@ func _ready() -> void:
 	_beam_mesh.cap_bottom = false
 
 
+## Lays one of each kind just under the hero's feet for a moment, so that the graphics card knows them all before the
+## first enemy drops one.
+func prepare() -> void:
+	var samples: Array[Pickup] = []
+	for kind: Kind in Kind.values():
+		var sample := _create(kind)
+		if kind == Kind.ITEM:
+			sample.mesh = PropLook.ground_mesh(ItemGenerator.BASES["weapon"][0])
+		sample.scale = Vector3.ONE * 0.1
+		sample.position = Game.player.global_position + Vector3.DOWN * 0.6
+		samples.append(sample)
+	await get_tree().create_timer(0.3).timeout
+	for sample in samples:
+		sample.queue_free()
+
+
 ## A soul holding value XP rises out of a body standing at `at`.
 func spawn_xp(at: Vector3, value: int) -> void:
 	var soul := _take(Kind.SOUL)
@@ -118,7 +134,7 @@ func spawn_xp(at: Vector3, value: int) -> void:
 	soul.set_instance_shader_parameter("seed", randf())
 	soul.set_instance_shader_parameter("strength", clampf(log(float(maxi(value, 1))) / log(2.0) / 4.0, 0.0, 1.0))
 	var drift := Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(0.3, 0.9)
-	_place(soul, Vector3(at.x, SOUL_RISE, at.z), drift)
+	_place(soul, at + Vector3.UP * SOUL_RISE, drift)
 
 
 ## amount gold in heaps that hop out of `at`: one heap, or `heaps` of them (0: by the amount).
@@ -256,16 +272,17 @@ func _physics_process(delta: float) -> void:
 func _settle(pickup: Pickup, delta: float) -> void:
 	if pickup.settled:
 		return
+	var rest := pickup.hover + Game.ground_height(pickup.position)
 	if pickup.kind == Kind.SOUL:
 		pickup.position += pickup.velocity * delta
 		pickup.velocity *= exp(-4.0 * delta)
-		pickup.position.y = lerpf(pickup.position.y, pickup.hover, 1.0 - exp(-5.0 * delta))
+		pickup.position.y = lerpf(pickup.position.y, rest, 1.0 - exp(-5.0 * delta))
 		pickup.settled = pickup.age >= SOUL_SETTLE
 		return
 	pickup.velocity.y -= GRAVITY * delta
 	pickup.position += pickup.velocity * delta
-	if pickup.position.y <= pickup.hover and pickup.velocity.y < 0.0:
-		pickup.position.y = pickup.hover
+	if pickup.position.y <= rest and pickup.velocity.y < 0.0:
+		pickup.position.y = rest
 		# One small bounce, then it lies still.
 		if pickup.velocity.y < -4.0:
 			pickup.velocity = Vector3(pickup.velocity.x * 0.4, -pickup.velocity.y * 0.25, pickup.velocity.z * 0.4)

@@ -1,5 +1,5 @@
 extends Ability
-## Heaven's Wrath (a great power): a large area blast at the aim point after a short warning.
+## Heaven's Wrath (a great power): the hero raises his weapon, and a moment later a large blast falls at the aim point.
 ## Triple Strike: three smaller blasts in a row. Apocalypse: cooldown −15 s. Open Sky: lightning goes on striking there.
 
 @export var damage := 225.0
@@ -39,7 +39,7 @@ func _configure() -> void:
 func activate() -> void:
 	var offset := player.aim_point - player.global_position
 	offset.y = 0.0
-	var target := player.global_position + offset.limit_length(max_cast_range)
+	var target := Game.on_ground(player.global_position + offset.limit_length(max_cast_range))
 	var final_radius := radius * player.area_multiplier
 	if form == "a":
 		var small := final_radius * triple_radius_ratio
@@ -48,11 +48,15 @@ func activate() -> void:
 			_queue(spot, small, damage * triple_damage_ratio, delay + triple_stagger * i)
 	else:
 		_queue(target, final_radius, damage, delay)
+	var wait: float = _pending.back()["time_left"]
+	player.raise_weapon(wait)
+	player.face_mouse(wait)
 	# A high bell rings as the heavens open.
 	Audio.play("bell", 1.6, -4.0)
 
 
 func _queue(at: Vector3, blast_radius: float, blast_damage: float, wait: float) -> void:
+	at = Game.on_ground(at)
 	_pending.append({"position": at, "time_left": wait, "radius": blast_radius, "damage": blast_damage})
 	HeavensWrathFx.mark(at, blast_radius, wait)
 

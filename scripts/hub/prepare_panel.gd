@@ -131,13 +131,13 @@ func _power(skill_id: String, action: String) -> Button:
 		name = SkillLibrary.DASHES[SkillTree.dash_bough(Profile.loadout)][0]
 	var button := _pictured(SkillLibrary.picture(skill_id) if skill_id != "" else null, POWER_SIZE, learned, UiKit.key_name(action), name)
 	button.tooltip_text = "" if learned or skill_id == "" else "Not open yet"
-	button.pressed.connect(func() -> void: navigate_requested.emit(2, skill_id))
+	button.pressed.connect(func() -> void: navigate_requested.emit(3, skill_id))
 	return button
 
 
 ## The special move the weapon worn brings; it opens the weapon in the Gear tab.
 func _special() -> Button:
-	var weapon := HeroLook.weapon_worn()
+	var weapon := HeroLook.family_worn()
 	var button := _pictured(SpecialLibrary.picture(weapon), SPECIAL_SIZE, true, UiKit.key_name(Player.SPECIAL_ACTION), SpecialLibrary.title(weapon))
 	button.tooltip_text = "Comes with the weapon you hold"
 	button.pressed.connect(func() -> void: navigate_requested.emit(1, "weapon"))

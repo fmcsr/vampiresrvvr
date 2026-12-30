@@ -1,5 +1,6 @@
 extends Node
-## Player preferences: volumes, damage numbers, screen shake and what the right mouse button does. Saved to
+## Player preferences: volumes, damage numbers, screen shake, what the right mouse button does and how finely the
+## world is drawn. Saved to
 ## user://settings.cfg, except when the game runs with --no-save (tests), just like the profile.
 ## Dev mode (temporary): also the dev_mode test tool.
 
@@ -14,6 +15,7 @@ const SECTIONS := {
 	"damage_numbers": "gameplay",
 	"screen_shake": "gameplay",
 	"mouse_walk": "gameplay",
+	"graphics": "video",
 	# Dev mode (temporary)
 	"dev_mode": "dev",
 	"dev_muted": "dev",
@@ -28,6 +30,8 @@ var screen_shake := true
 ## The right mouse button, held, walks the hero to the mouse (WASD keeps working); the weapon's special move,
 ## which is on it otherwise, is then on its key only.
 var mouse_walk := false
+## How finely the world is drawn: a Picture.Level.
+var graphics := 1
 ## Dev mode (temporary): a test tool. The camp and runs use a dev save (a copy of the real one
 ## with unlimited gold, cores and skill points; see Profile), and runs start with every power on
 ## the number keys instead of the loadout.
@@ -45,6 +49,7 @@ func _ready() -> void:
 	if _persist and config.load(PATH) == OK:
 		for key: String in SECTIONS:
 			set(key, config.get_value(SECTIONS[key], key, get(key)))
+	Picture.smooth(get_tree().root)
 	_give_right_click()
 
 

@@ -59,7 +59,7 @@ func _hurl() -> void:
 	aimed_at.y = 0.0
 	_length = minf(_free_way(), maxf(aimed_at.length(), 2.5))
 	_flown = 0.0
-	_spear.fly(_from + Vector3.UP * HAND_HEIGHT, _from + _way * _length, _length / speed)
+	_spear.fly(_from + Vector3.UP * HAND_HEIGHT, Game.on_ground(_from + _way * _length), _length / speed)
 	Audio.play("swing", 1.4, 8.0)
 	Game.shake(0.12)
 
@@ -87,7 +87,7 @@ func _fly(delta: float) -> void:
 	met.sort_custom(func(a: Enemy, b: Enemy) -> bool: return _way.dot(a.global_position) < _way.dot(b.global_position))
 	var at := met[0].global_position if not met.is_empty() else now
 	_flown = -1.0
-	_strike(Vector3(at.x, 0.0, at.z))
+	_strike(Game.on_ground(at))
 
 
 func _strike(at: Vector3) -> void:

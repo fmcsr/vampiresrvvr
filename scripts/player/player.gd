@@ -16,6 +16,8 @@ signal armor_changed(current: float, maximum: float)
 signal potions_changed(count: int)
 ## Another kind of weapon is in hand, and its special move with it.
 signal special_changed
+## A strike of his chain starts: its clip and how fast it plays.
+signal swung(strike: StringName, speed: float, finisher: bool)
 signal xp_changed(current: int, required: int, level: int)
 signal leveled_up(level: int)
 signal died
@@ -54,7 +56,7 @@ const HEAL_COLOR := Color(1.0, 0.25, 0.2)
 const ARMOR_COLOR := Color(0.45, 0.7, 1.0)
 ## Dev mode (temporary): keys of the power slots after the 4th (ability_5 and on), added to the
 ## InputMap when a run starts in dev mode.
-const DEV_KEYS: Array[int] = [KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL]
+const DEV_KEYS: Array[int] = [KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL, KEY_R, KEY_F, KEY_G, KEY_V, KEY_B]
 const ENEMY_COLLISION_BIT := 4
 const HIT_FLASH := preload("res://shaders/fx/hit_flash.gdshader")
 const HURT_FLASH_TIME := 0.18
@@ -72,6 +74,8 @@ const QUIET_HURT_SOUND_GAP := 0.7
 const CHAIN_TIME: Array[float] = [0.84, 0.84, 1.22]
 const CHAIN_DAMAGE: Array[float] = [0.9, 0.9, 1.5]
 const CHAIN_PAUSE := 0.4
+## A slow weapon's strikes play slower, down to so much of their own speed; it waits after them for the rest.
+const SLOWEST_STRIKE := 0.7
 ## A click made while he can't strike yet still counts for this long (s): the strike follows as soon as he can.
 const SWING_BUFFER := 0.45
 const FINISHER_ARC := 1.9
@@ -83,6 +87,8 @@ const THRUST_LANE := 0.85
 ## so many times as far as the strike's own step.
 const STEP_FROM := 1.6
 const LUNGE := 2.2
+## How fast he walks with his weapon held up to the sky (share of his speed).
+const ALOFT_SLOW := 0.8
 ## A hit taking at least this share of max health makes the hero flinch.
 const FLINCH_DAMAGE_RATIO := 0.08
 ## How quickly the model turns the way it goes, to the mouse to strike there, and into what he gives his whole body to
@@ -104,6 +110,10 @@ const DRIVE_PUSH := 240.0
 ## slows down and stops in front of it, so quickly (m/s²); one that only grazes it goes on along it.
 const HEAD_ON := 0.5
 const DASH_BRAKE := 420.0
+## Falling this far (m) or farther, he lands with some dust. Nobody more than so high (m) over or under him is in the
+## weapon's reach.
+const LANDING := 0.7
+const BLADE_HEIGHT := 1.6
 
 @export_group("Base Stats")
 @export var base_max_health := 100.0
@@ -111,12 +121,12 @@ const DASH_BRAKE := 420.0
 @export var base_pickup_radius := 3.0
 
 @export_group("Sword Swing")
-@export var base_attack_interval := 0.47
-@export var attack_damage := 14.0
+@export var base_attack_interval := WeaponLibrary.INTERVAL
+@export var attack_damage := WeaponLibrary.DAMAGE
 ## How far a swing reaches (m).
-@export var attack_reach := 3.0
+@export var attack_reach := WeaponLibrary.REACH
 ## Swing arc; 90 degrees = a quarter ring.
-@export var attack_arc_degrees := 90.0
+@export var attack_arc_degrees := WeaponLibrary.ARC
 @export var attack_knockback := 4.0
 
 var max_health := 0.0
@@ -189,6 +199,15 @@ var _dash_room := INF
 var _dash_facing := Vector3.ZERO
 ## The body's collision layer, taken away while it dashes.
 var _body_layer := 2
+## Where his feet are over the ups and downs of the ground, and how high (m) over that a leap has taken him.
+var _footing := Footing.new()
+var _air := 0.0
+## His model stands somewhere of its own (place_model()).
+var _is_placed := false
+## The way of the dash under way: where from, how high (m) he is every so many metres of it (empty: over level ground).
+var _flight_from := Vector3.ZERO
+var _flight := PackedFloat32Array()
+var _flight_step := 1.0
 var _drink_left := 0.0
 var _drink_healed := false
 var _hurt_flash_time := 0.0
@@ -198,6 +217,10 @@ var _quiet_sound_at := -INF
 var _is_dead := false
 ## Nothing can hurt him for so much longer (s).
 var _untouched_left := 0.0
+## He holds his weapon up to the sky for so much longer (s).
+var _aloft_left := 0.0
+## An epic power has all of him for so much longer (s).
+var _taken_left := 0.0
 ## What the runes in his armor add to it has taken so much; it's whole again in the next run.
 var _rune_armor_worn := 0.0
 ## The last bow Piercing Arrow called (it frees itself).
@@ -216,10 +239,10 @@ var _blow_finisher := false
 ## The step into a strike.
 var _step_velocity := Vector3.ZERO
 var _step_left := 0.0
-## The worn weapon's kind, which picks the strikes, and how it handles (Item.WEAPON_HANDLING); a
+## The worn weapon's family, which picks the strikes, and how its kind handles (WeaponLibrary.KINDS); a
 ## sword's with none.
 var _weapon := "Sword"
-var _handling: Dictionary = Item.WEAPON_HANDLING["Sword"]
+var _handling: Dictionary = WeaponLibrary.KINDS["Sword"]
 ## What his left hand holds (the second of two daggers).
 var _left_hand: Node3D
 ## The model's meshes, for the red light of a wound.
@@ -276,8 +299,8 @@ func _physics_process(delta: float) -> void:
 	for i in abilities.size():
 		if abilities[i]:
 			abilities[i].held = Input.is_action_pressed(action_for(i))
-			if abilities[i].held:
-				abilities[i].try_activate(Input.is_action_just_pressed(action_for(i)))
+			if Input.is_action_just_pressed(action_for(i)):
+				abilities[i].ask()
 	_update_dodge(delta)
 	if dash and Input.is_action_pressed(DASH_ACTION) and _can_dash():
 		dash.try_activate()
@@ -403,7 +426,11 @@ func weapon_tip() -> Vector3:
 ## embers instead and grunts only now and then. A shield takes the hit first, then the armor worn,
 ## then health. from: who struck him, if anyone did.
 func take_damage(amount: float, quiet := false, from: Enemy = null) -> void:
-	if _is_dead or is_dashing() or _untouched_left > 0.0:
+	if _is_dead or is_dashing() or _untouched_left > 0.0 or Game.still:
+		return
+	if is_aloft():
+		if not quiet:
+			Fx.burst(&"sparks", global_position + Vector3.UP * 1.2, BURN_COLOR, 0.4)
 		return
 	amount = rules.suffered(amount * (1.0 - damage_reduction), from)
 	if amount <= 0.0:
@@ -474,9 +501,32 @@ func _rise_again() -> void:
 
 
 ## Nothing hurts him for seconds.
-func stay_untouched(seconds: float) -> void:
+func stay_untouched(seconds: float, shrouded := true) -> void:
 	_untouched_left = maxf(_untouched_left, seconds)
-	ShadowDashFx.shroud(self, seconds)
+	if shrouded:
+		ShadowDashFx.shroud(self, seconds)
+
+
+## He holds his weapon up to the sky for seconds: nothing hurts him, and he walks. His strikes, his other powers and his
+## potions wait until it's down again; he can still roll and dash, and it goes up again after that.
+func raise_weapon(seconds: float) -> void:
+	_cancel_strike()
+	_aloft_left = seconds
+	set_modifier(Modifier.MOVE_SPEED, "aloft", ALOFT_SLOW)
+	animator.raise_weapon()
+
+
+func is_aloft() -> bool:
+	return _aloft_left > 0.0
+
+
+## An epic power has all of him for seconds: no strike, no other power, no roll and no dash starts meanwhile.
+func take_over(seconds: float) -> void:
+	_taken_left = maxf(_taken_left, seconds)
+
+
+func is_taken() -> bool:
+	return _taken_left > 0.0
 
 
 ## He gives health for something (the Blood Price); it never kills him.
@@ -553,7 +603,7 @@ func _wear_down_armor(amount: float) -> float:
 
 ## Starts drinking a potion; false if none is left, one is going down already or health is full.
 func drink_potion() -> bool:
-	if _is_dead or potions <= 0 or _drink_left > 0.0 or health >= max_health:
+	if _is_dead or potions <= 0 or _drink_left > 0.0 or health >= max_health or is_aloft():
 		return false
 	potions -= 1
 	potions_changed.emit(potions)
@@ -633,10 +683,10 @@ func add_boon(boon_id: String) -> void:
 
 
 ## Called by the roll, the dash, Earthquake Leap and Skyfall: moves at the given velocity for a
-## short time, passing through enemies and taking no damage meanwhile. eases: the speed falls off
-## over the way (a roll), covering the same distance. facing: which way the body faces meanwhile
-## (zero: the way it goes).
-func start_dash(dash_velocity: Vector3, duration: float, eases := false, facing := Vector3.ZERO) -> void:
+## short time, passing through enemies and taking no damage meanwhile. It takes him over a gap and up onto a terrace one
+## level high. eases: the speed falls off over the way (a roll), covering the same distance. facing: which way the body
+## faces meanwhile (zero: the way it goes). leaps: he's high in the air, and comes down wherever it ends.
+func start_dash(dash_velocity: Vector3, duration: float, eases := false, facing := Vector3.ZERO, leaps := false) -> void:
 	_dash_velocity = dash_velocity
 	_dash_time_left = duration
 	_dash_duration = duration
@@ -646,9 +696,35 @@ func start_dash(dash_velocity: Vector3, duration: float, eases := false, facing 
 		facing = flight
 	_dash_facing = Vector3(facing.x, 0.0, facing.z).normalized()
 	_dash_room = _room_for(flight * duration)
+	_plan_flight(flight * duration, leaps)
+	collision_mask &= ~GroundField.LEDGE_LAYER
 	_cancel_strike()
 	break_move()
 	pass_through(true)
+
+
+## How high he'll be along the way of a dash.
+func _plan_flight(way: Vector3, leaps: bool) -> void:
+	_flight_from = global_position
+	_flight.clear()
+	if Game.map == null or way.length_squared() < 0.01:
+		return
+	var to := global_position + way
+	if leaps:
+		_flight = [global_position.y + _footing.lift, Game.ground_height(to)]
+	else:
+		var course := Game.map.ground.flight(global_position, to)
+		_dash_room = minf(_dash_room, course["room"])
+		_flight = course["heights"]
+	_flight_step = way.length() / maxi(_flight.size() - 1, 1)
+
+
+## How high (m, in the world) the flight of the dash under way has him now.
+func _flight_height() -> float:
+	var gone := Vector2(global_position.x - _flight_from.x, global_position.z - _flight_from.z).length() / _flight_step
+	var last := _flight.size() - 1
+	var at := mini(int(gone), last - 1)
+	return lerpf(_flight[at], _flight[at + 1], minf(gone - at, 1.0))
 
 
 ## How far (m) the hero can go along flight before he'd run into a wall or a piece of the map; INF where
@@ -661,7 +737,8 @@ func _room_for(flight: Vector3) -> float:
 	query.shape = body.shape
 	query.transform = body.global_transform
 	query.motion = flight
-	query.collision_mask = collision_mask & ~ENEMY_COLLISION_BIT
+	# (The sides of terraces don't stop him: the flight goes over them, or ends short of them by itself.)
+	query.collision_mask = collision_mask & ~(ENEMY_COLLISION_BIT | GroundField.LEDGE_LAYER)
 	query.exclude = [get_rid()]
 	var space := get_world_3d().direct_space_state
 	var shares := space.cast_motion(query)
@@ -696,7 +773,33 @@ func pass_through(on: bool) -> void:
 ## Skyfall: lifts the model this high (m) above the collision body, which stays on the ground.
 ## In the air the hero faces the way it flies.
 func set_model_height(height: float) -> void:
-	_model.position.y = maxf(height, 0.0)
+	_air = maxf(height, 0.0)
+	_model.position.y = _footing.lift + _air
+
+
+func model_height() -> float:
+	return _model.position.y
+
+
+## Living Lightning: his model stands at `at` and faces way at once, while his body and the camera stay where they are.
+func place_model(at: Vector3, way: Vector3) -> void:
+	_model.global_position = at
+	_is_placed = true
+	_dash_facing = way
+	_model.rotation.y = _yaw_towards(way)
+	_model.reset_physics_interpolation()
+
+
+## His model is where his body is again.
+func return_model() -> void:
+	_model.position = Vector3.ZERO
+	_is_placed = false
+	_model.reset_physics_interpolation()
+
+
+## Not to be seen for a while (lightning, up in the sky), or back again.
+func show_model(shown: bool) -> void:
+	_model.visible = shown
 
 
 ## Holds the Sword Swing for at least this long (a roll, a potion, Skyfall's crouch and leap).
@@ -706,7 +809,14 @@ func hold_swing(seconds: float) -> void:
 
 ## True while the model is lifted off the ground (Skyfall's leap).
 func is_airborne() -> bool:
-	return _model.position.y > 0.0
+	return _air > 0.0
+
+
+## He stands at `at` from now on, wherever he was.
+func put_at(at: Vector3) -> void:
+	global_position = at
+	_footing.plant(self)
+	reset_physics_interpolation()
 
 
 ## Piercing Arrow: the bow in the hero's hand for one shot.
@@ -715,10 +825,10 @@ func hold_bow() -> HeroBow:
 	return _bow
 
 
-## The hero has his feet on the ground and his hands free: no roll, no leap, no arrow on the string and nothing under
-## way that takes his whole body.
+## The hero has his feet on the ground and his hands free: no roll, no leap, no arrow on the string, no weapon held up to
+## the sky and nothing under way that takes his whole body.
 func is_free() -> bool:
-	return not is_dashing() and not is_airborne() and not is_in_move() and not (is_instance_valid(_bow) and _bow.is_drawn())
+	return not is_taken() and not is_dashing() and not is_airborne() and not is_in_move() and not is_aloft() and not (is_instance_valid(_bow) and _bow.is_drawn())
 
 
 ## The roll: a tumble ahead, the way the body faces (see start_dash()), or back.
@@ -726,9 +836,9 @@ func play_dodge(seconds: float, backward := false) -> void:
 	animator.play_full(&"Roll_Back" if backward else &"Roll", seconds)
 
 
-## True when a roll or a dash can start: not while another is under way or the hero is in the air.
+## True when a roll or a dash can start: not while another is under way, the hero is in the air or an epic power has him.
 func _can_dash() -> bool:
-	return not is_dashing() and not is_airborne()
+	return not is_taken() and not is_dashing() and not is_airborne()
 
 
 ## The hero model: turned to face -Z like the rest of the game and scaled to the collision capsule.
@@ -798,6 +908,15 @@ func _show_weapon_cover() -> void:
 			mesh.material_overlay = _weapon_covers.back() if not _weapon_covers.is_empty() else null
 
 
+## Draws all of him, his weapon too, in material (a shadow, lightning) instead of what he wears; null gives him his own
+## look back.
+func turn_into(material: Material) -> void:
+	for mesh in _meshes:
+		mesh.material_override = material
+	for mesh in weapons():
+		mesh.material_override = material
+
+
 ## The meshes of what's in his hands.
 func weapons() -> Array[MeshInstance3D]:
 	return HeroLook.weapons(_body)
@@ -831,8 +950,8 @@ func _make_ability(skill_id: String) -> Ability:
 	return ability
 
 
-## Dev mode (temporary): every power, bough by bough, on keys 1–9, 0, minus and equals, in the form the profile chose for
-## it (if any). The profile isn't changed.
+## Dev mode (temporary): every power, bough by bough, on keys 1–9, 0, minus and equals and the epic ones on R, F, G, V and
+## B, in the form the profile chose for it (if any). The profile isn't changed.
 func _build_dev_abilities() -> void:
 	var ids := SkillLibrary.slotted_ids()
 	ids.resize(mini(ids.size(), ABILITY_ACTIONS.size() + DEV_KEYS.size()))
@@ -852,12 +971,12 @@ func _build_special() -> void:
 	var cooling := 0.0
 	if special:
 		special.cut()
-		cooling = special.cooldown_ratio()
+		cooling = special.cooldown_left
 		special.queue_free()
 	special = SpecialLibrary.create(_weapon)
 	$Abilities.add_child(special)
 	special.take_up(self, _weapon)
-	special.cooldown_left = cooling * special.cooldown_duration()
+	special.cooldown_left = minf(cooling, special.cooldown_duration())
 	special_changed.emit()
 
 
@@ -876,9 +995,15 @@ func _update_aim() -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
-	var mouse := get_viewport().get_mouse_position()
-	var ground := Plane(Vector3.UP, 0.0)
-	var hit: Variant = ground.intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
+	var mouse := Game.camera_rig.aim_spot() if Game.camera_rig else get_viewport().get_mouse_position()
+	var from := camera.project_ray_origin(mouse)
+	var way := camera.project_ray_normal(mouse)
+	if Game.map:
+		aim_point = Game.map.ground.meet(from, way, global_position.y)
+		if Game.camera_rig:
+			aim_point = Game.camera_rig.aim_at(aim_point)
+		return
+	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(from, way)
 	if hit != null:
 		aim_point = hit
 
@@ -888,7 +1013,14 @@ func _tick_timers(delta: float) -> void:
 		_dash_time_left -= delta
 		if _dash_time_left <= 0.0:
 			pass_through(false)
+			collision_mask |= GroundField.LEDGE_LAYER
 	_untouched_left = maxf(_untouched_left - delta, 0.0)
+	_taken_left = maxf(_taken_left - delta, 0.0)
+	if _aloft_left > 0.0:
+		_aloft_left -= delta
+		if _aloft_left <= 0.0:
+			clear_modifier(Modifier.MOVE_SPEED, "aloft")
+			animator.lower_weapon()
 	if shield_time_left > 0.0:
 		shield_time_left -= delta
 		if shield_time_left <= 0.0 and shield > 0.0:
@@ -954,8 +1086,19 @@ func _move() -> void:
 			if _move_direction == Vector3.ZERO or _step_velocity.length_squared() > velocity.length_squared():
 				velocity = _step_velocity
 	move_and_slide()
-	if absf(global_position.y) > 0.001:
-		global_position.y = 0.0
+	if is_dashing() and _flight.size() > 1:
+		_footing.carry(self, _flight_height())
+	elif _footing.step(self, get_physics_process_delta_time()) and _footing.fell >= LANDING:
+		_come_down()
+	if not _is_placed:
+		_model.position.y = _footing.lift + _air
+
+
+## He has jumped or fallen down from somewhere.
+func _come_down() -> void:
+	PowerFx.node().puff_ring(&"dust", global_position, 0.3, 7, Vector2(0.5, 0.9), 1.8, Vector2(0.35, 0.6), PowerFx.PALE)
+	Audio.play("sword_drop", 0.5, -8.0)
+	Game.shake(0.08 * _footing.fell)
 
 
 ## Something is in the way of this dash: he slows down before it, and it's over once he stands there.
@@ -1020,7 +1163,7 @@ func strike_damage() -> float:
 
 
 ## Sword Swing while the attack (left click) is held, or clicked a moment ago: strike after strike toward the
-## mouse; none while rolling, dashing or in a special move whose blows are still to come.
+## mouse; none while rolling, dashing, holding the weapon up or in a special move whose blows are still to come.
 func _update_swing(delta: float) -> void:
 	_attack_timer = maxf(_attack_timer - delta, 0.0)
 	_chain_left = maxf(_chain_left - delta, 0.0)
@@ -1034,7 +1177,7 @@ func _update_swing(delta: float) -> void:
 		face_mouse(AIM_LINGER)
 	var asked := _swing_held or _swing_asked > 0.0
 	_swing_asked = maxf(_swing_asked - delta, 0.0)
-	if not asked or _attack_timer > 0.0 or is_dashing():
+	if not asked or _attack_timer > 0.0 or is_dashing() or is_aloft() or is_taken():
 		return
 	if is_in_move():
 		if not body_move.has_landed():
@@ -1053,8 +1196,7 @@ func swing(direction: Vector3) -> void:
 	var strike := StringName("%s_%d" % [_weapon, _chain + 1])
 	_blow = StrikeMoves.ALL[strike]
 	_attack_timer = attack_interval * CHAIN_TIME[_chain] / modifier(Modifier.ATTACK_SPEED) / float(_handling["speed"])
-	# A strike never plays slower than its clip; a slow weapon waits after it instead.
-	var speed := maxf(float(_blow["next"]) / _attack_timer, 1.0)
+	var speed := maxf(float(_blow["next"]) / _attack_timer, SLOWEST_STRIKE)
 	_blow_in = float(_blow["hit"]) / speed
 	face_mouse(_blow_in + AIM_LINGER)
 	_blow_direction = direction
@@ -1063,6 +1205,7 @@ func swing(direction: Vector3) -> void:
 	animator.play_strike(strike, speed)
 	SwordSwingFx.strike(_body, animator, strike, _strike_reach(), _strike_half_angle(), _blow_finisher, weapon_burns, rules.rune_bough())
 	Audio.play("swing", (0.8 if _blow_finisher else 1.0 + 0.08 * _chain) * float(_handling["pitch"]))
+	swung.emit(strike, speed, _blow_finisher)
 	_chain = (_chain + 1) % CHAIN_TIME.size()
 	_chain_left = _attack_timer + CHAIN_PAUSE
 
@@ -1083,11 +1226,12 @@ func _land_strike() -> void:
 		_blow_direction = aim_direction()
 	var reach := _strike_reach()
 	var half_angle := _strike_half_angle()
-	var damage := strike_damage() * (CHAIN_DAMAGE[2] if _blow_finisher else CHAIN_DAMAGE[0]) * rules.strike_share(_blow_finisher) * rules.strike_times()
 	var heavy := _blow_finisher or rules.strikes_heavy()
 	var push := attack_knockback * (FINISHER_KNOCKBACK if heavy else 1.0)
 	var hit := Game.enemies_near_segment(global_position, global_position + _blow_direction * reach, THRUST_LANE) if _blow["thrust"] \
 			else Game.enemies_in_cone(global_position, _blow_direction, reach, half_angle)
+	hit = hit.filter(func(enemy: Enemy) -> bool: return absf(enemy.global_position.y - global_position.y) <= BLADE_HEIGHT)
+	var damage := strike_damage() * (CHAIN_DAMAGE[2] if _blow_finisher else CHAIN_DAMAGE[0]) * rules.strike_share(_blow_finisher, hit.size()) * rules.strike_times()
 	for i in hit.size():
 		var enemy := hit[i]
 		var away := enemy.global_position - global_position
@@ -1095,7 +1239,7 @@ func _land_strike() -> void:
 		away = away.normalized()
 		if i < MAX_SWING_SPARKS:
 			SwordSwingFx.hit(enemy.global_position, _weapon, away, _blow_finisher, weapon_burns)
-		enemy.take_damage(rules.finish_off(enemy, damage), away * push, true, Color.WHITE, Enemy.Element.STEEL, heavy)
+		enemy.take_damage(rules.weapon_blow(enemy, damage), away * push, true, Color.WHITE, Enemy.Element.STEEL, heavy)
 		rules.touched(enemy)
 	rules.struck(hit, damage, _blow_finisher, _blow_direction, reach)
 	if Game.breakables:
@@ -1126,6 +1270,9 @@ func _start_step(direction: Vector3, distance: float, seconds: float) -> void:
 		return
 	var nearest := INF
 	for enemy in Game.enemies_in_cone(global_position, direction, _strike_reach() + distance, _strike_half_angle()):
+		# He doesn't lunge off a terrace, or into its side.
+		if absf(enemy.global_position.y - global_position.y) > GroundField.STEP:
+			continue
 		nearest = minf(nearest, global_position.distance_to(enemy.global_position) - enemy.body_radius)
 	if nearest == INF or nearest <= STEP_FROM:
 		return
@@ -1142,14 +1289,14 @@ func _recalculate_stats() -> void:
 	health_regen = BoonLibrary.total(self, "regen") + meta_value("regen")
 	cooldown_multiplier = pow(1.0 - BoonLibrary.value("haste"), rank("haste")) * (1.0 - meta_value("cooldown_pct"))
 	damage_reduction = meta_value("damage_reduction_pct")
-	var kind := HeroLook.weapon_worn()
-	if kind != _weapon:
-		_weapon = kind
-		animator.set_weapon(kind)
+	var family := HeroLook.family_worn()
+	if family != _weapon:
+		_weapon = family
+		animator.set_weapon(family)
 		_cancel_strike()
 		if special:
 			_build_special()
-	_handling = Item.WEAPON_HANDLING[kind]
+	_handling = WeaponLibrary.KINDS[HeroLook.weapon_worn()]
 	area_multiplier = 1.0 + meta_value("area_pct")
 	health = minf(health, max_health)
 	health_changed.emit(health, max_health)

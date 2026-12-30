@@ -35,6 +35,10 @@ const STANCE_PER_SECOND := 9.0
 const SOFT_STRIKE := 0.07
 const SOFT_OUT := 0.2
 const SOFT_FULL := 0.08
+const SOFT_LOWER := 0.35
+## A strike that follows the last one within this long (s) of its turn runs straight on from it: the two clips are one
+## movement (hero_moves.py's chains).
+const ON_TIME := 0.06
 
 ## The move on a layer: its clip, how far in it is (s), how fast it plays, and its length (0: none).
 class Move:
@@ -51,6 +55,8 @@ class Move:
 	var stays := false
 	## It goes no farther than this for now (s): a bow kept drawn.
 	var halt := INF
+	## It goes round and round between these two times (s) until it's ended; zero: it doesn't.
+	var round := Vector2.ZERO
 
 	func playing() -> bool:
 		return length > 0.0
@@ -185,10 +191,38 @@ func play_upper(animation: StringName, seconds := 0.0) -> void:
 		_pose.soften(SOFT_STRIKE)
 
 
-## The same at a multiple of the clip's own speed (a strike of the chain).
+## The same at a multiple of the clip's own speed: a strike of the chain, which runs on from the one before it.
 func play_strike(animation: StringName, speed := 1.0) -> void:
-	play_upper(animation)
+	var late := _since_turn(animation)
+	if absf(late) <= ON_TIME and _start(_upper, animation, 0.0):
+		_lower_clip.animation = animation
+		_upper.time = maxf(late, 0.0)
+	else:
+		play_upper(animation)
 	_upper.speed = speed
+
+
+## How long ago (s of its clip) the strike under way came to where `next` takes over from it; INF when `next` isn't the
+## one that follows it.
+func _since_turn(next: StringName) -> float:
+	var last := _upper.clip.animation
+	if not _upper.playing() or not StrikeMoves.ALL.has(last) or last.get_slice("_", 0) != next.get_slice("_", 0) \
+			or last.get_slice("_", 1).to_int() % 3 + 1 != next.get_slice("_", 1).to_int():
+		return INF
+	return _upper.time - float(StrikeMoves.ALL[last]["next"])
+
+
+## He raises his weapon to the sky and holds it there until lower_weapon().
+func raise_weapon() -> void:
+	play_upper(&"Call_Up")
+	_upper.round = StrikeMoves.CALL_ROUND
+
+
+func lower_weapon() -> void:
+	if _upper.playing() and _upper.clip.animation == &"Call_Up":
+		_upper.length = 0.0
+		if not _full.playing():
+			_pose.soften(SOFT_LOWER)
 
 
 ## Keeps an upper-body move from going on past `at` (s of its clip) while it's under way; INF lets it go on.
@@ -266,6 +300,8 @@ func _run(move: Move, delta: float) -> void:
 	if not move.playing():
 		return
 	move.time = minf(move.time, move.halt)
+	if move.round != Vector2.ZERO and move.time >= move.round.y:
+		move.time -= move.round.y - move.round.x
 	if move.time >= move.length:
 		if move.stays:
 			move.time = move.length
@@ -288,6 +324,7 @@ func _start(move: Move, animation: StringName, seconds: float) -> bool:
 	move.length = _length(animation)
 	move.speed = move.length / seconds if seconds > 0.0 else 1.0
 	move.halt = INF
+	move.round = Vector2.ZERO
 	move.soft = SOFT_OUT
 	if _weapon != "Sword" and StrikeMoves.SETTLE.has(animation):
 		# What's left of it goes back to the sword's guard: he goes back to this weapon's instead.

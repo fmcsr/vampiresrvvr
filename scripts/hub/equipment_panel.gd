@@ -353,7 +353,7 @@ func _build_details() -> void:
 	var item := _selected
 	var worn: Item = Profile.equipped.get(item.slot)
 	var wide := DETAILS_WIDTH - DETAILS_PADDING * 2.0
-	_details.add_child(UiKit.item_card(item, 72.0, wide, worn == null or worn == item, func(socket: int) -> void:
+	_details.add_child(UiKit.item_card(item, 72.0, wide, worn if worn != item else null, func(socket: int) -> void:
 		_socket = socket
 		_build_details()))
 	_details.add_child(HSeparator.new())

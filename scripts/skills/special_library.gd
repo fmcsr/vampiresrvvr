@@ -1,6 +1,6 @@
 class_name SpecialLibrary
 extends RefCounted
-## The special move of each kind of weapon (an Item base): right click, or Q. It comes with the weapon in the hero's
+## The special move of each family of weapons (WeaponLibrary.FAMILIES): right click, or Q. It comes with the weapon in the hero's
 ## hand, so it takes no power slot and no skill points. What each does is a script in scripts/abilities/specials/.
 
 const MOVES := {
@@ -27,23 +27,23 @@ const MOVES := {
 }
 
 
-static func title(weapon: String) -> String:
-	return MOVES[weapon]["title"]
+static func title(family: String) -> String:
+	return MOVES[family]["title"]
 
 
-static func text(weapon: String) -> String:
-	return MOVES[weapon]["text"]
+static func text(family: String) -> String:
+	return MOVES[family]["text"]
 
 
-static func color(weapon: String) -> Color:
-	return MOVES[weapon]["color"]
+static func color(family: String) -> Color:
+	return MOVES[family]["color"]
 
 
-static func picture(weapon: String) -> Texture2D:
-	return UiKit.picture(MOVES[weapon]["picture"])
+static func picture(family: String) -> Texture2D:
+	return UiKit.picture(MOVES[family]["picture"])
 
 
 ## Creates the node that runs the move during a run (SpecialMove.take_up() gets it ready).
-static func create(weapon: String) -> SpecialMove:
-	var script: GDScript = load(MOVES[weapon]["script"])
+static func create(family: String) -> SpecialMove:
+	var script: GDScript = load(MOVES[family]["script"])
 	return script.new() as SpecialMove

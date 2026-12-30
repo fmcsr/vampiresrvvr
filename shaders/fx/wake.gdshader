@@ -6,6 +6,8 @@ shader_type spatial;
 // both darken and shine.
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
 
+#include "on_ground.gdshaderinc"
+
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform vec3 start = vec3(0.0);
 uniform vec3 end = vec3(0.0, 0.0, -1.0);
@@ -43,6 +45,9 @@ void vertex() {
 	vec3 across = cross(along, mix(to_camera, vec3(0.0, 1.0, 0.0), flat_on_ground));
 	across = length(across) > 0.001 ? normalize(across) : INV_VIEW_MATRIX[0].xyz;
 	vec3 world = middle + across * VERTEX.x * width * room + along * VERTEX.y * v_length;
+	if (flat_on_ground > 0.5) {
+		world.y = ground_height(world.xz) + max(start.y - ground_height(start.xz), 0.03);
+	}
 	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 }

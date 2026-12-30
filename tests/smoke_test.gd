@@ -46,6 +46,9 @@ extends Node
 ##               burst of it. Meteor Rain strikes those around him. Then Shadow Dash: straight at a wall it stops
 ##               in front of it without sliding off to a side, and only grazing it goes on along it. Last, turning
 ##               where he stands takes the hero a moment, and his feet step round with him
+##   epics       one epic power (--power=<skill id>) as it is and in its three forms: it hurts those it should and as much
+##               as it should, leaves the others alone, does what each form promises, nothing hurts the hero while it
+##               has him, and he's whole and free again after it
 ##   specials    each weapon's special move, on a right click: it deals what it should to those it reaches,
 ##               stuns its share of them and leaves everyone else alone, the hero ends where he should, and
 ##               the weapon is whole in his hand after it; a second click waits for the cooldown. A roll breaks
@@ -53,9 +56,20 @@ extends Node
 ##               asked for meanwhile comes right after it, a left click held or made meanwhile strikes as soon as
 ##               the move's last blow has landed, and a hero who dies in one falls. With the right click set to
 ##               walk, he walks to the mouse with it and the move is on Q
+##   weapons     every kind of weapon there is: it handles as its card says, its card names its trait and what it does, a
+##               sword stands on its point at rest, and what each trait promises happens when its weapon strikes
 ##   map         the Ash Fortress as the game builds it from its layout: the start, exit sites,
 ##               colliders and lava; lava burns the character and the horde but not on a bridge;
 ##               spawns stay out of walls and lava; an enemy finds its way around the inner wall
+##   camera      the views behind the hero: 10 m back and 4 m above his head, turned the hero walks where it looks and
+##               aims at the enemy ahead, it comes nearer before a wall and never ends up behind one; and a power's key
+##               that stays down uses it once
+##   heights     the corner with heights: the ground is as high as its layout says; the hero walks up the stairs, is held
+##               by a terrace's side, rolls up onto it, falls when he walks over its edge, and dashes across the
+##               broken bridge without touching the lava, while one who falls in burns and walks out again; a
+##               soldier comes up after him by the stairs, a rogue straight up the wall; a heavy blow
+##               throws one over the edge, which hurts it and leaves it lying; a blade doesn't reach two levels down,
+##               and the way to the far bank leads over a bridge
 ##   dev         Dev mode (temporary): the dev save (unlimited gold, cores and skill points; the
 ##               real save comes back untouched), a hero that can't die, then every power at max
 ##               rank on its own key, all keys held for a few seconds, and every kind of weapon in the bag,
@@ -132,7 +146,7 @@ const PAUSE_SHOT_TIME := 30.0
 ## XP that should reach the character level on an escape (the first level needs 400).
 const TEST_RUN_XP := 450
 ## Loadouts for the powers scenario: {power: its form}, with every rule of the tree and a crown (SET_CROWNS).
-## The six sets cover all 22 options of the 11 powers.
+## The nine sets cover the forms of the twelve ordinary powers that go on a key (epics: the epic ones).
 const POWER_SETS := {
 	"A": {"fire_wave": "a", "war_cry": "a", "meteor_rain": "a", "piercing_arrow": "a"},
 	"B": {"fire_wave": "b", "war_cry": "b", "meteor_rain": "b", "piercing_arrow": "b"},
@@ -149,7 +163,7 @@ const POWER_SETS := {
 const SET_CROWNS := {"A": "mountain", "B": "pyre", "C": "windborne", "D": "eye_of_the_storm", "E": "blood_price", "F": "mountain", "G": "pyre",
 		"H": "windborne", "I": "blood_price"}
 ## Dev mode (temporary): how long the dev scenario holds every key.
-const DEV_SECONDS := 6.0
+const DEV_SECONDS := 26.0
 const MAP_SECONDS := 40.0
 ## Scenarios where the test swings at whatever is in reach, like a player would.
 const AUTOFIGHT: Array[String] = ["systems", "death", "early_exit", "final_exit", "timeout", "boss_view", "boss_arena",
@@ -261,6 +275,9 @@ var _storm_strayed := Vector4.ZERO
 var _storm_turned := 0.0
 var _storm_wrong := 0
 var _storm_seen := 0
+var _epics_begun := false
+var _heights_begun := false
+var _camera_begun := false
 var _casts_step := 0
 var _casts_mark := 0.0
 ## storm, casts: those the hero's powers should reach, and those out of their reach.
@@ -279,6 +296,14 @@ var _casts_held := false
 var _casts_way := Vector3.ZERO
 var _casts_wall: StaticBody3D
 var _casts_stepped: Dictionary[int, bool] = {}
+## weapons: the step it's at and since when, and whom the last strike was at.
+var _arms_step := 0
+var _arms_mark := 0.0
+var _arms_kind := 0
+var _arms_taken := 0.0
+## The share of their health those the test has hurt began with.
+var _arms_share := 1.0
+var _arms_enemies: Array[Enemy] = []
 var _special_step := 0
 var _special_mark := 0.0
 var _special_weapon := 0
@@ -298,6 +323,8 @@ var _dev_loadout: Array[String] = []
 var _dev_skills: Array[String] = []
 var _dev_frames := 0
 var _dev_weapons: Array[String] = []
+var _own_weapon: Item
+var _dev_family := ""
 var _dev_fired := {}
 ## fx: the power, its form, the frame folder and the progress.
 var _fx_power := "fire_wave"
@@ -379,6 +406,12 @@ func _ready() -> void:
 	if _scenario == "casts":
 		_open_only(["soul_chain", "piercing_arrow", "blood_bond", "meteor_rain", "shadow_dash"])
 		Profile.loadout.assign(["soul_chain", "piercing_arrow", "blood_bond", "meteor_rain"])
+	if _scenario == "epics":
+		_open_only([_fx_power, "war_cry"])
+		Profile.loadout.assign([_fx_power, "war_cry", "", ""])
+	if _scenario == "weapons":
+		_open_only([])
+		Profile.loadout.assign(["", "", "", ""])
 	if _scenario == "specials":
 		_open_only(["frost_nova"])
 		Profile.loadout.assign(["frost_nova", "", "", ""])
@@ -409,11 +442,11 @@ func _ready() -> void:
 			_screenshot_times = [3.6, 6.2, 12.0, 20.0]
 		"boss_arena":
 			_skip_to_boss(0)
-		"horde", "map":
+		"horde", "map", "heights", "camera":
 			# Only the test's own enemies: no spawns, and the character neither moves nor attacks.
 			Game.spawner.intensity = 0.0
 			_player.set_physics_process(false)
-		"controls", "storm", "casts", "specials":
+		"controls", "storm", "casts", "epics", "specials", "weapons":
 			# Only the test's own skeletons; the test plays the keys and the mouse.
 			Game.spawner.intensity = 0.0
 			# A pause stops the game here too (the test itself runs on).
@@ -468,7 +501,7 @@ func _ready() -> void:
 		_player._recalculate_stats()
 		_player.heal(1000000.0)
 	# Scenarios that check health break the armor first, so hits go straight to health (loot checks the armor).
-	if _scenario in ["horde", "controls", "map", "boss_arena", "elite", "dev"]:
+	if _scenario in ["horde", "controls", "map", "heights", "camera", "boss_arena", "elite", "epics", "dev"]:
 		for piece in _player.armor_pieces():
 			piece.durability = 0.0
 		_player.refresh_equipment()
@@ -546,14 +579,28 @@ func _physics_process(delta: float) -> void:
 			_drive_boss_arena()
 		"map":
 			_drive_map()
+		"camera":
+			if not _camera_begun:
+				_camera_begun = true
+				_run_camera()
+		"heights":
+			if not _heights_begun:
+				_heights_begun = true
+				_run_heights()
 		"controls":
 			_drive_controls()
 		"storm":
 			_drive_storm()
 		"casts":
 			_drive_casts()
+		"epics":
+			if not _epics_begun:
+				_epics_begun = true
+				_run_epics()
 		"specials":
 			_drive_specials()
+		"weapons":
+			_drive_weapons()
 		"fx":
 			_drive_fx()
 		"tour":
@@ -642,8 +689,10 @@ func _time_limit() -> float:
 			return 15.0
 		"storm":
 			return 20.0
-		"casts", "specials":
+		"casts", "epics", "specials", "heights", "camera":
 			return 60.0
+		"weapons":
+			return 30.0
 		"fx":
 			return FX_CAST_TIME + FX_LENGTHS[_fx_power] + FX_CLEANUP + 2.0
 		"tour":
@@ -1186,6 +1235,21 @@ func _check_strikes() -> void:
 			if absf(atan2(landing.x, landing.z)) > deg_to_rad(60.0) or absf(atan2(last.x, last.z)) > deg_to_rad(125.0):
 				behind.append(strike)
 	_expect(behind.is_empty(), "every strike lands in front of the hero and ends before going behind it (not: %s)" % ", ".join(behind))
+	# A chain is one movement: where a strike gives way to the next, his hands are where that one starts.
+	var player := _player.animator.get_node(_player.animator.anim_player) as AnimationPlayer
+	var apart: Array[String] = []
+	for strike: StringName in StrikeMoves.ALL:
+		var next := StringName("%s_%d" % [strike.get_slice("_", 0), strike.get_slice("_", 1).to_int() % 3 + 1])
+		var one := player.get_animation(strike)
+		var other := player.get_animation(next)
+		for track in one.get_track_count():
+			if one.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+				continue
+			var there := one.rotation_track_interpolate(track, float(StrikeMoves.ALL[strike]["next"]))
+			var here := other.rotation_track_interpolate(other.find_track(one.track_get_path(track), Animation.TYPE_ROTATION_3D), 0.0)
+			if there.angle_to(here) > deg_to_rad(12.0):
+				apart.append("%s %s %.0f" % [strike, one.track_get_path(track).get_concatenated_subnames(), rad_to_deg(there.angle_to(here))])
+	_expect(apart.is_empty(), "every strike runs on into the next (not: %s)" % ", ".join(apart.slice(0, 8)))
 
 
 ## storm: one step at a time; each waits for the moment it checks.
@@ -1551,10 +1615,22 @@ func _drive_casts() -> void:
 			if since < 2.0:
 				return
 			_screenshot("meteor_rain")
+			# A blow, a strike asked for and a power asked for: none of them brings his weapon down.
+			var whole := _player.health + _player.armor
+			_player.take_damage(40.0)
+			_expect(_player.is_aloft() and _player.health + _player.armor == whole, "nothing hurts him while he holds his weapon up")
+			_player._swing_asked = Player.SWING_BUFFER
+			_expect(not _player.abilities[2].try_activate(true) and not _player.special.try_activate(true), "his other powers wait until it's down")
 			_casts_step = 22
 		22:
+			if since < rain.duration:
+				return
+			_expect(_player.animator.time_in(&"Call_Up") >= StrikeMoves.CALL_ROUND.x, "his weapon stays up for as long as it rains")
+			_casts_step = 220
+		220:
 			if since < rain.duration + MeteorRainFx.FALL_TIME + 0.3:
 				return
+			_expect(not _player.is_aloft() and _player.animator.time_in(&"Call_Up") < 0.0, "and comes down when it's over")
 			var blow: float = rain.damage * rain.damage_scale()
 			var blows := _casts_near.map(func(enemy: Enemy) -> float: return _taken(enemy) / blow)
 			var sum: float = blows.reduce(func(total: float, some: float) -> float: return total + some, 0.0)
@@ -1633,6 +1709,186 @@ func _cast(slot: int) -> void:
 	_player.abilities[slot].cooldown_left = 0.0
 	Input.action_press(Player.action_for(slot))
 	_casts_mark = _elapsed
+
+
+## One epic power, plain and in each of its forms.
+func _run_epics() -> void:
+	await _ticks(30)
+	for form: String in ["", "a", "b", "c"]:
+		Profile.forms[_fx_power] = form
+		var power := _player._make_ability(_fx_power) as EpicPower
+		_player.abilities[0] = power
+		_casts_start = _player.global_position
+		_player.aim_point = _casts_start + Vector3.FORWARD * 8.0
+		await call("_check_" + _fx_power, power, form)
+		_expect(_player.is_free() and _player._model.position == Vector3.ZERO and _player._model.visible and _player.weapons()[0].material_override == null
+				and _player.modifier(Player.Modifier.SUFFERED) == 1.0, "%s %s: the hero is himself again" % [_fx_power, form])
+		_clear_casts()
+		await _ticks(20)
+		_move_player(_casts_start)
+	_finish("%s and its three forms checked" % SkillLibrary.title(_fx_power))
+
+
+func _ticks(count: int) -> void:
+	for i in count:
+		await get_tree().physics_frame
+
+
+## Presses the epic power's key; after seconds, something strikes at the hero, which mustn't hurt him.
+func _cast_epic(struck_after: float) -> void:
+	_cast(0)
+	await _ticks(2)
+	_let_go(0)
+	await _ticks(int(struck_after * 60.0))
+	var health := _player.health
+	_player.take_damage(50.0)
+	_expect(_player.health == health, "%s: nothing hurts him meanwhile" % _fx_power)
+
+
+func _is_near(value: float, wanted: float) -> bool:
+	return absf(value - wanted) <= wanted * 0.01
+
+
+func _check_nightfall(power: EpicPower, form: String) -> void:
+	var length: float = power.length
+	for away: float in [3.0, 7.0, length - 1.0]:
+		_casts_near.append(_ice(away, 0.0))
+	_casts_far = [_ice(4.0, 90.0), _ice(5.0, 180.0), _ice(length + 4.0, 0.0)]
+	if form == "b":
+		_casts_near.append(_ice(6.0, 24.0))
+	if form == "c":
+		for enemy in _casts_near:
+			enemy.health = 1.0
+		_player.health -= 100.0
+	var before := _player.health
+	await _cast_epic(0.5)
+	_expect(_player.model_height() > 3.0 and _player.is_taken(), "nightfall %s: he hangs in the air" % form)
+	await _ticks(90)
+	var blow: float = power.damage * power.damage_scale() * (1.0 + power.back_share if form == "a" else 1.0)
+	print("Nightfall %s: %s of %.0f; he went %.1f m" % [form, _casts_near.map(_taken), blow, _player.global_position.distance_to(_casts_start)])
+	if form == "c":
+		_expect(_casts_near.all(func(enemy: Enemy) -> bool: return not enemy.is_alive) and is_equal_approx(_player.health, before + 9.0), "Reaping: three fall and each gives him 3 health")
+	else:
+		_expect(_casts_near.all(func(enemy: Enemy) -> bool: return _is_near(_taken(enemy), blow) and enemy.is_down()), "nightfall %s: everyone in the way takes %.0f and falls" % [form, blow])
+	_expect(_casts_far.all(func(enemy: Enemy) -> bool: return _taken(enemy) == 0.0), "nightfall %s: nobody else is hurt" % form)
+	_expect((_player.global_position.distance_to(_casts_start) < 0.7) == (form == "a"), "nightfall %s: he ends where he should" % form)
+
+
+func _check_wake_the_giant(power: EpicPower, form: String) -> void:
+	# Out of the sword's reach, but not of the giant's.
+	_casts_near = [_ice(5.0, 0.0), _ice(5.6, 15.0)]
+	_casts_far = [_ice(5.0, 180.0), _ice(15.0, 0.0)]
+	_cast(0)
+	await _ticks(2)
+	_let_go(0)
+	await _ticks(60)
+	var health := _player.health
+	_player.take_damage(1000.0)
+	var suffered := health - _player.health
+	_expect(_is_near(suffered, 1000.0 * (1.0 - _player.damage_reduction) * (0.5 if form == "c" else 1.0)), "wake_the_giant %s: he suffers what he should (%.0f)" % [form, suffered])
+	_hold_attack(true)
+	var fell := false
+	for i in 110:
+		await _ticks(1)
+		fell = fell or _casts_near[0].is_down()
+	_hold_attack(false)
+	await _ticks(40)
+	var least: float = (power.damage * 2.0 + power.finisher_damage) * power.damage_scale()
+	print("Wake the Giant %s: %s, at least %.0f" % [form, _casts_near.map(_taken), least])
+	_expect(_taken(_casts_near[0]) >= least * 0.99, "wake_the_giant %s: the giant strikes every strike of the chain" % form)
+	_expect(fell == (form == "b"), "wake_the_giant %s: only Earthshaker's finisher knocks them down" % form)
+	_expect(_casts_far.all(func(enemy: Enemy) -> bool: return _taken(enemy) == 0.0), "wake_the_giant %s: nobody else is hurt" % form)
+	_expect(is_equal_approx(power.lasting().y, 12.0 if form == "a" else 8.0), "wake_the_giant %s: he stays as long as he should" % form)
+	await _ticks(int(power.lasting().x * 60.0) + 40)
+	_expect(power.lasting().x <= 0.0 and not power._giant.is_up(), "wake_the_giant %s: he's gone" % form)
+
+
+func _check_lindworm(power: EpicPower, form: String) -> void:
+	_casts_near = [_ice(8.0, 0.0), _ice(8.0, -10.0)]
+	_casts_far = [_ice(8.0, 180.0), _ice(10.0, -100.0)]
+	if form == "a":
+		# Most of them stand elsewhere, and there it goes next.
+		for degrees: float in [80.0, 90.0, 100.0]:
+			_casts_far.append(_ice(9.0, degrees))
+	await _cast_epic(0.4)
+	await _ticks(100)
+	var blow: float = power.damage * power.damage_scale() * (2.0 * power.twin_share if form == "c" else 1.0)
+	print("Lindworm %s: %s of %.0f" % [form, _casts_near.map(_taken), blow])
+	_expect(_casts_near.all(func(enemy: Enemy) -> bool: return _taken(enemy) >= blow * 0.99 and _taken(enemy) < blow * 1.5 and enemy.is_burning()),
+			"lindworm %s: those it dives at take %.0f and burn" % [form, blow])
+	_expect(_casts_far.slice(0, 2).all(func(enemy: Enemy) -> bool: return _taken(enemy) == 0.0), "lindworm %s: nobody else is hurt" % form)
+	var before := _taken(_casts_near[0])
+	await _ticks(300)
+	var later := _taken(_casts_near[0]) - before
+	if form == "a":
+		_expect(_casts_far.slice(2).all(func(enemy: Enemy) -> bool: return _taken(enemy) >= blow * power.hungry_share * 0.99), "Hungry: it dives once more, where most of them stand")
+	_expect((later > power.wake_dps * power.damage_scale() * 4.0) == (form == "b"), "lindworm %s: only Molten Wake leaves lava behind (%.0f)" % [form, later])
+
+
+func _check_living_lightning(power: EpicPower, form: String) -> void:
+	var count := 14 if form == "a" else 10
+	for i in count:
+		_casts_near.append(_ice([3.5, 5.5][i % 2], 360.0 * i / count))
+	_casts_far = [_ice(13.0, 40.0)]
+	var edge := _ice(9.4, 185.0)
+	_casts_far.append(edge)
+	power.reach = 7.0
+	if form == "a":
+		for enemy in _casts_near:
+			enemy.health = 1.0
+	await _cast_epic(0.6)
+	var stunned := _casts_near.filter(func(enemy: Enemy) -> bool: return enemy._hold == Enemy.Hold.STUN).size()
+	_expect(_player.is_taken() and _player.global_position.distance_to(_casts_start) < 0.05, "living_lightning %s: his body stays where it was" % form)
+	await _ticks(170)
+	var leap: float = power.damage * power.damage_scale()
+	var last: float = power.final_damage * power.damage_scale()
+	var leapt := _casts_near.filter(func(enemy: Enemy) -> bool: return _is_near(_taken(enemy), leap + last)).size()
+	print("Living Lightning %s: %d leaps, %d of %d leapt through, %d stunned early on, the edge took %.0f" % [form, power._done, leapt, count, stunned, _taken(edge)])
+	if form == "a":
+		_expect(power._done == 14 and _casts_near.all(func(enemy: Enemy) -> bool: return not enemy.is_alive), "Wildfire Bolt: every one it kills adds a leap (%d)" % power._done)
+	else:
+		_expect(power._done == 8 and leapt == 8 and _casts_near.all(func(enemy: Enemy) -> bool: return _taken(enemy) >= last * 0.99 and enemy.is_down()),
+				"living_lightning %s: eight are leapt through and all of them thrown down (%d)" % [form, leapt])
+	_expect((_taken(edge) > 0.0) == (form == "b") and _taken(_casts_far[0]) == 0.0, "living_lightning %s: only Thunderclap reaches farther" % form)
+	_expect((stunned > 0) == (form == "c"), "living_lightning %s: only Numbing Touch stuns" % form)
+
+
+func _check_stolen_time(power: EpicPower, form: String) -> void:
+	# First with nobody there to strike.
+	await _cast_epic(0.35)
+	_expect(Game.still != null, "stolen_time %s: time stands still" % form)
+	await _ticks(int(power.lasting().x * 60.0) + 20)
+	_expect(Game.still == null and Game.spawner.can_process(), "stolen_time %s: it goes on when nobody was struck" % form)
+	_casts_near = [_ice(1.8, 0.0), _ice(1.9, 30.0)]
+	# One that would walk up to him.
+	var walker := _ice(9.0, 180.0)
+	walker.thaw()
+	_casts_far = [walker]
+	await _cast_epic(0.35)
+	var clock := Game.run_time
+	var stood := walker.global_position
+	_expect(Game.still != null and is_equal_approx(_player.modifier(Player.Modifier.COOLDOWN_RATE), 3.0 if form == "c" else 1.0), "stolen_time %s: time stands still" % form)
+	_hold_attack(true)
+	await _ticks(150)
+	_hold_attack(false)
+	_expect(_casts_near.all(func(enemy: Enemy) -> bool: return _taken(enemy) == 0.0), "stolen_time %s: nobody feels a blow yet" % form)
+	_expect(Game.run_time == clock and walker.global_position == stood, "stolen_time %s: neither the clock nor the horde moves" % form)
+	_expect(is_equal_approx(power.lasting().y, 5.5 if form == "a" else 4.0), "stolen_time %s: it lasts as long as it should" % form)
+	await _ticks(30)
+	var blows: StillTime.Blows = Game.still._waiting.get(_casts_near[0])
+	var waiting := blows.amount * (1.0 + minf(0.05 * blows.count, 0.5) if form == "b" else 1.0)
+	# He walks right through them.
+	_player.aim_point = _casts_start + Vector3.FORWARD * 8.0
+	Input.action_press("move_up")
+	await _ticks(30)
+	Input.action_release("move_up")
+	_expect(_player.global_position.z < _casts_near[0].global_position.z, "stolen_time %s: he walks right through them" % form)
+	await _ticks(int(power.lasting().x * 60.0) + 20)
+	print("Stolen Time %s: %d blows waited, worth %.0f; it took %.0f" % [form, blows.count, waiting, _taken(_casts_near[0])])
+	_expect(Game.still == null and blows.count >= 3 and _is_near(_taken(_casts_near[0]), waiting), "stolen_time %s: then all of them land at once" % form)
+	await _ticks(60)
+	_expect(Game.run_time > clock and walker.global_position != stood and Game.spawner.can_process() and Game.director.can_process()
+			and _player.modifier(Player.Modifier.COOLDOWN_RATE) == 1.0, "stolen_time %s: and everything goes on" % form)
 
 
 func _let_go(slot: int) -> void:
@@ -1716,9 +1972,239 @@ func _check_dash_stops(how: String) -> void:
 	_expect(gap > -0.02 and gap < 0.15 and _casts_strayed < 0.05 and not _player.is_dashing(), "a dash %s stops in front of it and doesn't slide off" % how)
 
 
+## weapons: what can be seen at once first, then what a trait does a moment after its strike.
+func _drive_weapons() -> void:
+	var since := _elapsed - _arms_mark
+	match _arms_step:
+		0:
+			if _elapsed < 0.5:
+				return
+			for slot in Item.SLOTS:
+				Profile.wear(slot, null)
+			_check_weapon_cards()
+			_check_traits()
+			_arms_mark = _elapsed
+			_arms_step = 1
+		1:
+			# A wound goes on hurting, and no more than it says.
+			var base: String = ["Flamberge", "Fangs"][_arms_kind]
+			if _arms_enemies.is_empty():
+				_arms_enemies = _strike_with(base, [2.0])
+				_arms_taken = _taken(_arms_enemies[0])
+				_arms_mark = _elapsed
+				return
+			var kind: Dictionary = WeaponLibrary.KINDS[base]
+			if since < float(kind["seconds"]) + 0.6:
+				return
+			var bled := _taken(_arms_enemies[0]) - _arms_taken
+			_expect(absf(bled - float(kind["wound"]) * float(kind["seconds"])) < float(kind["wound"]) * 0.55 and not _arms_enemies[0].is_wounded(),
+					"%s: the wound goes on for %s s (it did %.1f)" % [base, kind["seconds"], bled])
+			_clear_arms()
+			_arms_kind += 1
+			if _arms_kind == 2:
+				_arms_step = 2
+		2:
+			# The finisher's wave goes on to those out of reach; many strikes, and some land twice; many deaths, and some
+			# send a soul.
+			_arms_enemies = _strike_with("Crescents", [2.0, 6.0], true)
+			_arms_mark = _elapsed
+			_arms_step = 3
+		3:
+			if since < 0.8:
+				return
+			_expect(_taken(_arms_enemies[1]) > 0.0, "Crescents: the wave reaches those the axes don't")
+			_clear_arms()
+			_arms_enemies = _strike_with("Twinbits", [2.0])
+			_arms_taken = _taken(_arms_enemies[0])
+			for i in 35:
+				_player._land_strike()
+			# (So many blows at once would throw it as far as the lava.)
+			_arms_enemies[0]._knockback = Vector3.ZERO
+			_arms_mark = _elapsed
+			_arms_step = 4
+		4:
+			if since < 0.4:
+				return
+			var strikes := _taken(_arms_enemies[0]) / _arms_taken
+			_expect(strikes > 36.5 and strikes < 36.0 + 22.0, "Twinbits: some strikes land twice (36 did the damage of %.1f)" % strikes)
+			_clear_arms()
+			_arms_enemies = _strike_with("Warscythe", [5.0])
+			for i in 35:
+				_player.rules.fallen(_arms_enemies[0], Enemy.Element.STEEL)
+			_arms_mark = _elapsed
+			_arms_step = 5
+		5:
+			if since < 1.6:
+				return
+			_expect(_taken(_arms_enemies[0]) > 0.0, "Warscythe: the souls of the dead strike others")
+			_clear_arms()
+			_expect(not _player._modifiers[Player.Modifier.ATTACK_SPEED].has(WeaponTrait.SOURCE), "nothing a trait lent the hero is left without its weapon")
+			_finish("Weapon checks done")
+
+
+func _clear_arms() -> void:
+	for enemy in _arms_enemies:
+		if enemy.is_alive:
+			enemy.vanish(false)
+	_arms_enemies.clear()
+
+
+## Every kind handles as its card says, and the card can be shown, alone and beside another.
+func _check_weapon_cards() -> void:
+	var wrong: Array[String] = []
+	var traits := {}
+	var floor_point := INF
+	for base: String in ItemGenerator.BASES["weapon"]:
+		var kind: Dictionary = WeaponLibrary.KINDS.get(base, {})
+		if kind.is_empty() or not WeaponLibrary.FAMILIES.has(kind["family"]) or not ResourceLoader.exists(Item.PORTRAIT_PATH % base.to_lower()):
+			wrong.append(base)
+			continue
+		_wear_weapon(base)
+		var worn: Item = Profile.equipped["weapon"]
+		var figures := WeaponLibrary.figures(worn)
+		var text := WeaponLibrary.trait_text(base)
+		traits[WeaponLibrary.trait_title(base)] = true
+		_player._attack_timer = 0.0
+		_player._chain_left = 0.0
+		_player.swing(Vector3.FORWARD)
+		if text.contains("{") or not is_equal_approx(_player.swing_reach(), figures["reach"]) \
+				or not is_equal_approx(_player._attack_timer, Player.CHAIN_TIME[0] * WeaponLibrary.INTERVAL / float(kind["speed"])) \
+				or not is_equal_approx(_player.strike_damage() * (Player.CHAIN_DAMAGE[0] * 2.0 + Player.CHAIN_DAMAGE[2]) / 3.0, figures["damage"]):
+			wrong.append("%s's numbers" % base)
+		_player._blow_in = -1.0
+		var rare := ItemGenerator.roll(Item.Rarity.RARE, "weapon", base)
+		for against: Item in [null, worn]:
+			var card := UiKit.item_card(rare, 72.0, 296.0, against)
+			var said := card.find_children("*", "Label", true, false).map(func(line: Label) -> String: return line.text)
+			if not said.has(text) or not said.has(WeaponLibrary.trait_title(base)):
+				wrong.append("%s's card" % base)
+			card.free()
+		if kind["family"] == "Sword":
+			var point := PropLook.item_mesh(base).get_aabb().end.y + HeroLook.rest_hold(base).y
+			floor_point = point if floor_point == INF else floor_point
+			if absf(point - floor_point) > 0.001:
+				wrong.append("%s's point at rest" % base)
+	_expect(wrong.is_empty(), "every kind of weapon handles as its card says (wrong: %s)" % ", ".join(wrong))
+	_expect(traits.size() == WeaponLibrary.KINDS.size() and WeaponLibrary.KINDS.size() == ItemGenerator.BASES["weapon"].size(),
+			"every kind of weapon has a trait of its own (%d)" % traits.size())
+
+
+## Takes up that weapon and lands a strike of the chain on enemies so far (m) north of the hero, all in a line; they
+## stand there still. ready: what to do with them before.
+func _strike_with(base: String, spots: Array, finisher := false, ready := Callable()) -> Array[Enemy]:
+	_wear_weapon(base)
+	var enemies: Array[Enemy] = []
+	for i in spots.size():
+		enemies.append(_spawn_test_enemy(Game.spawner.enemy_types[0], _player.global_position + Vector3(0.02 * i, 0.0, -float(spots[i]))))
+	if ready.is_valid():
+		ready.call(enemies)
+	_player._blow = StrikeMoves.ALL[StringName("%s_1" % WeaponLibrary.family(base))]
+	_player._blow_direction = Vector3.FORWARD
+	_player._blow_finisher = finisher
+	_player._land_strike()
+	return enemies
+
+
+## What a strike with that weapon takes from the first of them.
+func _strike_takes(base: String, spots: Array, finisher := false, ready := Callable()) -> float:
+	var enemies := _strike_with(base, spots, finisher, ready)
+	var taken := _taken(enemies[0]) if not ready.is_valid() else enemies[0].max_health * _arms_share - enemies[0].health
+	for enemy in enemies:
+		enemy.vanish(false)
+	return taken
+
+
+func _expect_times(what: String, more: float, less: float, times: float) -> void:
+	_expect(less > 0.0 and absf(more / less - times) < 0.01, "%s: %.2f times the damage (it was %.2f)" % [what, times, more / maxf(less, 0.001)])
+
+
+func _check_traits() -> void:
+	var share := func(base: String) -> float: return WeaponLibrary.KINDS[base]["share"]
+	var chain := Player.CHAIN_DAMAGE[2] / Player.CHAIN_DAMAGE[0]
+	_wear_weapon("Broadsword")
+	var slower := _player.special.cooldown_duration()
+	_wear_weapon("Sword")
+	_expect(is_equal_approx(slower - _player.special.cooldown_duration(), 1.5), "Sword: the special move is ready sooner")
+	_expect_times("Broadsword, five hit", _strike_takes("Broadsword", [2.0, 2.1, 2.2, 2.3, 2.4]), _strike_takes("Broadsword", [2.0]), 1.25 / 1.05)
+	_expect_times("Falchion, third strike", _strike_takes("Falchion", [2.0], true), _strike_takes("Falchion", [2.0]), chain * (1.0 + share.call("Falchion")))
+	_expect_times("Estoc, one enemy", _strike_takes("Estoc", [2.0]), _strike_takes("Estoc", [2.0, 2.2]), 1.0 + share.call("Estoc"))
+	_expect_times("Pike, far away", _strike_takes("Pike", [3.6]), _strike_takes("Pike", [2.0]), 1.0 + share.call("Pike"))
+	_arms_share = 0.4
+	var hurt := func(enemies: Array[Enemy]) -> void: enemies[0].health = enemies[0].max_health * 0.4
+	_expect_times("Headsman, half dead", _strike_takes("Headsman", [2.0], false, hurt), _strike_takes("Headsman", [2.0]), 1.0 + share.call("Headsman"))
+	_expect_times("Seaxes, unhurt", _strike_takes("Seaxes", [2.0]), _strike_takes("Seaxes", [2.0], false, hurt), 1.0 + share.call("Seaxes"))
+
+	# One strike after another.
+	for base: String in ["Kukris", "Cleavers", "Stilettos"]:
+		var enemy := _strike_with(base, [2.0])[0]
+		var first := _taken(enemy)
+		var second := 0.0
+		var hardest := 0.0
+		for i in 80:
+			var before := enemy.health
+			_player._land_strike()
+			second = before - enemy.health if i == 0 else second
+			hardest = maxf(hardest, before - enemy.health)
+		match base:
+			"Kukris":
+				_expect_times("Kukris, the next strike", second, first, 1.0 + share.call(base))
+				_expect_times("Kukris, the last one", hardest, first, 1.0 + float(WeaponLibrary.KINDS[base]["most"]))
+			"Cleavers":
+				_expect_times("Cleavers, hacked open", second, first, 1.0 + share.call(base))
+			"Stilettos":
+				var least := first if first < hardest * 0.5 else first / 3.0
+				_expect_times("Stilettos, between the ribs", hardest, least if hardest > first * 1.5 else first / 3.0, 3.0)
+		enemy.vanish(false)
+
+	_wear_weapon("Crowbills")
+	var stalker := Game.spawner.spawn_elite(Game.spawner.elite_types[0], _player.global_position + Vector3.FORWARD * 6.0)
+	_expect(is_equal_approx(_player.rules._weapon.toward(stalker), 1.0 + share.call("Crowbills")), "Crowbills: stalkers take more")
+	stalker.vanish(false)
+
+	for base: String in ["Axes", "Trident", "Halberd", "Spear", "Greatsword"]:
+		var enemy := _strike_with(base, [2.0])[0]
+		var before := enemy.is_held() or enemy.is_down()
+		_player._blow_finisher = true
+		_player._land_strike()
+		match base:
+			"Axes", "Trident":
+				_expect(not before and enemy.is_held(), "%s: the third strike holds them" % base)
+			"Halberd":
+				_expect(not before and enemy.is_down(), "Halberd: the third strike knocks them down")
+			"Spear":
+				_expect(is_equal_approx(enemy.pace(), 1.0 - share.call(base)), "Spear: those hit walk slower")
+			"Greatsword":
+				_expect(_player.rules.strikes_heavy(), "Greatsword: every strike is a heavy one")
+		enemy.vanish(false)
+
+	_wear_weapon("Hatchets")
+	_expect(is_equal_approx(_player.modifier(Player.Modifier.MOVE_SPEED), 1.0 + share.call("Hatchets")), "Hatchets: he walks faster")
+	_wear_weapon("Daggers")
+	_expect(is_equal_approx(_player.modifier(Player.Modifier.MOVE_SPEED), 1.0), "and no longer without them")
+	_player.special.cooldown_left = 5.0
+	_strike_takes("Daggers", [2.0])
+	_expect(is_equal_approx(_player.special.cooldown_left, 4.85), "Daggers: a strike brings the special move nearer")
+	_player.special.cooldown_left = 0.0
+
+	var dead := _strike_with("Saber", [2.0])[0]
+	for i in 7:
+		_player.rules.fallen(dead, Enemy.Element.STEEL)
+	_expect(is_equal_approx(_player.modifier(Player.Modifier.ATTACK_SPEED), 1.0 + share.call("Saber") * 5.0), "Saber: kills make him faster, five times over at most")
+	_wear_weapon("Sickles")
+	_player.health = _player.max_health - 10.0
+	_player.rules.fallen(dead, Enemy.Element.STEEL)
+	_expect(is_equal_approx(_player.health, _player.max_health - 9.0), "Sickles: a kill gives health")
+	_player.health = _player.max_health
+	dead.vanish(false)
+	_wear_weapon("Glaive")
+	_expect(is_equal_approx(_player.modifier(Player.Modifier.ATTACK_SPEED), 1.0), "a trait's speed goes with its weapon")
+	_player.rules.set_off(0.3)
+	_expect(is_equal_approx(_player.modifier(Player.Modifier.ATTACK_SPEED), 1.0 + share.call("Glaive")), "Glaive: he strikes faster after a roll")
+
+
 func _wear_weapon(base: String) -> void:
-	var weapon := ItemGenerator.roll(Item.Rarity.COMMON, "weapon")
-	weapon.base = base
+	var weapon := ItemGenerator.roll(Item.Rarity.COMMON, "weapon", base)
+	weapon.affixes.clear()
 	Profile.wear("weapon", weapon)
 	_player.refresh_equipment()
 
@@ -1727,7 +2213,7 @@ func _wear_weapon(base: String) -> void:
 func _expect_whole(weapon: String, when: String) -> void:
 	var held := _player.weapons()
 	var left := _player.find_children("*", "ChainBlade", true, false).filter(func(chain: Node) -> bool: return not chain.is_queued_for_deletion())
-	_expect(held[0].visible and held[0].mesh == PropLook.item_mesh(weapon) and held[1].visible == (weapon in HeroLook.PAIRED) and left.is_empty(),
+	_expect(held[0].visible and held[0].mesh == PropLook.item_mesh(weapon) and held[1].visible == WeaponLibrary.is_pair(weapon) and left.is_empty(),
 			"%s the %s is whole in his hand" % [when, weapon])
 
 
@@ -1741,8 +2227,8 @@ func _drive_specials() -> void:
 		0:
 			if _elapsed < 0.5:
 				return
-			_expect(kinds.size() == ItemGenerator.BASES.weapon.size() and kinds.all(func(kind: String) -> bool: return kind in ItemGenerator.BASES.weapon),
-					"every kind of weapon has a special move")
+			_expect(kinds.size() == WeaponLibrary.FAMILIES.size() and kinds.all(func(kind: String) -> bool: return WeaponLibrary.FAMILIES.has(kind)),
+					"every family of weapons has a special move")
 			_begin_special(kinds[_special_weapon])
 			_special_step = 1
 		1:
@@ -1793,7 +2279,7 @@ func _drive_specials() -> void:
 				return
 			Input.action_release(Player.DODGE_ACTION)
 			_expect(_player.is_dashing() and not _player.is_in_move(), "a roll breaks %s off" % _player.special.display_name)
-			_expect_unharmed(kinds[_special_weapon], "after a roll broke its move off")
+			_expect_unharmed(WeaponLibrary.plain(kinds[_special_weapon]), "after a roll broke its move off")
 			if since < 0.7:
 				_special_weapon += 1
 				_special_mark = _elapsed
@@ -1824,9 +2310,9 @@ func _drive_specials() -> void:
 			_click(MOUSE_BUTTON_RIGHT, false)
 			if since < 0.48:
 				return
-			var left := _player.special.cooldown_ratio()
-			_wear_weapon("Axe")
-			_expect(not _player.is_in_move() and _player.special.weapon == "Axe" and absf(_player.special.cooldown_ratio() - left) < 0.02 and left > 0.8,
+			var left := _player.special.cooldown_left
+			_wear_weapon("Axes")
+			_expect(not _player.is_in_move() and _player.special.weapon == "Axe" and is_equal_approx(_player.special.cooldown_left, left) and left > 3.0,
 					"another weapon brings its own special move, no sooner ready")
 			_expect(_main.hud._special.ability == _player.special and _main.hud._slots.all(func(slot: Object) -> bool: return is_instance_valid(slot.ability)),
 					"the HUD's middle slot shows the move of the weapon in hand")
@@ -1835,7 +2321,7 @@ func _drive_specials() -> void:
 		10:
 			if since < 0.2:
 				return
-			_expect_unharmed("Axe", "worn in the middle of the sword's move")
+			_expect_unharmed("Axes", "worn in the middle of the sword's move")
 			# The right click walks now, and Q does the move.
 			for enemy in _special_around:
 				enemy.vanish(false)
@@ -1930,7 +2416,7 @@ func _expect_strike_after(since: float, what: String) -> bool:
 
 ## Wears that weapon, puts SPECIALS' enemies round the hero, held in ice, and clicks the right mouse button.
 func _begin_special(kind: String) -> void:
-	_wear_weapon(kind)
+	_wear_weapon(WeaponLibrary.plain(kind))
 	for enemy in _special_around:
 		enemy.vanish(false)
 	_special_around.clear()
@@ -1941,6 +2427,9 @@ func _begin_special(kind: String) -> void:
 		_special_held.assign(_player.weapons().map(func(mesh: MeshInstance3D) -> Transform3D: return mesh.transform))
 	_special_blow = _player.strike_damage()
 	_special_seen = 0
+	if "stun_share" in _player.special:
+		# (Half of those the axes strike, by chance: here, all of them.)
+		_player.special.stun_share = 1.0
 	_player.special.cooldown_left = 0.0
 	_click(MOUSE_BUTTON_RIGHT, true)
 	_special_mark = _elapsed
@@ -1963,8 +2452,8 @@ func _check_special(kind: String) -> void:
 	_expect(stunned >= int(expected["stunned"]) and (stunned == 0 or int(expected["stunned"]) > 0), "%s stuns its share of them" % _player.special.display_name)
 	var ahead: Vector2 = expected["ahead"]
 	_expect(gone.z >= ahead.x and gone.z <= ahead.y and absf(gone.x) < 0.1, "%s takes the hero as far as it should" % _player.special.display_name)
-	_expect(_special_seen > 40 and _player.special.cooldown_left > 3.0, "%s takes its time and then has to cool down" % _player.special.display_name)
-	_expect_unharmed(kind, "after its move")
+	_expect(_special_seen > 40 and _player.special.cooldown_left > _player.special.cooldown_duration() * 0.5, "%s takes its time and then has to cool down" % _player.special.display_name)
+	_expect_unharmed(WeaponLibrary.plain(kind), "after its move")
 
 
 ## The hero holds the weapon he wears the way he did before, and nothing is left of a move's chains and ghosts.
@@ -2002,9 +2491,10 @@ func _check_bar() -> void:
 			for i in range(1, side.size()):
 				stepped = stepped and side[i].position.x >= side[i - 1].end.x and side[i].size.x <= side[i - 1].size.x \
 						and absf(side[i].end.y - side[0].end.y) < 1.0
-			_expect(stepped and side[-1].end.x < screen.x * 0.55, "%s comes down in steps on the %s" % [kind, "left" if side == left else "right"])
+			_expect(stepped and side[-1].end.x < screen.x * (0.65 if every_power else 0.35), "%s comes down in steps on the %s" % [kind, "left" if side == left else "right"])
+		_expect(left[-1].end.x + right[-1].end.x < screen.x * 0.95, "%s leaves a gap between its pieces" % kind)
 		if not every_power:
-			_expect(absf(left[-1].end.x - right[-1].end.x) < 4.0 and left[-1].end.x < screen.x * 0.35, "both pieces of the bar are as long")
+			_expect(absf(left[-1].end.x - right[-1].end.x) < 4.0, "both pieces of the bar are as long")
 		bar.free()
 	_expect(_main.hud._bar.power_count() == Player.ABILITY_ACTIONS.size(), "the bar has a slot for every power key")
 
@@ -2086,11 +2576,11 @@ func _check_worn_looks() -> void:
 		weapon.base = base
 		Profile.wear("weapon", weapon)
 		_player.refresh_equipment()
-		if scabbard == null or scabbard.visible != (base == "Sword"):
+		if scabbard == null or scabbard.visible != WeaponLibrary.KINDS[base].has("scabbard"):
 			bare.append(base)
 	Profile.wear("weapon", kept_weapon)
 	_player.refresh_equipment()
-	_expect(bare.is_empty(), "the scabbard hangs at the hip with a sword in hand and no other weapon (wrong: %s)" % ", ".join(bare))
+	_expect(bare.is_empty(), "the scabbard hangs at the hip with a sword that has one and no other weapon (wrong: %s)" % ", ".join(bare))
 	var cloth := body.find_child("Cloth", true, false) as HeroCloth
 	var chains := 0
 	var skeleton := body.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
@@ -2279,7 +2769,7 @@ func _drive_loot() -> void:
 					var lines := _inventory.tooltip_text_lines()
 					_expect(lines.has(_loot_spare.title) and lines.has("Compared with %s" % _loot_item.title),
 							"hovering an item in the bag compares it with the one worn")
-					_expect(_inventory._tooltip.size.y < 500.0, "the tooltip is only as tall as what it says (%d px)" % _inventory._tooltip.size.y)
+					_expect(_inventory._tooltip.size.y < 660.0, "the tooltip is only as tall as what it says (%d px)" % _inventory._tooltip.size.y)
 					var right := InputEventMouseButton.new()
 					right.button_index = MOUSE_BUTTON_RIGHT
 					right.pressed = true
@@ -2548,7 +3038,10 @@ func _check_map_layout() -> void:
 	var data: Dictionary = map.layout.data
 	_expect(_player.global_position.distance_to(map.start) < 0.01, "the character starts at the map's start")
 	_expect(map.exits.size() == (data["exits"] as Array).size() and map.exits.size() >= 3, "the map has its exit sites")
-	_expect(map.get_node("Colliders").get_child_count() == (data["colliders"] as Array).size(), "every collider of the layout was built")
+	var solids := map.get_node("Colliders").get_children()
+	var ledges := solids.filter(func(body: StaticBody3D) -> bool: return body.collision_layer == GroundField.LEDGE_LAYER)
+	_expect(solids.size() - ledges.size() == (data["colliders"] as Array).size(), "every collider of the layout was built")
+	_expect(ledges.size() == map.ground.ledges().size() and not ledges.is_empty(), "and the sides of every terrace, stairs and bridge")
 	_expect(is_equal_approx(Game.spawner.arena_half_size, map.playable_half_size), "the spawner keeps inside the map's walls")
 	print("Map: %d colliders, %d lava cells, %d exit sites" % [(data["colliders"] as Array).size(), map.lava.cell_count(), map.exits.size()])
 	_expect(map.lava.cell_count() > 1000, "the lava field was painted")
@@ -2568,6 +3061,212 @@ func _check_map_layout() -> void:
 				or absf(point.z) > map.playable_half_size):
 			bad += 1
 	_expect(bad == 0, "spawn points stay out of walls and lava (%d of 200 are not)" % bad)
+
+
+## camera: one after the other, on the open ground where the run begins.
+func _run_camera() -> void:
+	var rig := Game.camera_rig
+	_player.set_physics_process(true)
+	_expect(rig.view == CameraRig.View.ABOVE and not rig.is_turned(), "a run is seen from above unless dev mode says otherwise")
+	for view: CameraRig.View in [CameraRig.View.BEHIND, CameraRig.View.BEHIND_STILL]:
+		_player.put_at(Game.map.start)
+		rig.take_view(view)
+		await _ticks(20)
+		var off: Vector3 = rig.camera.global_position - (_player.global_position + Vector3.UP * CameraRig.HEAD)
+		_expect(off.distance_to(Vector3(0.0, CameraRig.UP, CameraRig.BACK)) < 0.1, "it stands 10 m behind him and 4 m above his head (%s)" % off)
+		_expect(rig.camera.is_position_in_frustum(_player.global_position) and rig.camera.is_position_in_frustum(_player.global_position + Vector3.BACK * 3.0),
+				"his feet and the ground 3 m behind him are in the picture")
+	rig.take_view(CameraRig.View.BEHIND)
+	rig._yaw = PI / 2.0
+	await _ticks(10)
+	var from := _player.global_position
+	Input.action_press("move_up")
+	await _ticks(30)
+	Input.action_release("move_up")
+	var went := _player.global_position - from
+	_expect(went.x < -2.0 and absf(went.z) < 0.3, "turned to the west, W walks west (%s)" % went)
+	# One ahead of him a little to the side, one nearer but beside him.
+	_player.put_at(Game.map.start)
+	var ahead := _spawn_test_enemy(Game.spawner.enemy_types[0], _player.global_position + Vector3(-4.0, 0.0, 0.9))
+	var beside := _spawn_test_enemy(Game.spawner.enemy_types[0], _player.global_position + Vector3(0.0, 0.0, 2.5))
+	for enemy: Enemy in [ahead, beside]:
+		enemy.freeze(20.0)
+	await _ticks(5)
+	var spot := _player.global_position + Vector3.LEFT * 4.4
+	_expect(rig.aim_at(spot).distance_to(ahead.global_position) < 0.01, "he aims at the enemy the camera looks at")
+	ahead.vanish(false)
+	await _ticks(2)
+	_expect(rig.aim_at(spot) == spot, "with nobody ahead he aims where it looks, not at the one beside him")
+	beside.vanish(false)
+	# His back to every wall there is near the start: the camera is never on its other side.
+	var nearer := 0
+	var space := _player.get_world_3d().direct_space_state
+	for i in 16:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0)
+		var head := Game.map.start + Vector3.UP * CameraRig.HEAD
+		var ray := PhysicsRayQueryParameters3D.create(head, head + way * 60.0, 1)
+		var hit := space.intersect_ray(ray)
+		if hit.is_empty():
+			continue
+		_player.put_at(Game.on_ground((hit["position"] as Vector3) - way * 1.5))
+		rig._yaw = atan2(way.x, way.z)
+		rig.snap_to_target()
+		await _ticks(6)
+		var eye := rig.camera.global_position
+		var chest := _player.global_position + Vector3.UP * CameraRig.HEAD
+		_expect(space.intersect_ray(PhysicsRayQueryParameters3D.create(chest, eye, 1)).is_empty(), "nothing stands between him and the camera (%d)" % i)
+		nearer += int(chest.distance_to(eye) < 9.0)
+	_expect(nearer > 0, "close to a wall behind him it comes nearer (%d of 16)" % nearer)
+	# A power's key that stays down.
+	rig.take_view(CameraRig.View.ABOVE)
+	_expect(rig.camera.position.y > 15.0 and rig.camera.fov == CameraRig.ABOVE_FOV, "and from above it's as it was")
+	_player.put_at(Game.map.start)
+	var power := _player._make_ability("fire_wave")
+	_player.abilities[0] = power
+	Input.action_press(Player.action_for(0))
+	await _ticks(10)
+	var used := power.cooldown_left > 0.0
+	power.cooldown_left = 0.0
+	await _ticks(60)
+	_expect(used and power.cooldown_left == 0.0, "a power's key that stays down uses it once")
+	Input.action_release(Player.action_for(0))
+	await _ticks(2)
+	Input.action_press(Player.action_for(0))
+	await _ticks(3)
+	Input.action_release(Player.action_for(0))
+	_expect(power.cooldown_left > 0.0, "pressed again, it's used again")
+	_finish("Camera checks done")
+
+
+## heights: one after the other, in the corner of the terraces (its south side is at z 41, the broad stairs lead up to it
+## at x 31.8; the soldier and the rogue come after him from below its south-east side, well away from them).
+func _run_heights() -> void:
+	var map := Game.map
+	while not map.navigation_ready():
+		await get_tree().physics_frame
+	_player.set_physics_process(true)
+	for place: Array in [[Vector3(31.8, 0, 37), 1.2], [Vector3(41, 0, 30), 2.4], [Vector3(28, 0, 44), 0.0], [Vector3(60, 0, 34), 2.4], [Vector3(46, 0, 36.6), 1.2], [Vector3(41.15, 0, 56.6), 0.75]]:
+		_expect(absf(Game.ground_height(place[0]) - float(place[1])) < 0.02, "the ground at (%.0f, %.0f) is %.2f m high (%.2f)" % [place[0].x, place[0].z, place[1], Game.ground_height(place[0])])
+	for at in map.treasures:
+		_expect(at.y > 1.0 and absf(at.y - Game.ground_height(at)) < 0.01 and Game.spawner.is_point_free(at), "treasure lies free on a height")
+	# On foot.
+	_player.put_at(Vector3(31.8, 0.0, 44.5))
+	await _walk_way(Vector3.FORWARD, 1.2)
+	_expect(_player.global_position.z < 40.5 and absf(_player.global_position.y - 1.2) < 0.02, "the hero walks up the broad stairs (%s)" % _player.global_position)
+	_player.put_at(Vector3(27.4, 0.0, 43.4))
+	await _walk_way(Vector3.FORWARD, 0.8)
+	_expect(_player.global_position.z > 41.2 and _player.global_position.y == 0.0, "a terrace's side holds one who walks into it (%s)" % _player.global_position)
+	await _leap_way(Player.DODGE_ACTION, Vector3.FORWARD)
+	_expect(_player.global_position.z < 40.6 and absf(_player.global_position.y - 1.2) < 0.02, "a roll takes him up onto it (%s)" % _player.global_position)
+	_player.put_at(Vector3(36.6, 1.2, 40.2))
+	var highest := 0.0
+	Input.action_press("move_down")
+	for i in 40:
+		await get_tree().physics_frame
+		if _player.global_position.z > 41.4 and highest == 0.0:
+			highest = _player.model_height() + Game.ground_height(_player.global_position)
+	Input.action_release("move_down")
+	_expect(highest > 0.5 and _player.global_position.y == 0.0 and _player.global_position.z > 42.0, "and over the edge he falls (he was %.2f m up beside it)" % highest)
+	# Over the gap of the broken bridge, and into it.
+	_player.put_at(Vector3(46.6, 1.2, 36.6))
+	_player.health = _player.max_health
+	var health := _player.health
+	await _leap_way(Player.DODGE_ACTION, Vector3.RIGHT)
+	_expect(_player.global_position.x > 51.0 and absf(_player.global_position.y - 1.2) < 0.02 and _player.health == health,
+			"a roll takes him across the broken bridge, unburned (%s)" % _player.global_position)
+	_player.put_at(Vector3(46.2, 1.2, 36.6))
+	await _walk_way(Vector3.RIGHT, 0.9)
+	_expect(_player.global_position.y < -0.3 and _player.health < health, "one who walks off it falls into the lava and burns (%s)" % _player.global_position)
+	await _walk_way(Vector3.BACK + Vector3.RIGHT, 1.4)
+	_expect(_player.global_position.y > -0.05, "and he can walk out of it (%s)" % _player.global_position)
+	# After him.
+	_player.set_physics_process(false)
+	var types := Game.spawner.enemy_types
+	_player.put_at(Vector3(40.6, 1.2, 37.6))
+	var soldier := _spawn_test_enemy(types[0], Vector3(40.5, 0.0, 44.0))
+	var rogue := _spawn_test_enemy(types[1], Vector3(42.0, 0.0, 44.0))
+	var climbed := {}
+	var arrived := {}
+	for i in 60 * 12:
+		await get_tree().physics_frame
+		for enemy: Enemy in [soldier, rogue]:
+			if enemy.is_climbing():
+				climbed[enemy] = true
+			if not arrived.has(enemy) and enemy.global_position.distance_to(_player.global_position) < 2.2 and enemy.global_position.y > 1.1:
+				arrived[enemy] = i / 60.0
+		if arrived.size() == 2:
+			break
+	_expect(arrived.has(soldier) and not climbed.has(soldier), "a soldier comes up by the stairs (%.1f s)" % arrived.get(soldier, -1.0))
+	_expect(arrived.has(rogue) and climbed.has(rogue), "a rogue climbs the wall (%.1f s)" % arrived.get(rogue, -1.0))
+	_expect(arrived.get(rogue, INF) < arrived.get(soldier, 0.0), "and is there first")
+	soldier.vanish(false)
+	rogue.vanish(false)
+	# Thrown over the edge.
+	_player.put_at(Vector3(36.6, 1.2, 37.8))
+	var thrown := _spawn_test_enemy(types[0], Vector3(36.6, 1.2, 40.0))
+	await get_tree().physics_frame
+	thrown.take_damage(10.0, Vector3.BACK * 12.0, true, Color.WHITE, Enemy.Element.STEEL, true)
+	health = thrown.health
+	var lay := false
+	for i in 70:
+		await get_tree().physics_frame
+		lay = lay or thrown.is_down()
+	_expect(thrown.global_position.z > 41.0 and thrown.global_position.y == 0.0 and lay and health - thrown.health > thrown.max_health * 0.1,
+			"a heavy blow throws one over the edge, which hurts it and leaves it lying (%s, %.0f%%)" % [thrown.global_position, (health - thrown.health) / thrown.max_health * 100.0])
+	thrown.vanish(false)
+	# A blade reaches one level down, not two.
+	_player.set_physics_process(true)
+	for level: Array in [[Vector3(39.6, 2.4, 32.2), Vector3(37.0, 1.2, 32.2), Vector3(38.0, 2.4, 32.2), true], [Vector3(43.0, 2.4, 30.5), Vector3(45.0, 0.0, 30.5), Vector3(43.4, 2.4, 30.5), false]]:
+		_player.put_at(level[2])
+		var below := _spawn_test_enemy(types[0], level[1])
+		below.freeze(5.0)
+		_player.aim_point = level[1]
+		health = below.health
+		for i in 50:
+			_player.aim_point = level[1]
+			_hold_attack(true)
+			await get_tree().physics_frame
+		_hold_attack(false)
+		_expect((below.health < health) == bool(level[3]), "a blade %s one %.1f m below" % ["reaches" if level[3] else "doesn't reach", _player.global_position.y - below.global_position.y])
+		below.vanish(false)
+		await _walk_way(Vector3.ZERO, 0.5)
+	# Over the river.
+	var route := map.find_path(Vector3(36.0, 0.0, 50.0), Vector3(55.0, 0.0, 52.0))
+	var dry := true
+	var high := 0.0
+	for i in route.size() - 1:
+		for k in 20:
+			var on := route[i].lerp(route[i + 1], k / 20.0)
+			dry = dry and not map.is_lava(on)
+			high = maxf(high, Game.ground_height(on))
+	_expect(route.size() > 1 and route[-1].distance_to(Vector3(55.0, 0.0, 52.0)) < 1.0 and dry and high > 0.5, "the way to the far bank leads over a bridge (%d corners, %.2f m high)" % [route.size(), high])
+	_finish("Heights checked")
+
+
+## The hero walks a way for seconds.
+func _walk_way(way: Vector3, seconds: float) -> void:
+	_set_axis("move_right", "move_left", way.x)
+	_set_axis("move_down", "move_up", way.z)
+	for i in roundi(seconds * 60.0):
+		await get_tree().physics_frame
+	_set_axis("move_right", "move_left", 0.0)
+	_set_axis("move_down", "move_up", 0.0)
+
+
+## A roll (or a dash) that way, until it's over and he stands.
+func _leap_way(action: StringName, way: Vector3) -> void:
+	_player.dodge.cooldown_left = 0.0
+	_set_axis("move_right", "move_left", way.x)
+	_set_axis("move_down", "move_up", way.z)
+	await get_tree().physics_frame
+	Input.action_press(action)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	Input.action_release(action)
+	_set_axis("move_right", "move_left", 0.0)
+	_set_axis("move_down", "move_up", 0.0)
+	for i in 60:
+		await get_tree().physics_frame
 
 
 ## The middle of the first crack's second stretch, which has no bridge.
@@ -2707,8 +3406,8 @@ func _drive_boss_arena() -> void:
 			if _player.health < _arena_health:
 				print("Boss ring: a guard struck %.2f s after the character touched the ring" % since)
 				_expect(Game.enemies.size() == 1, "nothing new spawned during the duel")
-				_expect(_arena_guards.all(func(guard: Enemy) -> bool: return guard.global_position.distance_to(guard.post) < Enemy.LEAVE_DISTANCE + 0.05),
-						"the guards hold their places")
+				_expect(_arena_guards.all(func(guard: Enemy) -> bool: return guard.global_position.distance_to(guard.post) < 0.05),
+						"the guards stand right on their places")
 				# Back to the middle, away from the guards and from the XP the ring will drop.
 				_move_player(arena.center)
 				# The Grave Warden thaws and shoots a volley (its first special is always one).
@@ -2918,8 +3617,10 @@ func _start_hub_scenario() -> void:
 			"an older save's free robe becomes the free tunic, its coats brigandines and its hoods circlets")
 	var staff := Item.from_dict({"slot": "weapon", "base": "Staff", "title": "Wise Staff"})
 	var dagger := Item.from_dict({"slot": "weapon", "title": "Bone King's Dagger"})
-	_expect(staff.base == "Spear" and staff.title == "Wise Spear" and dagger.base == "Daggers" and dagger.title == "Bone King's Daggers",
-			"an older save's staff becomes a spear and its dagger a pair of them")
+	var axe := Item.from_dict({"slot": "weapon", "base": "Axe", "title": "Bone King's Axe", "rarity": 3})
+	_expect(staff.base == "Spear" and staff.title == "Wise Spear" and dagger.base == "Daggers" and dagger.title == "Bone King's Daggers"
+			and axe.base == "Axes" and axe.title == "Bone King's Axes",
+			"an older save's staff becomes a spear, its dagger and its axe a pair of them")
 	var rolled := ItemGenerator.roll(Item.Rarity.RARE, "weapon")
 	_expect(rolled.title.ends_with(rolled.base) and Item.from_dict(rolled.to_dict()).base == rolled.base,
 			"an item keeps its base (its title names it) through a save")
@@ -3044,6 +3745,10 @@ func _check_skill_tree() -> void:
 	for id: String in ["wildfire", "war_cry", "thermal_shock", "meteor_rain", "ash_cloak", "pyre", "ice_shards", "lightning_spear", "cold_wind", "heavens_wrath", "static"]:
 		_expect(Profile.open_node(id) == "", "%s opens (%s)" % [id, Profile.why_closed(id)])
 	_expect(Profile.open_node("eye_of_the_storm") != "", "only one crown at a time")
+	_expect(Profile.open_node("living_lightning") != "" and Profile.why_closed("living_lightning").contains("7"), "an epic power needs seven points in its bough (%s)" % Profile.why_closed("living_lightning"))
+	_expect(Profile.open_node("conductor") == "" and Profile.open_node("overcharge") == "" and Profile.open_node("living_lightning") == "",
+			"and opens with them (%s)" % Profile.why_closed("living_lightning"))
+	_expect(Profile.set_loadout(3, "living_lightning") == "" and Profile.set_loadout(3, "") == "", "it goes on any key")
 	Profile.loadout.assign(["fire_wave", "frost_nova", "", ""])
 	_expect(Profile.set_loadout(2, "meteor_rain") != "", "a great power needs two others of its bough")
 	_expect(Profile.set_loadout(3, "war_cry") == "" and Profile.set_loadout(2, "meteor_rain") == "", "and is there with them")
@@ -3156,9 +3861,6 @@ func _check_dev_abilities() -> void:
 	Audio.silence(true)
 	_expect(silent_at_start and heard and silent_again, "dev mode starts silent and M turns the sound on and off")
 	_expect(_main.hud._slots.size() == expected.size() + 3, "the HUD shows every dev mode power, the special move, the roll and the dash")
-	var carried := Game.director.items.map(func(item: Item) -> String: return item.base)
-	carried.append(HeroLook.weapon_worn())
-	_expect(ItemGenerator.BASES["weapon"].all(func(kind: String) -> bool: return carried.has(kind)), "every kind of weapon is in the bag in dev mode")
 	_player.take_damage(_player.max_health * 10.0, true)
 	_expect(not _player._is_dead and is_equal_approx(_player.health, 1.0), "a dev mode hero takes damage but can't die")
 	_player.heal(_player.max_health)
@@ -3175,38 +3877,49 @@ func _check_dev_abilities() -> void:
 func _drive_dev() -> void:
 	_walk_in_circles()
 	_dev_frames += 1
-	# Every key is hammered: each power gets its turn, though some of them take the hero's whole body.
+	# Every key is hammered until its power has fired: each gets its turn, though some of them keep the others waiting.
 	for i in _player.abilities.size():
-		if _dev_frames % 12 < 6:
+		if _dev_frames % 12 < 6 and not _dev_fired.has(i):
 			Input.action_press(Player.action_for(i))
 		else:
 			Input.action_release(Player.action_for(i))
 		if _player.abilities[i].cooldown_left > 0.0:
 			_dev_fired[i] = true
-	# Z puts one kind of weapon after the other in his hand, until he's back to the first.
+	# K puts one kind of weapon after the other in his hand, until he's back to the first; L goes on to the next family.
 	var kinds: int = ItemGenerator.BASES["weapon"].size()
 	if _dev_frames >= 60 and _dev_frames < 60 + kinds * 4:
 		var step := (_dev_frames - 60) % 4
 		if step == 0:
+			if _dev_weapons.is_empty():
+				_own_weapon = Profile.equipped["weapon"]
 			_dev_weapons.append(HeroLook.weapon_worn())
-			_press_key(KEY_Z, true)
+			_press_key(KEY_K, true)
 		elif step == 2:
-			_press_key(KEY_Z, false)
+			_press_key(KEY_K, false)
 	elif _dev_frames == 60 + kinds * 4:
 		var each := {}
 		for kind in _dev_weapons:
 			each[kind] = true
-		_expect(each.size() == kinds and HeroLook.weapon_worn() == _dev_weapons[0], "Z goes through every kind of weapon (%s)" % ", ".join(_dev_weapons))
+		_expect(each.size() == kinds and HeroLook.weapon_worn() == _dev_weapons[0], "K goes through every kind of weapon (%s)" % ", ".join(_dev_weapons))
+		var family := HeroLook.family_worn()
+		_press_key(KEY_L, true)
+		_press_key(KEY_L, false)
+		_dev_family = family
+	elif _dev_frames == 64 + kinds * 4:
+		_expect(HeroLook.family_worn() != _dev_family and HeroLook.weapon_worn() == WeaponLibrary.plain(HeroLook.family_worn())
+				and Game.director._dev_weapons.size() == 1, "L goes on to the next family, and only the weapon being tried is made")
 	if _took_pause_shot:
 		for i in _player.abilities.size():
 			Input.action_release(Player.action_for(i))
+		Game.director.end_run(true, "Test")
+		_expect(Profile.equipped["weapon"] == _own_weapon and not Profile.stash.has(_own_weapon), "after the run he has his own weapon again")
 		Settings.set_value("dev_mode", _dev_mode_before)
 		_finish("Dev mode checks done")
 	elif _elapsed >= DEV_SECONDS:
 		_expect(_dev_fired.size() == _player.abilities.size(), "every dev mode key fired its power (%s)" % ", ".join(_dev_fired.keys()))
 		_main._on_pause_toggle_requested()
 		_main.pause_screen._show_page(_main.pause_screen._controls_page)
-		_expect(_main.pause_screen._controls.get_child_count() == 12 + int(OS.is_debug_build()), "the pause screen lists the powers' keys and dev mode's own")
+		_expect(_main.pause_screen._controls.get_child_count() == 13 + int(OS.is_debug_build()), "the pause screen lists the powers' keys and dev mode's own")
 		_pause_shot_frames = 0
 
 
@@ -3228,9 +3941,9 @@ func _drive_hub() -> void:
 					func(label: Label) -> String: return label.text))
 			_expect(shown.size() == Player.ABILITY_ACTIONS.size() + 2 and shown[0].has("Dash") and dash_slot.tooltip_text == "Not open yet",
 					"the camp shows the dash's key (not open yet) and the four power keys")
-			_expect(shown[shown.size() / 2].has(SpecialLibrary.title(HeroLook.weapon_worn())), "the weapon's special move is in their middle")
+			_expect(shown[shown.size() / 2].has(SpecialLibrary.title(HeroLook.family_worn())), "the weapon's special move is in their middle")
 			dash_slot.pressed.emit()
-			_expect(_hub._current_tab == 2 and (_hub._panels[2] as SkillsPanel).selected == SkillLibrary.DASH_SKILL,
+			_expect(_hub._current_tab == 3 and (_hub._panels[3] as SkillsPanel).selected == SkillLibrary.DASH_SKILL,
 					"the camp's dash slot opens Shadow Dash in the Skills tab")
 			_hub.show_tab(1)
 		10:
@@ -3246,14 +3959,14 @@ func _drive_hub() -> void:
 			gear._select(_hub_item)
 		13:
 			_screenshot("equipment_selected")
-			_hub.show_tab(2)
+			_hub.show_tab(3)
 		17:
 			_screenshot("skills")
-			var skills_panel := _hub._panels[2] as SkillsPanel
+			var skills_panel := _hub._panels[3] as SkillsPanel
 			skills_panel._select("fire_wave")
 		19:
 			_screenshot("skills_selected")
-			_hub.show_tab(3)
+			_hub.show_tab(2)
 		23:
 			_screenshot("shop")
 			_hub.show_tab(4)
@@ -3273,7 +3986,7 @@ func _drive_hub() -> void:
 			# Back on the Prepare screen once its hero preview (and the fire beside it) has been
 			# drawn for a while: taken on its first frames, the preview is still black.
 			_screenshot("prepare")
-			_hub.show_tab(2)
+			_hub.show_tab(3)
 		_ when _frames > 76:
 			_check_power_panels(_frames - 77)
 
@@ -3296,7 +4009,7 @@ func _check_power_panels(step: int) -> void:
 		Profile.char_level = 60 if whole else 5
 		_open_only(nodes if whole else [])
 		Profile.unlocked.assign(roots if whole else [])
-		(_hub._panels[2] as SkillsPanel)._select(node)
+		(_hub._panels[3] as SkillsPanel)._select(node)
 		(_hub._panels[4] as CoreTreePanel)._select(roots[index % roots.size()])
 		var longest: Array[Item] = [_long_weapon(index, 0), _long_weapon(index, 4)]
 		for weapon in longest:
@@ -3306,9 +4019,9 @@ func _check_power_panels(step: int) -> void:
 		Profile.shop_stock = [longest[0], longest[1], longest[0], Rune.make("storm", 3), Rune.make("shadow", 3)]
 		(_hub._panels[1] as EquipmentPanel)._select(longest[1])
 		(_hub._panels[1] as EquipmentPanel).refresh()
-		(_hub._panels[3] as ShopPanel).show_half(whole)
-		(_hub._panels[3] as ShopPanel)._shown = longest[1]
-		(_hub._panels[3] as ShopPanel)._show_details()
+		(_hub._panels[2] as ShopPanel).show_half(whole)
+		(_hub._panels[2] as ShopPanel)._shown = longest[1]
+		(_hub._panels[2] as ShopPanel)._show_details()
 	elif step % 3 == 2:
 		for panel: HubPanel in _hub._panels:
 			var room := Vector2(ProjectSettings.get_setting("display/window/size/viewport_width") - panel.offset_left - _hub.MARGIN,

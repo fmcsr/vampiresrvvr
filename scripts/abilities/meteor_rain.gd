@@ -1,6 +1,6 @@
 extends Ability
-## Meteor Rain (a great power): for a few seconds, small meteors fall out of the sky on the enemies around the hero and
-## break the ground where they strike. Shower: twice as many. Heavy Stones: bigger ones that hit a wider area. Pointing
+## Meteor Rain (a great power): the hero raises his weapon, and for as long as he holds it up, small meteors fall out of
+## the sky on the enemies around him and break the ground where they strike. Nothing hurts him meanwhile. Shower: twice as many. Heavy Stones: bigger ones that hit a wider area. Pointing
 ## Hand: they fall round the mouse, as far off as max_range.
 
 @export var damage := 38.0
@@ -38,8 +38,13 @@ func _configure() -> void:
 func activate() -> void:
 	_rain_left = duration
 	_timer = 0.0
+	player.raise_weapon(duration + MeteorRainFx.FALL_TIME)
 	MeteorRainFx.begin(player, duration)
 	Audio.play("fire_wave", 0.6)
+
+
+func lasting() -> Vector2:
+	return Vector2(_rain_left, duration)
 
 
 func _tick(delta: float) -> void:
@@ -64,7 +69,7 @@ func _drop() -> void:
 	if not targets.is_empty():
 		var target: Enemy = targets.pick_random()
 		point = target.global_position + target.velocity * MeteorRainFx.FALL_TIME * 0.7
-	point.y = 0.0
+	point = Game.on_ground(point)
 	var reach := splash_radius * player.area_multiplier
 	MeteorRainFx.fall(point, size, reach)
 	_after(MeteorRainFx.FALL_TIME, _land.bind(point, reach, damage * damage_scale()))

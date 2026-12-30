@@ -141,7 +141,7 @@ static func scorch(from: Vector3, to: Vector3, seconds: float) -> void:
 		while state["due"] >= 1.0:
 			state["due"] -= 1.0
 			var at := from + way * randf() + PowerFx.jitter(0.35)
-			at.y = 0.15
+			at.y = Game.ground_height(at) + 0.15
 			fx.emit(&"fire", at, Vector2(0.62, 0.95) * randf_range(0.8, 1.2), Vector3.UP * randf_range(0.3, 0.9), randf_range(0.4, 0.65), randf_range(-0.4, 0.4))
 			if randf() < 0.3:
 				fx.emit_streak(&"embers", at, 0.04, 0.2, Vector3.UP * randf_range(1.0, 2.4) + PowerFx.jitter(0.5), randf_range(0.5, 1.0), FIRE))

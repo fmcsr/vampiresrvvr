@@ -1,6 +1,7 @@
 class_name MeteorRainFx
 extends RefCounted
-## Meteor Rain's look: the sky over the hero reddens, and small burning rocks come down out of it, all on the same slant,
+## Meteor Rain's look: the weapon the hero holds up catches fire, embers wheel up round him to keep him from harm, the sky
+## over him reddens, and small burning rocks come down out of it, all on the same slant,
 ## each with a tail of flame, soot and embers behind it. Where one strikes, fire and coals burst up and the
 ## ground breaks: a little crater with fissures that glow, cool down and stay a while as black cracks before the
 ## mud closes over them. The bigger ones heave up slabs of earth as well.
@@ -14,6 +15,14 @@ const WAVE := Color(1.0, 0.72, 0.45)
 const METEOR := preload("res://shaders/fx/meteor.gdshader")
 const COMET := preload("res://shaders/fx/comet.gdshader")
 const ROCKS: Array[StringName] = [&"rock_a", &"rock_b", &"rock_c"]
+const BLADE := preload("res://shaders/fx/ember_blade.gdshader")
+## How long his arm takes to go up (s): the fire catches then.
+const RAISED := 0.26
+## The embers that wheel round him: how far out (m), how many arms of them, how fast (radians/s) and how high they get (m).
+const WHEEL := 1.05
+const WHEEL_ARMS := 3
+const WHEEL_SPEED := 5.5
+const WHEEL_TOP := 2.3
 ## How long a meteor falls (s), where from (the way up to it), and from how far (m).
 const FALL_TIME := 0.42
 const SLANT := Vector3(0.52, 1.0, -0.4)
@@ -26,7 +35,7 @@ const STAYING := 3.1
 const CLOSING := 1.1
 
 
-## The sky glows over player for as long as it rains (s).
+## player's weapon burns and the sky glows over him for as long as it rains (s).
 static func begin(player: Player, seconds: float) -> void:
 	var fx := PowerFx.node()
 	var glow := fx.light(player.global_position + Vector3.UP * 7.0, FIRE, 0.0, 17.0)
@@ -39,6 +48,57 @@ static func begin(player: Player, seconds: float) -> void:
 		var on := smoothstep(0.0, 0.5, now) * (1.0 - smoothstep(whole - 0.6, whole, now))
 		glow.light_energy = on * (1.5 + 0.35 * sin(now * 13.0) * sin(now * 7.3))
 	, glow.queue_free)
+	_burn(fx, player, whole)
+
+
+## The weapon player holds up burns for seconds, and embers wheel up round him.
+static func _burn(fx: PowerFx, player: Player, seconds: float) -> void:
+	var heat := ShaderMaterial.new()
+	heat.shader = BLADE
+	heat.set_shader_parameter("noise", PowerFx.noise_texture())
+	heat.set_shader_parameter("heat", 0.0)
+	player.cover_weapon(heat)
+	var lamp := fx.light(player.weapon_tip(), FIRE, 0.0, 7.0)
+	var state := {"caught": false, "embers": 0.0, "flames": 0.0}
+	fx.over(seconds, func(progress: float) -> void:
+		if not is_instance_valid(player):
+			return
+		var now := progress * seconds
+		var on := smoothstep(RAISED * 0.4, RAISED, now) * (1.0 - smoothstep(seconds - 0.4, seconds, now))
+		var tip := player.weapon_tip()
+		var delta := fx.get_process_delta_time()
+		heat.set_shader_parameter("heat", on)
+		lamp.global_position = tip
+		lamp.light_energy = on * (3.0 + 0.6 * sin(now * 17.0) * sin(now * 9.1))
+		if not state["caught"] and now >= RAISED:
+			state["caught"] = true
+			_catch(fx, tip)
+		state["flames"] += 34.0 * delta * on
+		while state["flames"] >= 1.0:
+			state["flames"] -= 1.0
+			fx.emit(&"fire", tip + Vector3.DOWN * randf_range(0.0, 0.55) + PowerFx.jitter(0.05), Vector2.ONE * randf_range(0.3, 0.55), Vector3.UP * randf_range(1.2, 2.6),
+					randf_range(0.25, 0.42), randf_range(-1.2, 1.2), SMOLDER)
+		state["embers"] += 60.0 * delta * on
+		while state["embers"] >= 1.0:
+			state["embers"] -= 1.0
+			var height := randf()
+			var angle := now * WHEEL_SPEED + TAU * (randi() % WHEEL_ARMS) / WHEEL_ARMS + height * 2.6
+			var out := Vector3.RIGHT.rotated(Vector3.UP, -angle)
+			var along := Vector3.UP.cross(out) * -WHEEL * WHEEL_SPEED
+			fx.emit_streak(&"embers", player.global_position + out * WHEEL * randf_range(0.92, 1.08) + Vector3.UP * (0.1 + height * WHEEL_TOP), 0.045, 0.3,
+					along * 0.75 + Vector3.UP * randf_range(1.0, 1.8) - out * 0.6, randf_range(0.25, 0.45), FIRE)
+	, func() -> void:
+		lamp.queue_free()
+		if is_instance_valid(player):
+			player.bare_weapon(heat))
+
+
+## Fire catches at the point of the weapon and shoots up into the sky.
+static func _catch(fx: PowerFx, tip: Vector3) -> void:
+	fx.emit(&"flash", tip, Vector2.ONE * 2.2, Vector3.ZERO, 0.16, 0.0, FIRE)
+	fx.spray(&"embers", tip, 16, Vector2(0.5, 3.0), Vector2(3.0, 9.0), 0.05, 0.4, Vector2(0.4, 0.9), FIRE)
+	for i in 5:
+		fx.emit(&"fire", tip + Vector3.UP * 0.35 * i, Vector2.ONE * (0.95 - 0.12 * i), Vector3.UP * (4.0 + 2.5 * i), randf_range(0.25, 0.4), randf_range(-1.5, 1.5), SMOLDER)
 
 
 ## A meteor size m across falls on `at` and breaks the ground there out to radius m.

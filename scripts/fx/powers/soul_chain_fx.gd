@@ -292,7 +292,7 @@ func _drop(chain: Chain) -> void:
 
 
 static func _furrow(at: Vector3, inward: Vector3, length: float) -> Transform3D:
-	var middle := Vector3(at.x, 0.0, at.z) + inward * length * 0.5 + Vector3.UP * PowerFx.GROUND
+	var middle := Game.on_ground(at + inward * length * 0.5) + Vector3.UP * PowerFx.GROUND
 	return Transform3D(Basis(inward.cross(Vector3.UP), inward, Vector3.UP).scaled_local(Vector3(randf_range(0.8, 1.1), length + 0.5, 1.0)), middle)
 
 

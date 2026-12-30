@@ -119,7 +119,7 @@ func _process(delta: float) -> void:
 		_end_trails()
 	_hand = hand
 	var here := _player.get_global_transform_interpolated().origin
-	PowerFx.node_of(_gale).global_position = Vector3(here.x, PowerFx.GROUND, here.z)
+	PowerFx.node_of(_gale).global_position = here + Vector3.UP * PowerFx.GROUND
 	_gale.set_shader_parameter("turn", _turned)
 	_gale.set_shader_parameter("strength", smoothstep(0.02, 0.25, _time) * lerpf(0.5, 1.0, whirling))
 	var tip := _player.weapon_tip()
@@ -280,7 +280,7 @@ static func _bore(fx: PowerFx, player: Player, from: Vector3, ahead: Vector3, le
 		fx.create_tween().tween_callback(fx.wind_ring.bind(chest + ahead * way, ahead, 0.8 + 0.42 * i, 0.26 + 0.05 * i, color)).set_delay(way / BORING)
 	# The ghost of the spear, thinning out as it goes.
 	var ghost := MeshInstance3D.new()
-	ghost.mesh = PropLook.item_mesh("Spear")
+	ghost.mesh = PropLook.item_mesh(HeroLook.weapon_worn())
 	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var look := ShaderMaterial.new()
 	look.shader = DeathFx.GHOST

@@ -1,9 +1,10 @@
 class_name SkillTree
 extends RefCounted
 ## The skill tree: the crown of the ash tree. Five boughs grow from its trunk, and on them hang powers (SkillLibrary), rules
-## that change how the hero fights (SkillRules puts them into effect), bridges between two boughs and, at the top of each,
-## its crown: a great rule with a price, of which only one can be open at a time. A point opens a node next to an open one;
-## a bridge needs both its neighbors. What's open stays open until it's taken back.
+## that change how the hero fights (SkillRules puts them into effect), bridges between two boughs and, near the top of each,
+## its crown: a great rule with a price, of which only one can be open at a time. At its very tip hangs its epic power. A
+## point opens a node next to an open one; a bridge needs both its neighbors, an epic power so many others of its bough.
+## What's open stays open until it's taken back.
 ## Where each node hangs is in resources/skills/ash_tree.json.
 
 enum Kind { POWER, RULE, BRIDGE, CROWN }
@@ -24,6 +25,8 @@ const TOGETHER: Array[float] = [0.0, 0.0, 0.15, 0.3, 0.45]
 ## So many of a bough bring its effect, and so many of its other powers have to be on the keys for its great one.
 const FOR_EFFECT := 3
 const FOR_GREAT := 2
+## So many other nodes of a bough have to be open before its epic power can be.
+const FOR_EPIC := 7
 
 ## The nodes that aren't powers. "next": the ones they grow from (any of them opens it; a bridge needs all).
 const RULES := {
@@ -73,10 +76,14 @@ const RULES := {
 ## What each power grows from; the first of each bough grows from the trunk.
 const POWERS_NEXT := {
 	"piercing_arrow": [], "earthquake_leap": ["heavy_hand", "rhythm"], "skyfall": ["crushing_weight", "weapon_master"],
+	"wake_the_giant": ["thick_skin"],
 	"fire_wave": [], "war_cry": ["wildfire", "smoldering_steel"], "meteor_rain": ["thermal_shock", "backdraft"],
-	"shadow_dash": [],
+	"lindworm": ["ash_cloak"],
+	"shadow_dash": [], "stolen_time": ["battle_dance"],
 	"frost_nova": [], "lightning_spear": ["ice_shards", "overcharge"], "heavens_wrath": ["cold_wind", "conductor"],
+	"living_lightning": ["static"],
 	"soul_chain": [], "blood_bond": ["restless_souls", "dread"], "ancestor_spirits": ["cruelty", "soul_feast"],
+	"nightfall": ["last_breath"],
 }
 
 
@@ -130,9 +137,11 @@ static func leads_to(id: String) -> Array[String]:
 	return ids().filter(func(other: String) -> bool: return id in grows_from(other))
 
 
-## Is a node next to what's open? A bridge has to touch both its boughs.
+## Is a node next to what's open? A bridge has to touch both its boughs, and an epic power needs enough of its own.
 static func is_reached(id: String, open: Array[String]) -> bool:
 	var from := grows_from(id)
+	if SkillLibrary.SKILLS.has(id) and SkillLibrary.is_epic(id) and open_beside(id, open) < FOR_EPIC:
+		return false
 	if from.is_empty():
 		return true
 	if kind(id) == Kind.BRIDGE:
@@ -141,6 +150,11 @@ static func is_reached(id: String, open: Array[String]) -> bool:
 		if other in open:
 			return true
 	return false
+
+
+## How many other nodes of an epic power's bough are open.
+static func open_beside(id: String, open: Array[String]) -> int:
+	return open.filter(func(other: String) -> bool: return other != id and boughs(other) == boughs(id)).size()
 
 
 ## Would everything open still hang on the trunk without this node?
@@ -189,7 +203,7 @@ static func dash_bough(loadout: Array[String]) -> String:
 	var most := "shadow"
 	var count := 0
 	for id in loadout:
-		if id != "" and counts[SkillLibrary.bough(id)] > count:
+		if id != "" and SkillLibrary.bough(id) in POWER_BOUGHS and counts[SkillLibrary.bough(id)] > count:
 			most = SkillLibrary.bough(id)
 			count = counts[most]
 	return most

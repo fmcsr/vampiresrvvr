@@ -42,7 +42,7 @@ func _list_controls() -> void:
 	# Dev mode (temporary): every power has a slot then, too many to list one by one.
 	var last := player.abilities.size() - 1
 	if last >= Player.ABILITY_ACTIONS.size():
-		_add_line("1 to %s" % UiKit.key_name(Player.action_for(last)), "Every power, from left to right on the bar")
+		_add_line("1 to B", "Every power, from left to right on the bar: 1 to 9, 0, -, = and the epic ones on R, F, G, V, B")
 	else:
 		for i in player.abilities.size():
 			var ability := player.abilities[i]
@@ -58,7 +58,8 @@ func _list_controls() -> void:
 		_add_line("Shift+T", "Test: skip ahead 1 minute")
 	# Dev mode (temporary)
 	if Settings.dev_mode:
-		_add_line("Z", "Dev mode: the next kind of weapon in your hand (they're all in your bag)")
+		_add_line("K", "Dev mode: the next kind of weapon in your hand, to try it; L goes to the next family")
+		_add_line("C", "Dev mode: the camera from above, behind you, or behind you and still")
 		_add_line("M", "Dev mode: sound off and on")
 
 

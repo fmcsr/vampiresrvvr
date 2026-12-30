@@ -5,6 +5,7 @@ shader_type spatial;
 // the sheet into floes that shrink and leave wet ground.
 render_mode blend_mix, depth_draw_never, cull_disabled;
 
+#include "on_ground.gdshaderinc"
 #include "ground_mark.gdshaderinc"
 
 uniform float half_angle = 3.1416;
@@ -20,6 +21,7 @@ varying vec2 world;
 
 void vertex() {
 	local = VERTEX.xz;
+	VERTEX = laid(VERTEX, MODEL_MATRIX);
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
